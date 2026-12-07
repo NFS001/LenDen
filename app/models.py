@@ -1,0 +1,183 @@
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import (
+    Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric,
+    String, UniqueConstraint, Uuid, func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+MONEY = Numeric(16, 2)
+PERCENT = Numeric(5, 2)
+
+
+class Business(Base):
+    __tablename__ = "businesses"
+    __table_args__ = (CheckConstraint("role IN ('retailer', 'supplier')", name="business_role"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16))
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    allows_pending_edits: Mapped[bool] = mapped_column(Boolean, default=False)
+    allows_pending_cancellations: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Brand(Base):
+    __tablename__ = "brands"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Product(Base):
+    __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("supplier_id", "sku"),
+        CheckConstraint("price_per_pack >= 0 AND available_packs >= 0", name="product_nonnegative"),
+        CheckConstraint("units_per_pack > 0 AND minimum_packs > 0 AND lead_time_days >= 0",
+                        name="product_pack_rules"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    brand_id: Mapped[int] = mapped_column(ForeignKey("brands.id"), index=True)
+    sku: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(140))
+    category: Mapped[str] = mapped_column(String(80), index=True)
+    pack_label: Mapped[str] = mapped_column(String(80))
+    units_per_pack: Mapped[int]
+    price_per_pack: Mapped[Decimal] = mapped_column(MONEY)
+    available_packs: Mapped[int]
+    minimum_packs: Mapped[int]
+    lead_time_days: Mapped[int]
+    service_area: Mapped[str] = mapped_column(String(140))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    supplier: Mapped[Business] = relationship()
+    brand: Mapped[Brand] = relationship()
+    offers: Mapped[list["Offer"]] = relationship(order_by="Offer.id")
+
+
+class Offer(Base):
+    __tablename__ = "offers"
+    __table_args__ = (
+        UniqueConstraint("product_id", "code"),
+        CheckConstraint("percent_off > 0 AND percent_off <= 100 AND minimum_packs > 0",
+                        name="offer_rules"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(100))
+    percent_off: Mapped[Decimal] = mapped_column(PERCENT)
+    minimum_packs: Mapped[int]
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ReorderRecommendation(Base):
+    __tablename__ = "reorder_recommendations"
+    __table_args__ = (
+        UniqueConstraint("retailer_id", "product_id"),
+        CheckConstraint("suggested_packs > 0", name="positive_suggestion"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    retailer_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    suggested_packs: Mapped[int]
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (UniqueConstraint("retailer_id", "request_id", "supplier_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    retailer_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    request_id: Mapped[UUID] = mapped_column(Uuid)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    fulfilment_hash: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    delivery_stage: Mapped[str] = mapped_column(String(24), default="not_dispatched")
+    expected_delivery: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    items: Mapped[list["OrderItem"]] = relationship(order_by="OrderItem.id")
+    history: Mapped[list["OrderHistory"]] = relationship(order_by="OrderHistory.id")
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+    __table_args__ = (
+        UniqueConstraint("order_id", "product_id"),
+        CheckConstraint("quantity > 0 AND confirmed_packs >= 0 AND confirmed_packs <= quantity",
+                        name="order_item_quantities"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    recommendation_id: Mapped[int | None] = mapped_column(ForeignKey("reorder_recommendations.id"))
+    product_name: Mapped[str] = mapped_column(String(140))
+    pack_label: Mapped[str] = mapped_column(String(80))
+    quantity: Mapped[int]
+    confirmed_packs: Mapped[int] = mapped_column(Integer, default=0)
+    list_price: Mapped[Decimal] = mapped_column(MONEY)
+    unit_price: Mapped[Decimal] = mapped_column(MONEY)
+    offer_code: Mapped[str | None] = mapped_column(String(64))
+    offer_label: Mapped[str | None] = mapped_column(String(100))
+    offer_percent: Mapped[Decimal | None] = mapped_column(PERCENT)
+    replacement: Mapped["Replacement | None"] = relationship()
+
+
+class Replacement(Base):
+    __tablename__ = "replacements"
+    __table_args__ = (CheckConstraint("quantity > 0", name="positive_replacement_quantity"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id"), unique=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    product_name: Mapped[str] = mapped_column(String(140))
+    pack_label: Mapped[str] = mapped_column(String(80))
+    quantity: Mapped[int]
+    list_price: Mapped[Decimal] = mapped_column(MONEY)
+    unit_price: Mapped[Decimal] = mapped_column(MONEY)
+    offer_code: Mapped[str | None] = mapped_column(String(64))
+    offer_label: Mapped[str | None] = mapped_column(String(100))
+    offer_percent: Mapped[Decimal | None] = mapped_column(PERCENT)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+
+
+class StockAllocation(Base):
+    __tablename__ = "stock_allocations"
+    __table_args__ = (
+        UniqueConstraint("item_id", "product_id"),
+        CheckConstraint("packs > 0", name="positive_allocation"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    packs: Mapped[int]
+    allocated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OrderHistory(Base):
+    __tablename__ = "order_history"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
+    event: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24))
+    detail: Mapped[str | None] = mapped_column(String(400))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
