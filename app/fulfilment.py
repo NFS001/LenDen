@@ -66,7 +66,10 @@ def fulfil_order(session, supplier, order, data):
     product_ids = set(reserved) | {line.replacement.product_id for line in data.items if line.replacement}
     products = locked_products(session, product_ids)
     for product_id, packs in reserved.items():
-        if packs > products[product_id].available_packs:
+        product = products[product_id]
+        if product.supplier_id != order.supplier_id:
+            raise HTTPException(409, "Product no longer belongs to this order's supplier.")
+        if packs > product.available_packs:
             raise HTTPException(409, f"Product {product_id} has insufficient stock.")
 
     now = datetime.now(timezone.utc)
@@ -115,7 +118,7 @@ def decide_replacement(session, retailer, order, replacement_id, decision):
 
     if decision == "approve":
         product = locked_products(session, [proposal.product_id])[proposal.product_id]
-        if not is_available_product(product):
+        if not is_available_product(product) or product.supplier_id != order.supplier_id:
             raise HTTPException(409, "The proposed product is no longer available.")
         # Use the exact product, pack quantity and unit price shown on the proposal.
         # Stock is reserved only after consent, so another order may take it first.

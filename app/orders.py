@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.catalogue import PRODUCT_DETAILS, price_snapshot
 from app.models import Business, Order, OrderHistory, OrderItem, Product, ReorderRecommendation
-from app.schemas import OrderItemView, OrderPage, OrderView
+from app.schemas import MAX_PACKS, OrderItemView, OrderPage, OrderView
 
 GROUPS = {
     "pending": ("pending",),
@@ -83,6 +83,9 @@ def is_available_product(product):
 
 
 def validate_purchase(product, quantity):
+    # Recommendation defaults enter here without a quantity in the request body.
+    if not 1 <= quantity <= MAX_PACKS:
+        raise HTTPException(422, f"Quantity must be between 1 and {MAX_PACKS} packs.")
     if not is_available_product(product):
         raise HTTPException(404, "Product not available in the catalogue.")
     if quantity < product.minimum_packs:
@@ -170,6 +173,8 @@ def edit_order(session, retailer, order, changes):
     for change in edits:
         item = order_items[change.item_id]
         product = products[item.product_id]
+        if product.supplier_id != order.supplier_id:
+            raise HTTPException(409, "Product no longer belongs to this order's supplier.")
         validate_purchase(product, change.quantity)
         item.quantity = change.quantity
         for field, value in price_snapshot(product, change.quantity, now).items():

@@ -6,9 +6,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+MAX_PACKS = 100_000
 Id = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
-Packs = Annotated[int, Field(strict=True, gt=0, le=100_000)]
-ConfirmedPacks = Annotated[int, Field(strict=True, ge=0, le=100_000)]
+Packs = Annotated[int, Field(strict=True, gt=0, le=MAX_PACKS)]
+ConfirmedPacks = Annotated[int, Field(strict=True, ge=0, le=MAX_PACKS)]
 OrderStatus = Literal[
     "pending", "accepted", "partially_fulfilled", "replacement_pending",
     "rejected", "cancelled", "delivered",

@@ -104,6 +104,6 @@ docker compose up api
 ## Teammate integration points
 
 - **Onboarding and verification** create a `Business` account with a lowercase email, the correct role and an Argon2 hash. The account remains unverified until the onboarding workflow approves it. Supplier policy flags control pending edits and cancellations.
-- **Catalogue maintenance** owns supplier products, brands, and promotions. Write available quantities in packs, keep monetary fields as decimals, and use row locks or atomic adjustments when changing availability.
-- **Reorder recommendations** can upsert `ReorderRecommendation` by `(retailer_id, product_id)` with a positive `suggested_packs` count. Keep IDs stable so past orders retain their recommendation link.
+- **Catalogue maintenance** owns supplier products, brands, and promotions. Write available quantities in packs, keep monetary fields as decimals, and use row locks or atomic adjustments when changing availability. Create a new product record for a different supplier so existing order lines and replacement quotes retain their supplier. Reassigned products are blocked from quantity edits, stock allocation, and replacement approval on existing orders.
+- **Reorder recommendations** can upsert `ReorderRecommendation` by `(retailer_id, product_id)` with `suggested_packs` between 1 and 100,000. Keep IDs stable so past orders retain their recommendation link.
 - **Delivery** can call `record_delivery_stage` in `app/fulfilment.py` with an owned order loaded using `owned_order(..., lock=True)`. Commit the delivery event and proof together. Payment integration belongs to its own module.
