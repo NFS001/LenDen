@@ -10,7 +10,9 @@
 - Connection check: `python -m inventory.check_database` queries the local database name through synchronous SQLAlchemy and Psycopg.
 - Storage: revision `inv_0001` creates `inventory_stock_balances`. Each row has a local item_id, store_id, sku_id and nonnegative quantity. The store/SKU pair is unique. Ownership checks will need the authenticated store on every lookup.
 - Provisional interface: store_id and sku_id are opaque text references. Each SKU identifies a specific product size with a stable base stock unit. This lesson counts whole base units. Before integration agree on identifier types, unit precision for weighed goods, and pack conversions with the catalogue team. Then migrate existing references if needed.
-- Next checkpoint: define a store-scoped sale movement and its acceptance criteria before implementing any balance changes.
+- Movement history: revision `inv_0002` adds StockMovement(movement_id, item_id, movement_type, quantity_change, recorded_at). The balance reference identifies the store and SKU. This first revision accepts sales with negative whole-unit changes. Other movement types are deferred.
+- Sales: POST /inventory/items/{item_id}/sales accepts a positive whole quantity. Both the locked balance update and negative sale movement commit in one transaction. Returns 201 with a receipt, 404 for missing or foreign items, 409 for insufficient stock, and 422 for invalid input. Each successful POST represents a distinct sale.
+- Next checkpoint: inspect the receipt and movement history together before adding further stock operations.
 
 ## Later features
 

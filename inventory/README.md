@@ -33,7 +33,7 @@ With the dependencies installed and the database running, verify the connection 
 .\.venv\Scripts\python.exe -m inventory.check_database
 ```
 
-## First stock balance migration
+## Inventory migrations
 
 From the repository root, apply pending inventory migrations to the local development database. Then check the installed revision.
 
@@ -43,3 +43,9 @@ From the repository root, apply pending inventory migrations to the local develo
 ```
 
 Revision `inv_0001` introduces one stock balance per store and SKU. Alembic records the installed revision in `inventory_alembic_version`.
+
+Revision `inv_0002` adds sale movement history. Each movement references a balance, records a negative change in stock units, and receives a database timestamp. Existing demo balances start with empty movement histories.
+
+## Record one sale
+
+Start the local API and open http://127.0.0.1:8000/docs. Select `POST /inventory/items/{item_id}/sales`, use the item ID printed for demo-nafis, and submit `{"quantity": 2}`. Each successful submission records a separate sale. The receipt shows the movement ID and the remaining balance. Read the same item with GET to check its new quantity.

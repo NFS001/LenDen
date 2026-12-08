@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class StockItemView(BaseModel):
@@ -6,3 +6,14 @@ class StockItemView(BaseModel):
     name: str
     quantity: int
     unit: str | None
+
+
+class SaleRequest(BaseModel):
+    quantity: int = Field(strict=True, gt=0)
+
+
+class SaleReceipt(BaseModel):
+    movement_id: int
+    item_id: int
+    quantity_sold: int
+    quantity_remaining: int

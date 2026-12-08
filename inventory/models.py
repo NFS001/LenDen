@@ -1,6 +1,7 @@
 from dataclasses import dataclass
+from datetime import datetime
 
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -27,3 +28,19 @@ class StockBalance(Base):
     store_id: Mapped[str]
     sku_id: Mapped[str]
     quantity: Mapped[int]
+
+
+class StockMovement(Base):
+    __tablename__ = "inventory_stock_movements"
+    __table_args__ = (
+        CheckConstraint(
+            "movement_type = 'sale' AND quantity_change < 0",
+            name="ck_inventory_sale_movement",
+        ),
+    )
+
+    movement_id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_balances.item_id"))
+    movement_type: Mapped[str]
+    quantity_change: Mapped[int]
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
