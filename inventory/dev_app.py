@@ -1,11 +1,28 @@
 """Local lesson app using one fictional shop."""
 
 from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from .controllers import inventory_router
-from .models import StockItem
+from .database import create_inventory_engine
+from .dev_fixtures import DEMO_CATALOGUE, DEV_STORE
+from .models import StockBalance, StockItem
 
-demo_stock = {1: StockItem(item_id=1, name="Rice", quantity=12, unit="bag")}
+engine = create_inventory_engine()
+
+
+def find_store_item(item_id: int) -> StockItem | None:
+    query = select(StockBalance).where(
+        StockBalance.item_id == item_id,
+        StockBalance.store_id == DEV_STORE,
+    )
+    with Session(engine) as session:
+        balance = session.scalar(query)
+        if balance is None:
+            return None
+        name, unit = DEMO_CATALOGUE.get(balance.sku_id, (balance.sku_id, None))
+        return StockItem(balance.item_id, name, balance.quantity, unit)
 
 app = FastAPI(title="LenDen inventory practice")
-app.include_router(inventory_router(demo_stock.get))
+app.include_router(inventory_router(find_store_item))

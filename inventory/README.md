@@ -7,13 +7,14 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r inventory/requirements.txt
 ```
 
-Start the practice app locally.
+After starting PostgreSQL and applying the migration below, seed two fictional stores and start the practice app locally. Re-running the seed preserves existing balances.
 
 ```powershell
+.\.venv\Scripts\python.exe -m inventory.dev_fixtures
 .\.venv\Scripts\python.exe -m uvicorn inventory.dev_app:app
 ```
 
-Open http://127.0.0.1:8000/inventory/items/1 for the fictional shop's rice stock. Try item 2 for a missing record and abc for an invalid integer. Press Ctrl+C in PowerShell to stop the server.
+Append the printed `demo-nafis` path to `http://127.0.0.1:8000` to read that shop's saved rice balance. Try the printed `demo-other` path for a 404, or `/inventory/items/abc` for an invalid integer. The development app always acts as demo-nafis. Press Ctrl+C in PowerShell to stop the server.
 
 ## Local PostgreSQL for Nafis
 
@@ -25,3 +26,20 @@ docker compose -f inventory/compose.yaml exec db psql -U postgres -d nafis_inven
 ```
 
 At the SQL prompt, run `SELECT current_database();` and enter `\q` to leave. From Windows the database listens at `127.0.0.1:55432`. The local bootstrap account is `postgres`. To pause the database while keeping its files, run `docker compose -f inventory/compose.yaml stop`. Use the first command above to resume.
+
+With the dependencies installed and the database running, verify the connection from Windows Python. This runs the same read-only SQL query through SQLAlchemy and prints `nafis_inventory_dev`.
+
+```powershell
+.\.venv\Scripts\python.exe -m inventory.check_database
+```
+
+## First stock balance migration
+
+From the repository root, apply pending inventory migrations to the local development database. Then check the installed revision.
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic -c inventory/alembic.ini upgrade head
+.\.venv\Scripts\python.exe -m alembic -c inventory/alembic.ini current
+```
+
+Revision `inv_0001` introduces one stock balance per store and SKU. Alembic records the installed revision in `inventory_alembic_version`.
