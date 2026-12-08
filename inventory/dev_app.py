@@ -10,7 +10,8 @@ from .dev_fixtures import DEMO_CATALOGUE, DEV_STORE
 from .models import StockBalance, StockItem
 from .receipts import receive_stock
 from .sales import record_sale
-from .views import PurchaseReceipt, SaleReceipt
+from .stock_reductions import reduce_stock
+from .views import DamageReceipt, PurchaseReceipt, SaleReceipt
 
 engine = create_inventory_engine()
 
@@ -35,5 +36,13 @@ def receive_store_item(item_id: int, quantity: int) -> PurchaseReceipt | None:
     return receive_stock(engine, DEV_STORE, item_id, quantity)
 
 
+def damage_store_item(item_id: int, quantity: int) -> DamageReceipt | None:
+    result = reduce_stock(engine, DEV_STORE, item_id, quantity, "damaged")
+    if result is None:
+        return None
+    movement_id, remaining = result
+    return DamageReceipt(movement_id=movement_id, item_id=item_id, quantity_damaged=quantity, quantity_remaining=remaining)
+
+
 app = FastAPI(title="LenDen inventory practice")
-app.include_router(inventory_router(find_store_item, sell_store_item, receive_store_item))
+app.include_router(inventory_router(find_store_item, sell_store_item, receive_store_item, damage_store_item))

@@ -34,7 +34,7 @@ class StockMovement(Base):
     __tablename__ = "inventory_stock_movements"
     __table_args__ = (
         CheckConstraint(
-            "(movement_type = 'sale' AND quantity_change < 0) OR "
+            "(movement_type IN ('sale', 'damaged') AND quantity_change < 0) OR "
             "(movement_type = 'purchase_received' AND quantity_change > 0)",
             name="ck_inventory_movement_direction",
         ),

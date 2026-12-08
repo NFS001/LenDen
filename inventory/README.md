@@ -53,3 +53,7 @@ Start the local API and open http://127.0.0.1:8000/docs. Select `POST /inventory
 ## Receive purchased stock
 
 In the same API docs select `POST /inventory/items/{item_id}/receipts`. Enter the existing stock item's ID and the quantity actually accepted in its stock unit. For four bags of rice use `{"quantity": 4}`. Each successful submission adds four bags and creates a separate receipt. Use GET to read the resulting balance.
+
+## Record damaged goods
+
+Apply migration `inv_0004` with the migration command above. In the API docs use `POST /inventory/items/{item_id}/damage` with `{"quantity": 1}` when one sellable unit becomes unusable. The response includes the movement ID and remaining sellable quantity. Each successful submission records another write-off.

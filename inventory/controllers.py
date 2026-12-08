@@ -4,14 +4,15 @@ from fastapi import APIRouter, HTTPException
 
 from .models import StockItem
 from .receipts import StockCapacityExceeded
-from .sales import InsufficientStock
-from .views import PurchaseReceipt, PurchaseReceiptRequest, SaleReceipt, SaleRequest, StockItemView
+from .stock_reductions import InsufficientStock
+from .views import DamageReceipt, DamageRequest, PurchaseReceipt, PurchaseReceiptRequest, SaleReceipt, SaleRequest, StockItemView
 
 
 def inventory_router(
     find_item: Callable[[int], StockItem | None],
     sell_item: Callable[[int, int], SaleReceipt | None],
     receive_item: Callable[[int, int], PurchaseReceipt | None],
+    damage_item: Callable[[int, int], DamageReceipt | None],
 ) -> APIRouter:
     """All operations are bound to the current retailer's store."""
     router = APIRouter(prefix="/inventory")
@@ -39,6 +40,16 @@ def inventory_router(
             receipt = receive_item(item_id, delivery.quantity)
         except StockCapacityExceeded:
             raise HTTPException(status_code=409, detail="Receipt would exceed maximum stock quantity") from None
+        if receipt is None:
+            raise HTTPException(status_code=404, detail="Inventory item not found")
+        return receipt
+
+    @router.post("/items/{item_id}/damage", status_code=201)
+    def damage(item_id: int, report: DamageRequest) -> DamageReceipt:
+        try:
+            receipt = damage_item(item_id, report.quantity)
+        except InsufficientStock:
+            raise HTTPException(status_code=409, detail="Damaged quantity exceeds sellable stock") from None
         if receipt is None:
             raise HTTPException(status_code=404, detail="Inventory item not found")
         return receipt

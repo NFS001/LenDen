@@ -14,8 +14,11 @@
 - Sales: POST /inventory/items/{item_id}/sales accepts a positive whole quantity. Both the locked balance update and negative sale movement commit in one transaction. Returns 201 with a receipt, 404 for missing or foreign items, 409 for insufficient stock, and 422 for invalid input. Each successful POST represents a distinct sale.
 - Purchase receipts: revision `inv_0003` allows `purchase_received` with a positive quantity in the SKU's stock unit. The quantity represents accepted goods. Order submission alone creates no stock movement. The source of receipt confirmation and supplier pack conversions are integration decisions.
 - Receipt API: POST /inventory/items/{item_id}/receipts accepts a positive whole quantity for an existing item in the development store. The locked stock increase and positive movement commit together. Each successful submission is a distinct receipt. Delivery identifiers and duplicate delivery-event handling must be agreed before automating this call.
-- Verified receipt and sale history together: a test balance of 3 went to 7 on receipt of 4, then to 5 on sale of 2. Next checkpoint: define how a retailer records damaged goods and how this affects sellable stock and reorder calculations.
+- Damage: revision `inv_0004` allows negative `damaged` movements. POST /inventory/items/{item_id}/damage accepts a positive whole quantity of previously sellable stock. Each submission records a separate write-off. For reorder calculations, use the resulting sellable balance and filter demand history to sales. Supplier return or credit decisions are separate integration work.
+- Agreed supplier-return timing for Feature 10: a sellable unit stays available through the request and approval stages. Deduct it once at physical handover. For goods already written off as damaged, handover has zero additional effect on sellable stock. This rule is documented for future implementation.
+- Proposed return details: link damaged returns to the original damage movement and cap cumulative returns at the written-off quantity. Record sellable replacements at receipt. Refunds and credit notes alone have zero stock effect.
+- Next checkpoint: define acceptance criteria for a retailer opening a complaint about their own order (LDN-7).
 
 ## Later features
 
-Complaints (LDN-7) and returns (LDN-8) need order-line ownership and delivery references from Tahmid and Sabik. External ID types, interfaces and stock adjustment timing remain open.
+Complaints (LDN-7) and returns (LDN-8) need order-line ownership and delivery references from Tahmid and Sabik. External ID types and the interface for confirming physical handover remain open.
