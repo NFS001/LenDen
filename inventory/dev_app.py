@@ -8,8 +8,9 @@ from .controllers import inventory_router
 from .database import create_inventory_engine
 from .dev_fixtures import DEMO_CATALOGUE, DEV_STORE
 from .models import StockBalance, StockItem
+from .receipts import receive_stock
 from .sales import record_sale
-from .views import SaleReceipt
+from .views import PurchaseReceipt, SaleReceipt
 
 engine = create_inventory_engine()
 
@@ -30,5 +31,9 @@ def sell_store_item(item_id: int, quantity: int) -> SaleReceipt | None:
     return record_sale(engine, DEV_STORE, item_id, quantity)
 
 
+def receive_store_item(item_id: int, quantity: int) -> PurchaseReceipt | None:
+    return receive_stock(engine, DEV_STORE, item_id, quantity)
+
+
 app = FastAPI(title="LenDen inventory practice")
-app.include_router(inventory_router(find_store_item, sell_store_item))
+app.include_router(inventory_router(find_store_item, sell_store_item, receive_store_item))

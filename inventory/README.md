@@ -49,3 +49,7 @@ Revision `inv_0002` adds sale movement history. Each movement references a balan
 ## Record one sale
 
 Start the local API and open http://127.0.0.1:8000/docs. Select `POST /inventory/items/{item_id}/sales`, use the item ID printed for demo-nafis, and submit `{"quantity": 2}`. Each successful submission records a separate sale. The receipt shows the movement ID and the remaining balance. Read the same item with GET to check its new quantity.
+
+## Receive purchased stock
+
+In the same API docs select `POST /inventory/items/{item_id}/receipts`. Enter the existing stock item's ID and the quantity actually accepted in its stock unit. For four bags of rice use `{"quantity": 4}`. Each successful submission adds four bags and creates a separate receipt. Use GET to read the resulting balance.

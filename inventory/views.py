@@ -17,3 +17,14 @@ class SaleReceipt(BaseModel):
     item_id: int
     quantity_sold: int
     quantity_remaining: int
+
+
+class PurchaseReceiptRequest(BaseModel):
+    quantity: int = Field(strict=True, gt=0, le=2_147_483_647)
+
+
+class PurchaseReceipt(BaseModel):
+    movement_id: int
+    item_id: int
+    quantity_received: int
+    quantity_remaining: int
