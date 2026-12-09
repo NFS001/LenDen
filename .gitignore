@@ -1,3 +1,13 @@
 .venv/
 __pycache__/
 .env
+.env.*
+!.env.example
+
+*.py[cod]
+.pytest_cache/
+local_reference/
+.test-postgres/
+.coverage
+reports/*
+!reports/TEST_REPORT.md
