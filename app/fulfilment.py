@@ -136,8 +136,12 @@ def record_delivery_stage(session, supplier, order, stage):
         raise HTTPException(403, "A verified order supplier is required.")
     if stage == order.delivery_stage:
         return
-    transitions = {"not_dispatched": "on_route", "on_route": "delivered_in_inspection"}
-    if order.status not in {"accepted", "partially_fulfilled"} or transitions.get(order.delivery_stage) != stage:
+    transitions = {
+        "not_dispatched": ("on_route",),
+        "on_route": ("arrived", "delivered_in_inspection"),
+        "arrived": ("delivered_in_inspection",),
+    }
+    if order.status not in {"accepted", "partially_fulfilled"} or stage not in transitions.get(order.delivery_stage, ()):
         raise HTTPException(409, "Invalid delivery transition.")
     order.delivery_stage = stage
     if stage == "delivered_in_inspection":

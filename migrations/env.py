@@ -7,6 +7,7 @@ from inventory.models import Base as InventoryBase
 from complaints.models import Base as ComplaintBase
 import returns.models  # registers return tables
 import app.routing_models  # registers delivery planning tables
+import app.delivery_models  # registers proof of delivery
 import app.verification_models  # noqa: F401  (registers verification tables on Base.metadata)
 
 config = context.config
