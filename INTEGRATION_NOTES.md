@@ -24,7 +24,9 @@
 - Retailer routes: POST /orders/{order_id}/complaints opens a complaint with a description and optional order_line_id. GET /complaints/{complaint_id} reads it for the current store. An unknown or foreign order or complaint gives 404; an invalid order line or blank description gives 422. Each successful POST creates a new complaint.
 - Local fixtures: demo-nafis owns demo-order-1 with rice-line; demo-other owns demo-order-2 with oil-line. Both use demo-supplier. Use the FastAPI docs in inventory/dev_app.py to try the routes. Complaint records persist in PostgreSQL. Opening a complaint has no stock effect.
 - Integration: replace the fixed current_store dependency with Sabik's retailer identity check and DEMO_ORDERS.get with Tahmid's order lookup returning ComplaintOrder (store_id, supplier_id, line_ids). Keep ownership and line checks at the complaint boundary.
-- Next checkpoint: responsible supplier reads and responds. Agree who can resolve or escalate before implementing those transitions.
+- Supplier routes: GET /supplier/complaints/{complaint_id} reads an assigned complaint; POST /supplier/complaints/{complaint_id}/replies accepts a nonblank message. Revision `cmp_0002` stores each reply with the supplier ID and database timestamp. Both detail routes include replies in reply-ID order. Responding leaves status open.
+- Local role fixture: the default server role is retailer. In a second PowerShell terminal at the repository root set `$env:LENDEN_DEMO_ROLE = 'supplier'` and run `.\.venv\Scripts\python.exe -m uvicorn inventory.dev_app:app --port 8001`. This local server acts as demo-supplier. Replace both role dependencies with authenticated business identities during integration.
+- Next checkpoint: agree who can resolve or escalate and how those actions are recorded.
 
 ## Later features
 

@@ -1,10 +1,12 @@
 """Local lesson app using one fictional shop."""
 
-from fastapi import FastAPI
+import os
+
+from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from complaints.controllers import complaints_router
+from complaints.controllers import complaints_router, supplier_complaints_router
 from complaints.dev_fixtures import DEMO_ORDERS
 
 from .controllers import inventory_router
@@ -47,6 +49,27 @@ def damage_store_item(item_id: int, quantity: int) -> DamageReceipt | None:
     return DamageReceipt(movement_id=movement_id, item_id=item_id, quantity_damaged=quantity, quantity_remaining=remaining)
 
 
-app = FastAPI(title="LenDen inventory practice")
-app.include_router(inventory_router(find_store_item, sell_store_item, receive_store_item, damage_store_item))
-app.include_router(complaints_router(engine, lambda: DEV_STORE, DEMO_ORDERS.get))
+demo_role = os.environ.get("LENDEN_DEMO_ROLE", "retailer")
+if demo_role not in {"retailer", "supplier"}:
+    raise ValueError("LENDEN_DEMO_ROLE must be retailer or supplier")
+
+
+def current_store() -> str:
+    if demo_role != "retailer":
+        raise HTTPException(status_code=403, detail="Retailer access required")
+    return DEV_STORE
+
+
+def current_supplier() -> str:
+    if demo_role != "supplier":
+        raise HTTPException(status_code=403, detail="Supplier access required")
+    return "demo-supplier"
+
+
+app = FastAPI(title="LenDen development API")
+app.include_router(
+    inventory_router(find_store_item, sell_store_item, receive_store_item, damage_store_item),
+    dependencies=[Depends(current_store)],
+)
+app.include_router(complaints_router(engine, current_store, DEMO_ORDERS.get))
+app.include_router(supplier_complaints_router(engine, current_supplier))

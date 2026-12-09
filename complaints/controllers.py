@@ -4,9 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from .models import Complaint
+from .models import Complaint, SupplierReply
 from .orders import ComplaintOrder
-from .views import ComplaintView, OpenComplaint
+from .views import ComplaintView, OpenComplaint, ReplyRequest, ReplyView
 
 
 def complaints_router(
@@ -45,5 +45,33 @@ def complaints_router(
             if complaint is None:
                 raise HTTPException(status_code=404, detail="Complaint not found")
             return ComplaintView.model_validate(complaint)
+
+    return router
+
+
+def supplier_complaints_router(engine: Engine, current_supplier: Callable[[], str]) -> APIRouter:
+    router = APIRouter(prefix="/supplier/complaints", tags=["Supplier complaints"])
+
+    def assigned_complaint(session: Session, complaint_id: int, supplier_id: str) -> Complaint:
+        complaint = session.scalar(
+            select(Complaint).where(Complaint.complaint_id == complaint_id, Complaint.supplier_id == supplier_id)
+        )
+        if complaint is None:
+            raise HTTPException(status_code=404, detail="Complaint not found")
+        return complaint
+
+    @router.get("/{complaint_id}")
+    def read_assigned(complaint_id: int, supplier_id: str = Depends(current_supplier)) -> ComplaintView:
+        with Session(engine) as session:
+            return ComplaintView.model_validate(assigned_complaint(session, complaint_id, supplier_id))
+
+    @router.post("/{complaint_id}/replies", status_code=201)
+    def reply(complaint_id: int, body: ReplyRequest, supplier_id: str = Depends(current_supplier)) -> ReplyView:
+        with Session(engine) as session, session.begin():
+            complaint = assigned_complaint(session, complaint_id, supplier_id)
+            response = SupplierReply(complaint_id=complaint.complaint_id, supplier_id=supplier_id, message=body.message)
+            session.add(response)
+            session.flush()
+            return ReplyView.model_validate(response)
 
     return router
