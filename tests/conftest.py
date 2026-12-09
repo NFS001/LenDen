@@ -47,6 +47,7 @@ def demo(monkeypatch):
                 yield session
 
         app.dependency_overrides[get_session] = test_session
+        monkeypatch.setattr("app.db.get_engine", lambda: engine)
         with TestClient(app) as client:
             yield client, engine, password
     finally:

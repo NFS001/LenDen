@@ -8,7 +8,7 @@ import sqlalchemy as sa
 
 
 revision = '0001'
-down_revision = None
+down_revision = '0001_accounts'
 branch_labels = None
 depends_on = None
 
@@ -21,20 +21,6 @@ def upgrade():
         sa.Column('verified', sa.Boolean(), nullable=False),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('name'),
-    )
-    op.create_table(
-        'businesses',
-        sa.Column('id', sa.Integer(), nullable=False),
-        sa.Column('name', sa.String(length=120), nullable=False),
-        sa.Column('email', sa.String(length=254), nullable=False),
-        sa.Column('password_hash', sa.String(length=255), nullable=False),
-        sa.Column('role', sa.String(length=16), nullable=False),
-        sa.Column('verified', sa.Boolean(), nullable=False),
-        sa.Column('allows_pending_edits', sa.Boolean(), nullable=False),
-        sa.Column('allows_pending_cancellations', sa.Boolean(), nullable=False),
-        sa.CheckConstraint("role IN ('retailer', 'supplier')", name='business_role'),
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('email'),
     )
     op.create_table(
         'orders',
@@ -195,5 +181,4 @@ def downgrade():
     op.drop_table('products')
     op.drop_index(op.f('ix_orders_supplier_id'), table_name='orders')
     op.drop_table('orders')
-    op.drop_table('businesses')
     op.drop_table('brands')

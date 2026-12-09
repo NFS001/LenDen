@@ -56,7 +56,7 @@ def login(data: Login, session: Database):
     return AccessToken(access_token=token, expires_in=TOKEN_SECONDS)
 
 
-def current_business(
+def current_account(
     session: Database,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ):
@@ -75,6 +75,10 @@ def current_business(
     business = session.get(Business, business_id)
     if business is None:
         raise unauthorized()
+    return business
+
+
+def current_business(business: Annotated[Business, Depends(current_account)]):
     if not business.verified:
         raise HTTPException(403, "Business verification is required.")
     return business
@@ -92,5 +96,6 @@ def supplier(business: Annotated[Business, Depends(current_business)]):
     return business
 
 
+Account = Annotated[Business, Depends(current_account)]
 Retailer = Annotated[Business, Depends(retailer)]
 Supplier = Annotated[Business, Depends(supplier)]

@@ -3,14 +3,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.auth import router as auth_router
+from app.nafis import install
 from app.catalogue import router as catalogue_router
 from app.order_routes import retailer_router, supplier_router
 
+from app.verification import admin_router, registration_router, verification_router
+
 app = FastAPI(title="LenDen", version="0.1.0")
 app.include_router(auth_router)
+app.include_router(registration_router)
+app.include_router(verification_router)
+app.include_router(admin_router)
 app.include_router(catalogue_router)
 app.include_router(retailer_router)
 app.include_router(supplier_router)
+install(app)
 
 
 @app.exception_handler(RequestValidationError)

@@ -1,0 +1,48 @@
+from typing import Annotated, Literal
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+Quantity = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
+Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=350, pattern=r"^[^\x00]+$")]
+Remedy = Literal["replacement", "refund", "credit_note"]
+
+
+class ReceiptInput(BaseModel):
+    product_id: Quantity
+    units: Quantity
+
+
+class ReturnInput(BaseModel):
+    request_id: UUID
+    receipt_id: Quantity
+    quantity: Quantity
+    reason: Description
+    remedy: Remedy
+    damage_id: Quantity | None = None
+
+
+class Review(BaseModel):
+    decision: Literal["approve", "reject"]
+    reason: Description
+    remedy: Remedy | None = None
+
+
+class Settlement(BaseModel):
+    reference: Description
+
+
+class ReturnView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    receipt_id: int
+    product_id: int
+    line_id: int
+    order_id: int
+    quantity: int
+    reason: str
+    requested_remedy: Remedy
+    remedy: Remedy
+    damage_id: int | None
+    status: str
+    decision_reason: str | None
+    reference: str | None

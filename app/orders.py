@@ -123,6 +123,7 @@ def create_orders(session, retailer, data):
             recommendation = session.scalar(select(ReorderRecommendation).where(
                 ReorderRecommendation.id == item.recommendation_id,
                 ReorderRecommendation.retailer_id == retailer.id,
+                ReorderRecommendation.active.is_(True),
             ))
             if recommendation is None:
                 raise HTTPException(404, "Reorder recommendation not found.")

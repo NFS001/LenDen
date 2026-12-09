@@ -31,7 +31,8 @@ def allocate(session, item, product, packs):
     if packs > product.available_packs:
         raise HTTPException(409, f"Product {product.id} has insufficient stock.")
     product.available_packs -= packs
-    session.add(StockAllocation(item_id=item.id, product_id=product.id, packs=packs))
+    session.add(StockAllocation(item_id=item.id, product_id=product.id, packs=packs,
+                                units_per_pack=product.units_per_pack))
 
 
 def fulfil_order(session, supplier, order, data):

@@ -1,0 +1,47 @@
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+@dataclass(frozen=True)
+class StockItem:
+    item_id: int
+    name: str
+    quantity: int
+    unit: str | None
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class StockBalance(Base):
+    __tablename__ = "inventory_stock_balances"
+    __table_args__ = (
+        UniqueConstraint("store_id", "sku_id", name="uq_inventory_store_sku"),
+        CheckConstraint("quantity >= 0", name="ck_inventory_nonnegative_quantity"),
+    )
+
+    item_id: Mapped[int] = mapped_column(primary_key=True)
+    store_id: Mapped[str]
+    sku_id: Mapped[str]
+    quantity: Mapped[int]
+
+
+class StockMovement(Base):
+    __tablename__ = "inventory_stock_movements"
+    __table_args__ = (
+        CheckConstraint(
+            "(movement_type IN ('sale', 'damaged', 'return_handover') AND quantity_change < 0) OR "
+            "(movement_type IN ('purchase_received', 'replacement_received') AND quantity_change > 0)",
+            name="ck_inventory_movement_direction",
+        ),
+    )
+
+    movement_id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_balances.item_id"))
+    movement_type: Mapped[str]
+    quantity_change: Mapped[int]
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

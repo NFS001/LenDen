@@ -1,11 +1,8 @@
 from datetime import date, datetime
-from decimal import Decimal
 from uuid import UUID
+from decimal import Decimal
 
-from sqlalchemy import (
-    Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric,
-    String, UniqueConstraint, Uuid, func,
-)
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Numeric, String, Date, ForeignKey, Integer, UniqueConstraint, Uuid, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -19,7 +16,13 @@ PERCENT = Numeric(5, 2)
 
 class Business(Base):
     __tablename__ = "businesses"
-    __table_args__ = (CheckConstraint("role IN ('retailer', 'supplier')", name="business_role"),)
+    __table_args__ = (
+        CheckConstraint("role IN ('retailer', 'supplier', 'admin')", name="business_role"),
+        CheckConstraint(
+            "verification_status IN ('pending', 'needs_review', 'approved', 'rejected')",
+            name="business_verification_status",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
@@ -29,6 +32,16 @@ class Business(Base):
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     allows_pending_edits: Mapped[bool] = mapped_column(Boolean, default=False)
     allows_pending_cancellations: Mapped[bool] = mapped_column(Boolean, default=False)
+    owner_name: Mapped[str | None] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(16), unique=True)  # normalised +8801XXXXXXXXX
+    address: Mapped[str | None] = mapped_column(String(255))
+    area: Mapped[str | None] = mapped_column(String(100))
+    trade_license_no: Mapped[str | None] = mapped_column(String(40))
+    tin: Mapped[str | None] = mapped_column(String(20))
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    verification_status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    verification_reason: Mapped[str | None] = mapped_column(String(400))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Brand(Base):
@@ -95,6 +108,7 @@ class ReorderRecommendation(Base):
     retailer_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     suggested_packs: Mapped[int]
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
 class Order(Base):
@@ -168,6 +182,7 @@ class StockAllocation(Base):
     item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id"))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     packs: Mapped[int]
+    units_per_pack: Mapped[int | None]
     allocated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

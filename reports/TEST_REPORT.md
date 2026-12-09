@@ -1,5 +1,11 @@
 # LenDen backend verification report
 
+## Integrated branch, 9 December 2026
+
+The full suite passed on local Docker PostgreSQL with 54 tests in 42.38 seconds. Each test used its own migrated schema. Two dependency deprecation warnings appeared. The suite includes a live Uvicorn HTTP workflow, the combined complaint escalation workflow, concurrent returns, damaged and sellable stock, replacement and financial settlements, and budget-limited suggestions converted into orders. Python dependency validation passed. The final Docker image also served its health check and integrated OpenAPI document over HTTP inside an isolated container.
+
+Delivery scenarios use the published delivery-stage hook as a test fixture. Real proof capture and supplier catalogue maintenance still depend on the owning teammates' code. The following sections preserve Tahmid's earlier standalone verification.
+
 ## 1. Executive verdict
 
 **READY WITH STATED LIMITATIONS.** The three assigned features are ready for a backend demonstration. All 34 final automated cases passed, including a real HTTP workflow on Uvicorn and competing requests against PostgreSQL. The expanded suite exposed two defects across four regression cases. Both defects were fixed and retested. Docker build and runtime verification were blocked because the Docker CLI was unavailable. The teammate-owned subsystems listed below remain outside this verification.
