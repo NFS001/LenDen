@@ -4,6 +4,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.auth import Database, Retailer, Supplier
 from app.catalogue import PathID
+from app.delivery_models import DeliveryProof
 from app.models import Order, OrderItem, Product, StockAllocation
 from app.orders import add_history
 from inventory.movements import movement
@@ -38,6 +39,12 @@ def confirm_receipt(line_id: PathID, data: ReceiptInput, session: Database, reta
             raise HTTPException(409, "Original pack size must be confirmed for this legacy allocation")
         if data.units > allocation.packs * allocation.units_per_pack:
             raise HTTPException(422, "Count exceeds allocated units")
+        proof = session.get(DeliveryProof, order.id)
+        if proof:
+            delivered = next((line["units"] for line in proof.quantities
+                              if line["line_id"] == line_id and line["product_id"] == data.product_id), 0)
+            if data.units > delivered:
+                raise HTTPException(422, "Count exceeds recorded delivery. Report the discrepancy on this order.")
         keys = dict(store_id=str(retailer.id), sku_id=str(product.id))
         session.execute(insert(StockBalance).values(**keys, quantity=0).on_conflict_do_nothing(
             index_elements=["store_id", "sku_id"]))

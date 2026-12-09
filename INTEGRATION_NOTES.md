@@ -1,5 +1,12 @@
 # Nafis's integration notes
 
+## Delivery tracking and proof
+
+- A verified supplier issues plan-scoped bearer access through `POST /supplier/delivery-plans/{plan_id}/driver-access`. The token lasts 24 hours. Reissuing it or changing the assigned driver reference revokes the old token. The driver can read the assigned stops at `GET /driver/delivery-plan`.
+- Driver routes under `/driver/orders/{order_id}/delivery` accept `on_route` and then `arrived` through `PUT /status`. After arrival, `PUT /proof` records the recipient and the individual unit count for each allocated line and product. A missing product has a count of zero. The server records the time. The proof and transition to delivery inspection commit together. Repeating the same proof leaves the original timestamp and quantities intact.
+- Retailer and supplier delivery views are scoped to their own orders. Retailers can report missing or incorrect products through the existing order complaint route. The retailer's physical inspection still controls when stock is added, with a limit based on the recorded delivery.
+- Apply revision `delivery_proof_0004` before using these routes. Driver access is delegated by the supplier and does not require a separate driver account. Tracking consists of delivery status updates. The proof format records the recipient, time, and quantities.
+
 ## Supplier maintenance and delivery planning
 
 - Feature 5 uses the shared catalogue tables. Verified suppliers manage their own products through `/supplier/products`. A product uses a verified brand, a supplier-specific SKU and prices in BDT per pack. Percentage promotions have a minimum number of packs and an expiry. The catalogue and checkout use these same offers and checkout snapshots the price on each order.

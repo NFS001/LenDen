@@ -122,6 +122,9 @@ def set_sequence(plan_id: PathID, data: SequenceInput, session: Database, suppli
 @router.put("/{plan_id}/driver", response_model=PlanResult)
 def assign_driver(plan_id: PathID, data: DriverInput, session: Database, supplier: Supplier):
     plan = owned_plan(session, supplier, plan_id, lock=True)
-    plan.driver_reference = data.driver_reference
+    if plan.driver_reference != data.driver_reference:
+        plan.driver_reference = data.driver_reference
+        plan.driver_token_hash = None
+        plan.driver_token_expiry = None
     session.commit()
     return result(plan)
