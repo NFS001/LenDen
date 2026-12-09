@@ -10,6 +10,7 @@ __pycache__/
 
 local_reference/
 .test-postgres/
+uploads/
 .coverage
 reports/*
 !reports/TEST_REPORT.md
