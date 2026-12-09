@@ -4,6 +4,9 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from complaints.controllers import complaints_router
+from complaints.dev_fixtures import DEMO_ORDERS
+
 from .controllers import inventory_router
 from .database import create_inventory_engine
 from .dev_fixtures import DEMO_CATALOGUE, DEV_STORE
@@ -46,3 +49,4 @@ def damage_store_item(item_id: int, quantity: int) -> DamageReceipt | None:
 
 app = FastAPI(title="LenDen inventory practice")
 app.include_router(inventory_router(find_store_item, sell_store_item, receive_store_item, damage_store_item))
+app.include_router(complaints_router(engine, lambda: DEV_STORE, DEMO_ORDERS.get))

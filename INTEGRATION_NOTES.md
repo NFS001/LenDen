@@ -17,7 +17,14 @@
 - Damage: revision `inv_0004` allows negative `damaged` movements. POST /inventory/items/{item_id}/damage accepts a positive whole quantity of previously sellable stock. Each submission records a separate write-off. For reorder calculations, use the resulting sellable balance and filter demand history to sales. Supplier return or credit decisions are separate integration work.
 - Agreed supplier-return timing for Feature 10: a sellable unit stays available through the request and approval stages. Deduct it once at physical handover. For goods already written off as damaged, handover has zero additional effect on sellable stock. This rule is documented for future implementation.
 - Proposed return details: link damaged returns to the original damage movement and cap cumulative returns at the written-off quantity. Record sellable replacements at receipt. Refunds and credit notes alone have zero stock effect.
-- Next checkpoint: define acceptance criteria for a retailer opening a complaint about their own order (LDN-7).
+
+## Complaints (LDN-7)
+
+- Model: revision `cmp_0001` follows `inv_0004` in the local Alembic history. A complaint records its order, optional order line, retailer store, responsible supplier, description, initial open status and creation time.
+- Retailer routes: POST /orders/{order_id}/complaints opens a complaint with a description and optional order_line_id. GET /complaints/{complaint_id} reads it for the current store. An unknown or foreign order or complaint gives 404; an invalid order line or blank description gives 422. Each successful POST creates a new complaint.
+- Local fixtures: demo-nafis owns demo-order-1 with rice-line; demo-other owns demo-order-2 with oil-line. Both use demo-supplier. Use the FastAPI docs in inventory/dev_app.py to try the routes. Complaint records persist in PostgreSQL. Opening a complaint has no stock effect.
+- Integration: replace the fixed current_store dependency with Sabik's retailer identity check and DEMO_ORDERS.get with Tahmid's order lookup returning ComplaintOrder (store_id, supplier_id, line_ids). Keep ownership and line checks at the complaint boundary.
+- Next checkpoint: responsible supplier reads and responds. Agree who can resolve or escalate before implementing those transitions.
 
 ## Later features
 
