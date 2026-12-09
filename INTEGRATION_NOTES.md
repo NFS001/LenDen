@@ -1,5 +1,12 @@
 # Nafis's integration notes
 
+## Supplier maintenance and delivery planning
+
+- Feature 5 uses the shared catalogue tables. Verified suppliers manage their own products through `/supplier/products`. A product uses a verified brand, a supplier-specific SKU and prices in BDT per pack. Percentage promotions have a minimum number of packs and an expiry. The catalogue and checkout use these same offers and checkout snapshots the price on each order.
+- Feature 7 uses `/supplier/delivery-plans`. A plan groups allocated, undispatched orders owned by one supplier in one area on their expected delivery date. Capacity is measured in allocated packs, including approved replacements. The supplier supplies coordinates and a driver reference. The algorithm visits high-priority stops first and chooses the closest remaining stop by straight-line distance within each priority group. The supplier can change the sequence or driver reference.
+- A driver reference is a dispatch label. Driver accounts, road travel times, geocoding, tracking and proof of delivery are separate integrations. The area check uses the retailer's registered area and falls back to the allocated products' service area for older accounts.
+- Run `alembic upgrade head` to add the plan tables to an integrated database. The source feature branch used a standalone schema. Any records written there require a separate data import.
+
 ## Integrated backend as of 9 December 2026
 
 The local branch `nafis/module-1-2-integration` combines the published Sabik and Tahmid branches. Run `app.main:app` against a separate PostgreSQL database migrated with the root Alembic configuration. The original lesson app, fixed identities and rice fixture belong to `inventory.dev_app:app`.
