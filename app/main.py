@@ -1,0 +1,20 @@
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.auth import router as auth_router
+
+app = FastAPI(title="LenDen", version="0.1.0")
+app.include_router(auth_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Keep supplied values (especially passwords) out of validation responses.
+    detail = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+@app.get("/health", tags=["Health"])
+def health():
+    return {"status": "ok"}

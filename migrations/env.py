@@ -2,6 +2,7 @@ from alembic import context
 
 from app.db import get_engine
 from app.models import Base
+import app.verification_models  # noqa: F401  (registers verification tables on Base.metadata)
 
 config = context.config
 
