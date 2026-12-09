@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.auth import router as auth_router
+from app.nafis import install
 from app.catalogue import router as catalogue_router
 from app.order_routes import retailer_router, supplier_router
 
@@ -16,6 +17,7 @@ app.include_router(admin_router)
 app.include_router(catalogue_router)
 app.include_router(retailer_router)
 app.include_router(supplier_router)
+install(app)
 
 
 @app.exception_handler(RequestValidationError)

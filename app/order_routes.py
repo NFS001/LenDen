@@ -19,6 +19,7 @@ supplier_router = APIRouter(prefix="/supplier", tags=["Supplier fulfilment"])
 def recommendations(session: Database, retailer: Retailer):
     return list(session.scalars(select(ReorderRecommendation).where(
         ReorderRecommendation.retailer_id == retailer.id,
+        ReorderRecommendation.active.is_(True),
     ).order_by(ReorderRecommendation.id)))
 
 

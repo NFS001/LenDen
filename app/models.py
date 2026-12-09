@@ -108,6 +108,7 @@ class ReorderRecommendation(Base):
     retailer_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     suggested_packs: Mapped[int]
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
 class Order(Base):
@@ -181,6 +182,7 @@ class StockAllocation(Base):
     item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id"))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     packs: Mapped[int]
+    units_per_pack: Mapped[int | None]
     allocated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

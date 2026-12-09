@@ -1,5 +1,23 @@
 # LenDen
 
+## Nafis's integrated branch
+
+The combined API runs as `app.main:app`. It serves authenticated inventory, reorder, complaint and return routes alongside verification, catalogue, orders and fulfilment. The integration notes describe quantities, eligibility rules and the delivery dependency.
+
+For local verification on Nafis's Windows machine, start the existing inventory Docker PostgreSQL server. From the repository root in PowerShell, run the following command. It creates the dedicated loopback database `lenden_test_nafis` if necessary. Each test migrates and cleans up its own temporary schema.
+
+```powershell
+.\.venv\integration\Scripts\python.exe -m scripts.test_local -q
+```
+
+For a persistent integrated API, configure the root environment using a separate empty PostgreSQL development database and the settings in `.env.example`. From the repository root, use the integration environment to apply migrations and serve the API on an unused port.
+
+```powershell
+.\.venv\integration\Scripts\python.exe -m alembic upgrade head
+.\.venv\integration\Scripts\python.exe -m uvicorn app.main:app --port 8010
+```
+
+
 LenDen is a B2B procurement and inventory platform for independent grocery stores in Bangladesh. This FastAPI backend covers Tahmid’s catalogue, retailer order management, and supplier fulfilment features. It uses Python 3.11, SQLAlchemy, Alembic, and PostgreSQL.
 
 ## Run on Windows

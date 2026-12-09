@@ -9,12 +9,12 @@ from .views import ComplaintView, DecisionRequest, RetailerDecision
 
 
 def decision_router(
-    engine: Engine, current_store: Callable[[], str], current_admin: Callable[[], str]
+    engine: Engine | Callable[[], Engine], current_store: Callable[[], str], current_admin: Callable[[], str]
 ) -> APIRouter:
     router = APIRouter(tags=["Complaint decisions"])
 
     def record(query, expected: str, status: str, role: str, actor: str, reason: str) -> ComplaintView:
-        with Session(engine) as session, session.begin():
+        with Session(engine() if callable(engine) else engine) as session, session.begin():
             complaint = session.scalar(query.with_for_update())
             if complaint is None:
                 raise HTTPException(404, "Complaint not found")
@@ -36,7 +36,7 @@ def decision_router(
 
     @router.get("/admin/complaints/{complaint_id}")
     def admin_review(complaint_id: int, admin_id: str = Depends(current_admin)) -> ComplaintView:
-        with Session(engine) as session:
+        with Session(engine() if callable(engine) else engine) as session:
             complaint = session.scalar(select(Complaint).where(
                 Complaint.complaint_id == complaint_id,
                 Complaint.decisions.any(ComplaintDecision.status == "escalated"),

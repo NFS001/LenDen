@@ -1,5 +1,28 @@
 # Nafis's integration notes
 
+## Integrated backend as of 9 December 2026
+
+The local branch `nafis/module-1-2-integration` combines the published Sabik and Tahmid branches. Run `app.main:app` against a separate PostgreSQL database migrated with the root Alembic configuration. The original lesson app, fixed identities and rice fixture belong to `inventory.dev_app:app`.
+
+| Feature | Integrated interface |
+| --- | --- |
+| LDN-1 inventory | A verified retailer's business ID identifies its store. One balance holds individual sellable units of one catalogue product ID. Product IDs distinguish pack variants. A confirmed order allocation snapshots its units per pack. |
+| Delivery to inventory | After delivery reaches inspection, the retailer submits the final physical count to `POST /retailer/order-lines/{line_id}/receipt` with product ID and units. Submit one final count per line and allocated product, including approved substitutes. Replaying the same count returns the existing receipt. Read the retailer's receipts at `GET /retailer/orders/{order_id}/receipts`. A legacy allocation with an unknown pack size requires reconciliation. |
+| Stock and alerts | Read a balance, record sales or damage under `/inventory/items/{item_id}`. Read `GET /inventory/reorder-alerts?budget=1095` for live in-app alerts. Publish a refreshed plan with `POST /inventory/reorder-alerts/publish`. Tahmid's retailer recommendation and order APIs then accept the resulting recommendation IDs. Republishing retires stale suggestions while preserving historical order links. |
+| LDN-7 complaints | Sabik's authenticated role dependencies supply retailer, supplier and admin IDs. Tahmid's order and line IDs route complaints to the responsible supplier. Complaints retain their own replies and decision history. |
+| LDN-8 returns | Create via `POST /retailer/returns` with a UUID request ID, receipt ID, quantity in units, reason, requested remedy and optional damage movement ID. Suppliers review via `/supplier/returns` and `/{case_id}/decision`. The retailer records physical handover and settlement. Both parties can list their own cases, including product, order and line. Order history records each transition. |
+
+**Rules used for this integration**
+
+- Eligibility starts at physical receipt. Non-rejected requests consume the available return quantity. Linked damaged goods must also fit the original damage movement's remaining quantity. No time limit or product-category exclusion is specified. A supplier decision records the offered remedy and preserves the original request.
+- Sellable stock leaves at handover. Previously written-off goods have zero further effect at handover. Receipt of a same-product replacement restores the accepted units once. Refunds and credit notes record the retailer's settlement reference and have zero inventory effect. Transfers of money and ledger postings belong to separate systems.
+- The reorder rule uses the most recent 30 calendar days at most, shortening the denominator for a newly observed item. Only sales count toward demand. At or below expected lead-time demand, target the lead time plus seven review days, round up to packs and enforce the supplier minimum. Allocate a shared optional BDT budget in order of least stock coverage, using catalogue list prices and available packs. Zero stock with no sales calls for manual review. The 30-day window and seven-day review period are policy defaults for team review.
+- One final count per allocation supports partial acceptance at inspection. Split deliveries, multiple settlement instalments and replacements of a different SKU after a return would need a team decision. Existing order-fulfilment substitutions use the approved allocated SKU.
+- The test suite calls Tahmid's published delivery-stage function at the proof-of-delivery boundary. Connect Sabik's real delivery/proof transaction there when published. Connect Ashfaq's catalogue maintenance to the shared Product data once its implementation is available. There is no driver or supplier management simulation in the integrated API.
+- Use a fresh database for this integration. The original inventory database has its own migration table. A standalone Tahmid database at revision 0001 lacks Sabik's account schema. Both require a separately reviewed data migration before reuse.
+
+## Historical standalone lesson notes
+
 ## Inventory · LDN-1
 
 - Model: StockItem(item_id, name, quantity, unit). The integer identifies a local inventory record. Supplier product IDs and catalogue pack IDs are undecided.
