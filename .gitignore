@@ -11,3 +11,5 @@ local_reference/
 .coverage
 reports/*
 !reports/TEST_REPORT.md
+
+uploads/
