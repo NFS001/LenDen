@@ -1,116 +1,98 @@
 # LenDen
 
-## Nafis's integrated branch
+**LenDen** is a multi-supplier B2B grocery procurement and stock intelligence platform for independent retailers in Bangladesh. This repository covers **Module 1** (Onboarding, Store Inventory, Catalogue, Procurement, Supplier Products/Promotions) and **Module 2** (Order Fulfilment, Route Planning, Driver ID/OTP Dispatch & Proof of Delivery, Complaints, and Returns).
 
-The combined API runs as `app.main:app`. It serves authenticated inventory, reorder, complaint and return routes alongside verification, catalogue, orders and fulfilment. The integration notes describe quantities, eligibility rules and the delivery dependency.
+## Project Structure
 
-For local verification on Nafis's Windows machine, start the existing inventory Docker PostgreSQL server. From the repository root in PowerShell, run the following command. It creates the dedicated loopback database `lenden_test_nafis` if necessary. Each test migrates and cleans up its own temporary schema.
-
-```powershell
-.\.venv\integration\Scripts\python.exe -m scripts.test_local -q
+```text
+LenDen/
+├── backend/                     # FastAPI + SQLAlchemy + Alembic (MVC)
+│   ├── app/
+│   │   ├── main.py              # FastAPI entrypoint (app.main:app)
+│   │   ├── core/                # Database connection & JWT/Argon2 auth dependencies
+│   │   ├── models/              # SQLAlchemy ORM models
+│   │   ├── views/               # Pydantic request & response schemas
+│   │   ├── controllers/         # FastAPI route handlers (Features 1–10)
+│   │   └── services/            # Domain & business logic
+│   ├── migrations/              # Unified Alembic migrations (head: delivery_proof_0004)
+│   ├── scripts/                 # Seed & local test runner scripts
+│   ├── tests/                   # Pytest integration suite
+│   ├── alembic.ini
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   ├── requirements-dev.txt
+│   └── .env.example
+├── frontend/                    # React + TypeScript + Tailwind CSS (Vite)
+│   ├── src/
+│   │   ├── api.ts               # Typed API client (/api proxy)
+│   │   ├── App.tsx              # Role-based navigation & verification lock
+│   │   └── components/          # UI tabs for Features 1–10
+│   └── vite.config.ts
+├── compose.yaml                 # Docker Compose configuration
+├── INTEGRATION_NOTES.md
+└── reports/
 ```
 
-For a persistent integrated API, configure the root environment using a separate empty PostgreSQL development database and the settings in `.env.example`. From the repository root, use the integration environment to apply migrations and serve the API on an unused port.
+## Features Covered (Modules 1 & 2)
+
+| Module | Feature | Role(s) |
+| --- | --- | --- |
+| M1 — F1 | Business registration, phone OTP, document upload/removal & admin review | Retailer, Supplier, Admin |
+| M1 — F2 | Store inventory, sales/damage tracking, reorder suggestions & physical receipts | Retailer |
+| M1 — F3 | Unified multi-supplier brand catalogue with search, category & availability filters | Retailer |
+| M1 — F4 | Cart & recommendation ordering, pending edits/cancellations & replacement decisions | Retailer |
+| M1 — F5 | Supplier product creation/editing & conditional percentage promotions | Supplier |
+| M2 — F6 | Order fulfilment, confirmed pack allocation & replacement proposals | Supplier |
+| M2 — F7 | Area/date order grouping, route optimization, sequence adjustment & vehicle capacity | Supplier |
+| M2 — F8 | Driver ID + 6-digit OTP login, delivery stage updates, proof of delivery & tracking | Supplier, Driver, Retailer |
+| M2 — F9 | Complaint submission, supplier replies & admin escalation/resolution | Retailer, Supplier, Admin |
+| M2 — F10 | Return/replacement requests, supplier approval, handover & settlement | Retailer, Supplier |
+
+## Run Locally on Windows (PowerShell)
+
+### 1. Backend (`backend/`)
+
+Configure `backend/.env` from `backend/.env.example` with your PostgreSQL/Neon `DATABASE_URL` and secrets (`APP_SECRET` ≥ 32 chars, `OTP_DEV_MODE=true` for local OTP display):
 
 ```powershell
-.\.venv\integration\Scripts\python.exe -m alembic upgrade head
-.\.venv\integration\Scripts\python.exe -m uvicorn app.main:app --port 8010
-```
-
-
-LenDen is a B2B procurement and inventory platform for independent grocery stores in Bangladesh. This FastAPI backend covers Tahmid’s catalogue, retailer order management, and supplier fulfilment features. It uses Python 3.11, SQLAlchemy, Alembic, and PostgreSQL.
-
-## Run on Windows
-
-Use PowerShell from the repository root. Keep the existing `.env` if you already have one.
-
-```powershell
+cd backend
 if (!(Test-Path .venv\Scripts\python.exe)) { python -m venv .venv }
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Set `DATABASE_URL` in `.env`. Before running migrations or the seed script with Neon, select `tahmid-module-1-2` and the intended database in Neon Console → Connect. Check that the host and database in `.env` match that selection. A successful login only identifies a reachable database.
-
-Use local, random values for `APP_SECRET` and `DEMO_PASSWORD`. If you copied the example, this command replaces just those placeholders without displaying the generated values. Keep the same demo password for repeat seeding.
+Apply migrations, optionally seed demo data, and start the API server on port `8020`:
 
 ```powershell
-.\.venv\Scripts\python.exe -c "from pathlib import Path; import secrets; p=Path('.env'); d=p.read_bytes(); p.write_bytes(d.replace(b'REPLACE_WITH_A_RANDOM_SECRET', secrets.token_urlsafe(48).encode()).replace(b'REPLACE_WITH_A_LOCAL_DEMO_PASSWORD', secrets.token_urlsafe(24).encode()))"
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m scripts.seed
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8020
 ```
 
-Open [Swagger UI](http://127.0.0.1:8000/docs). The seed creates two fictional retailers and two fictional suppliers. Their password is your local `DEMO_PASSWORD`. Running the seed again preserves existing demo rows, their passwords, and their order progress. The active demo promotion expires 90 days after first seeding.
+Swagger UI is available at `http://127.0.0.1:8020/docs`.
 
-| Role | Demo email | Pending edits and cancellations |
-| --- | --- | --- |
-| Retailer | `retailer-a@demo.lenden.invalid` | Depends on supplier |
-| Retailer | `retailer-b@demo.lenden.invalid` | Depends on supplier |
-| Supplier | `supplier-a@demo.lenden.invalid` | Allowed |
-| Supplier | `supplier-b@demo.lenden.invalid` | Disabled |
+### 2. Frontend (`frontend/`)
 
-## Demonstrate in Swagger
-
-1. Call `POST /auth/login` with retailer A’s email and the local demo password. Copy the `access_token` into **Authorize**. Swagger adds the Bearer header.
-2. Call `GET /catalogue/products` with `search=soda`, `available=true`, and `page_size=1`. Use page 2 or get the details of a product using its ID. Look up `DEMO-LIME` and `DEMO-RICE` for the next step. `GET /retailer/recommendations` lists usable suggestions.
-3. Call `POST /retailer/orders` with a fresh UUID (run `[guid]::NewGuid().ToString()` in PowerShell). In the example below replace product IDs with yours. Four packs of lime earn the active 10% discount and three packs of rice satisfy its minimum. The response contains two orders, one per supplier.
-
-   ```json
-   {
-     "request_id": "cb187e40-7e75-410e-8b48-0902b6e2f52e",
-     "items": [{"product_id": 1, "quantity": 4}, {"product_id": 5, "quantity": 3}]
-   }
-   ```
-
-   To use a reorder recommendation, send an item such as `{"recommendation_id": 1}` with an ID from your recommendation list. An optional `quantity` overrides the suggested number of packs. Repeat the same submission with the same UUID to retrieve the same orders.
-
-4. As retailer A, try `PATCH /retailer/orders/{order_id}` on the pending lime order with `{"items":[{"item_id":1,"quantity":5}]}`, using that order’s item ID. You can also cancel a different eligible pending order with `POST /retailer/orders/{order_id}/cancel`.
-5. Log in as supplier A and replace the token in **Authorize**. Open `GET /supplier/orders?group=pending`. For the lime order, submit `POST /supplier/orders/{order_id}/fulfilment`. Use that order’s item ID, the same supplier’s orange soda product ID, and a date today or later (UTC).
-
-   ```json
-   {
-     "expected_delivery": "2027-01-15",
-     "items": [{"item_id": 1, "confirmed_packs": 2, "replacement": {"product_id": 2, "quantity": 2}}]
-   }
-   ```
-
-   This example confirms two original packs and offers two replacement packs. Send every order item once. A line with zero confirmed packs and no replacement is rejected. Leave `expected_delivery` out for a fully rejected order.
-
-6. Switch back to retailer A and open `GET /retailer/orders/{order_id}`. Review the proposed product, pack quantity, and quoted price. Call `POST /retailer/orders/{order_id}/replacements/{replacement_id}/decision` with `{"decision":"approve"}` or `{"decision":"reject"}`. Retrieve the order again to see its status, totals, and history.
-
-## Order and stock rules
-
-- A quantity always counts whole **packs**. The pack label and units per pack describe its contents. Catalogue price filters use the regular price per pack in BDT, and `available=true` means enough stock to meet the product minimum.
-- Checkout applies the best non-expired percentage offer whose minimum pack quantity is met. Unit prices round to two decimals before multiplication. Orders preserve the product name, pack label, price, and offer snapshots. A pending edit recalculates changed lines at current prices. The requested total represents the retailer’s current request, while the confirmed total counts supplier-confirmed original packs and retailer-approved replacements.
-- Placing an order checks stock and leaves it available. The supplier’s fulfilment decision allocates confirmed original packs. Retailer approval separately allocates the replacement at its quoted price. If stock runs out before either allocation, the API returns HTTP 409 and rolls back that operation. PostgreSQL row locks protect concurrent changes, and the allocation ledger records each deduction.
-- Pending cancellation and rejection of a proposal release zero packs because those requests held no stock. Once allocated, stock stays committed through delivery and is deducted only once. A future returns or post-confirmation cancellation workflow would need an explicit stock release. Fulfilment is a single decision covering all order items. Replaying that decision or a replacement decision has no extra stock or history effect.
-
-| Figma group | API statuses |
-| --- | --- |
-| Pending | `pending` |
-| Processing | `accepted`, `partially_fulfilled`, `replacement_pending` |
-| Delivered | `delivered` |
-| Closed (additional API group) | `rejected`, `cancelled` |
-
-Order history starts with `order_placed`. Fulfilment leaves `delivery_stage` at `not_dispatched`. The delivery integration can later record `on_route` and `delivered_in_inspection` using actual delivery events.
-
-## Run PostgreSQL tests
-
-Use a separate local PostgreSQL database whose name starts with `lenden_test`. For example, with PostgreSQL 18 installed and an existing local PostgreSQL login that can create databases, run the following. Replace the login and path if your installation differs. Fill in the test URL privately if your server needs a password.
+In a second PowerShell terminal:
 
 ```powershell
-& 'C:\Program Files\PostgreSQL\18\bin\createdb.exe' -h 127.0.0.1 -p 5432 -U postgres lenden_test
-$env:LENDEN_TEST_DATABASE_URL = 'postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lenden_test'
-.\.venv\Scripts\python.exe -m pytest -q
-Remove-Item Env:LENDEN_TEST_DATABASE_URL
+cd frontend
+npm install
+npm run dev
 ```
 
-Tests accept only loopback PostgreSQL, a `lenden_test*` database, and URLs without query options. Each case creates a new schema, applies Alembic and seeds that schema, then removes only that schema. The test runner never reads `DATABASE_URL` for database access.
+Open **`http://127.0.0.1:5173/`** in your browser. Vite proxies `/api/*` requests to `http://127.0.0.1:8020` (configured in `frontend/vite.config.ts`).
+
+To build the production bundle:
+
+```powershell
+cd frontend
+npm run build
+```
 
 ## Docker
 
-With Docker Compose installed and `.env` ready, use the configured external development database. Compose publishes the API on localhost.
+With Docker Compose installed and `backend/.env` configured:
 
 ```powershell
 docker compose build
@@ -119,9 +101,26 @@ docker compose run --rm api python -m scripts.seed
 docker compose up api
 ```
 
-## Teammate integration points
+Compose publishes the backend API on `http://127.0.0.1:8020`.
 
-- **Onboarding and verification** create a `Business` account with a lowercase email, the correct role and an Argon2 hash. The account remains unverified until the onboarding workflow approves it. Supplier policy flags control pending edits and cancellations.
-- **Catalogue maintenance** owns supplier products, brands, and promotions. Write available quantities in packs, keep monetary fields as decimals, and use row locks or atomic adjustments when changing availability. Create a new product record for a different supplier so existing order lines and replacement quotes retain their supplier. Reassigned products are blocked from quantity edits, stock allocation, and replacement approval on existing orders.
-- **Reorder recommendations** can upsert `ReorderRecommendation` by `(retailer_id, product_id)` with `suggested_packs` between 1 and 100,000. Keep IDs stable so past orders retain their recommendation link.
-- **Delivery** can call `record_delivery_stage` in `app/fulfilment.py` with an owned order loaded using `owned_order(..., lock=True)`. Commit the delivery event and proof together. Payment integration belongs to its own module.
+## Running Backend Tests
+
+Tests require a dedicated loopback PostgreSQL database whose name starts with `lenden_test`:
+
+```powershell
+cd backend
+$env:LENDEN_TEST_DATABASE_URL = 'postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lenden_test'
+.\.venv\Scripts\python.exe -m pytest -q
+Remove-Item Env:LENDEN_TEST_DATABASE_URL
+```
+
+Each test creates an isolated temporary schema, runs Alembic migrations + seeds, and drops only that schema afterward.
+
+## Order, Stock & Delivery Rules
+
+- Quantities count whole **packs** (`units_per_pack` converts packs to retail units on physical receipt).
+- Checkout applies the best active percentage promotion meeting `minimum_packs`, rounding unit prices to two decimals before multiplication and snapshotting product details onto order items.
+- Stock allocation occurs when the supplier confirms packs (or when the retailer approves a proposed replacement), protected by PostgreSQL row locks and recorded in `stock_allocations`.
+- Unverified retailer and supplier accounts are blocked from operational endpoints until phone verification, required documents, and verification approval are completed.
+- **Delivery workflow:** Suppliers accept orders (F6) → group eligible orders by area & date into a delivery plan (F7) → issue a 24-hour **Delivery Plan ID + 6-digit OTP** → drivers sign in via `/driver/login`, update `on_route` → `arrived`, and submit proof of delivery (F8).
+- **Integration hooks:** Delivery proof calls `record_delivery_stage` in `app/services/fulfilment.py` with a locked order loaded via `owned_order(..., lock=True)` in `app/services/orders.py`.
