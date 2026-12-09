@@ -1,0 +1,165 @@
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+
+from app.core.auth import Database, Retailer, Supplier
+from app.models.core import Order, OrderItem, Product, StockAllocation
+from app.models.delivery import DeliveryProof
+from app.models.inventory import StockBalance, StockMovement
+from app.models.returns import DeliveryReceipt, ReturnCase
+from app.services.catalogue import PathID
+from app.services.inventory import movement
+from app.services.orders import add_history
+from app.views.returns import ReceiptInput, ReturnInput, ReturnView, Review, Settlement
+
+router = APIRouter(tags=["Retailer deliveries and returns"])
+
+
+def required(row, message):
+    if row is None:
+        raise HTTPException(404, message)
+    return row
+
+
+@router.post("/retailer/order-lines/{line_id}/receipt", status_code=201)
+def confirm_receipt(line_id: PathID, data: ReceiptInput, session: Database, retailer: Retailer):
+    order = required(session.scalar(select(Order).join(OrderItem).where(
+        OrderItem.id == line_id, Order.retailer_id == retailer.id).with_for_update(of=Order)), "Order line not found")
+    if order.delivery_stage != "delivered_in_inspection":
+        raise HTTPException(409, "Delivery has not reached inspection")
+    allocation = required(session.scalar(select(StockAllocation).where(
+        StockAllocation.item_id == line_id, StockAllocation.product_id == data.product_id)), "Allocated product not found")
+    receipt = session.scalar(select(DeliveryReceipt).filter_by(line_id=line_id, product_id=data.product_id))
+    if receipt:
+        if receipt.units != data.units:
+            raise HTTPException(409, "Final receipt already recorded with a different count")
+    else:
+        product = session.get(Product, data.product_id)
+        if not allocation.units_per_pack:
+            raise HTTPException(409, "Original pack size must be confirmed for this legacy allocation")
+        if data.units > allocation.packs * allocation.units_per_pack:
+            raise HTTPException(422, "Count exceeds allocated units")
+        proof = session.get(DeliveryProof, order.id)
+        if proof:
+            delivered = next((line["units"] for line in proof.quantities
+                              if line["line_id"] == line_id and line["product_id"] == data.product_id), 0)
+            if data.units > delivered:
+                raise HTTPException(422, "Count exceeds recorded delivery. Report the discrepancy on this order.")
+        keys = dict(store_id=str(retailer.id), sku_id=str(product.id))
+        session.execute(insert(StockBalance).values(**keys, quantity=0).on_conflict_do_nothing(
+            index_elements=["store_id", "sku_id"]))
+        balance = session.scalar(select(StockBalance).filter_by(**keys).with_for_update())
+        movement(session, balance, data.units, "purchase_received")
+        receipt = DeliveryReceipt(line_id=line_id, product_id=product.id, item_id=balance.item_id,
+                                  units=data.units, pack_size=allocation.units_per_pack)
+        session.add(receipt)
+        add_history(order, retailer, "inventory_received", f"Line {line_id}, {data.units} units")
+        session.flush()
+    result = {"receipt_id": receipt.id, "item_id": receipt.item_id, "units": receipt.units}
+    session.commit()
+    return result
+
+
+def used_quantity(session, **keys):
+    return session.scalar(select(func.coalesce(func.sum(ReturnCase.quantity), 0)).filter_by(**keys)
+                          .where(ReturnCase.status != "rejected"))
+
+
+@router.get("/retailer/orders/{order_id}/receipts")
+def receipts(order_id: PathID, session: Database, retailer: Retailer):
+    required(session.scalar(select(Order.id).filter_by(id=order_id, retailer_id=retailer.id)), "Order not found")
+    rows = session.scalars(select(DeliveryReceipt).join(OrderItem).where(OrderItem.order_id == order_id)
+                           .order_by(DeliveryReceipt.id))
+    return [dict(receipt_id=r.id, line_id=r.line_id, product_id=r.product_id, units=r.units,
+                 item_id=r.item_id, pack_size=r.pack_size) for r in rows]
+
+
+@router.post("/retailer/returns", status_code=201, response_model=ReturnView)
+def open_return(data: ReturnInput, session: Database, retailer: Retailer):
+    receipt = required(session.scalar(select(DeliveryReceipt).join(OrderItem).join(Order).where(
+        DeliveryReceipt.id == data.receipt_id, Order.retailer_id == retailer.id
+    ).with_for_update(of=DeliveryReceipt)), "Receipt not found")
+    previous = session.scalar(select(ReturnCase).filter_by(receipt_id=receipt.id, request_id=data.request_id))
+    if previous:
+        if (previous.quantity, previous.reason, previous.requested_remedy, previous.damage_id) != (
+            data.quantity, data.reason, data.remedy, data.damage_id
+        ):
+            raise HTTPException(409, "Request ID already used with different return details")
+        return previous
+    if data.quantity + used_quantity(session, receipt_id=receipt.id) > receipt.units:
+        raise HTTPException(409, "Return quantity exceeds remaining received units")
+    if data.damage_id:
+        damage = required(session.scalar(select(StockMovement).filter_by(
+            movement_id=data.damage_id, item_id=receipt.item_id, movement_type="damaged"
+        ).with_for_update()), "Damage record not found")
+        if data.quantity + used_quantity(session, damage_id=damage.movement_id) > -damage.quantity_change:
+            raise HTTPException(409, "Return quantity exceeds unclaimed damaged units")
+    case = ReturnCase(**data.model_dump(), requested_remedy=data.remedy, status="pending")
+    session.add(case)
+    session.flush()
+    order = session.get(Order, session.get(OrderItem, receipt.line_id).order_id)
+    add_history(order, retailer, "return_requested", f"Return {case.id}, line {receipt.line_id}, {case.quantity} units")
+    session.commit()
+    return case
+
+
+def owned_cases(actor):
+    owner = Order.retailer_id if actor.role == "retailer" else Order.supplier_id
+    return select(ReturnCase, DeliveryReceipt, Order).join(
+        DeliveryReceipt, ReturnCase.receipt_id == DeliveryReceipt.id).join(
+        OrderItem, DeliveryReceipt.line_id == OrderItem.id).join(Order, OrderItem.order_id == Order.id).where(owner == actor.id)
+
+
+@router.get("/supplier/returns", response_model=list[ReturnView])
+def supplier_cases(session: Database, supplier: Supplier):
+    return session.scalars(owned_cases(supplier).order_by(ReturnCase.id)).all()
+
+
+@router.get("/retailer/returns", response_model=list[ReturnView])
+def retailer_cases(session: Database, retailer: Retailer):
+    return session.scalars(owned_cases(retailer).order_by(ReturnCase.id)).all()
+
+
+def transition(session, actor, case_id, expected):
+    row = required(session.execute(owned_cases(actor).where(ReturnCase.id == case_id)
+                                   .with_for_update(of=ReturnCase)).first(), "Return not found")
+    if row[0].status != expected:
+        raise HTTPException(409, f"Return must be {expected}")
+    return row
+
+
+@router.post("/supplier/returns/{case_id}/decision", response_model=ReturnView)
+def decide(case_id: PathID, data: Review, session: Database, supplier: Supplier):
+    case, _, order = transition(session, supplier, case_id, "pending")
+    case.status = "approved" if data.decision == "approve" else "rejected"
+    if data.remedy and case.status == "approved":
+        case.remedy = data.remedy
+    case.decision_reason = data.reason
+    add_history(order, supplier, f"return_{case.status}", f"Return {case.id}: {data.reason}")
+    session.commit()
+    return case
+
+
+@router.post("/retailer/returns/{case_id}/handover", response_model=ReturnView)
+def handover(case_id: PathID, session: Database, retailer: Retailer):
+    case, receipt, order = transition(session, retailer, case_id, "approved")
+    if case.damage_id is None:
+        balance = session.get(StockBalance, receipt.item_id, with_for_update=True)
+        movement(session, balance, -case.quantity, "return_handover")
+    case.status = "handed_over"
+    add_history(order, retailer, "return_handed_over", f"Return {case.id}")
+    session.commit()
+    return case
+
+
+@router.post("/retailer/returns/{case_id}/settlement", response_model=ReturnView)
+def settle(case_id: PathID, data: Settlement, session: Database, retailer: Retailer):
+    case, receipt, order = transition(session, retailer, case_id, "handed_over")
+    if case.remedy == "replacement":
+        balance = session.get(StockBalance, receipt.item_id, with_for_update=True)
+        movement(session, balance, case.quantity, "replacement_received")
+    case.status = "completed"
+    case.reference = data.reference
+    add_history(order, retailer, "return_completed", f"Return {case.id}, {case.remedy}: {data.reference}")
+    session.commit()
+    return case

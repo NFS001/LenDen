@@ -1,0 +1,142 @@
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from math import ceil
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import String, cast, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+
+from app.core.auth import Database, Retailer
+from app.services.catalogue import PathID, visible_products
+from app.models.core import Business, Product, ReorderRecommendation
+from app.models.inventory import StockBalance, StockMovement
+from app.views.inventory import DamageRequest, SaleRequest
+from app.services.inventory import movement
+
+router = APIRouter(prefix="/inventory", tags=["Retailer stock"])
+Budget = Annotated[Decimal | None, Query(ge=0, max_digits=16, decimal_places=2)]
+
+
+def stock(session, retailer, item_id, lock=False):
+    query = select(StockBalance).filter_by(item_id=item_id, store_id=str(retailer.id))
+    row = session.scalar(query.with_for_update() if lock else query)
+    if row is None:
+        raise HTTPException(404, "Inventory item not found")
+    return row
+
+
+@router.get("/items")
+def list_items(session: Database, retailer: Retailer):
+    rows = session.execute(
+        select(StockBalance, Product)
+        .outerjoin(Product, cast(Product.id, String) == StockBalance.sku_id)
+        .where(StockBalance.store_id == str(retailer.id))
+        .order_by(StockBalance.item_id)
+    )
+    return [
+        {
+            "item_id": balance.item_id,
+            "product_id": balance.sku_id,
+            "name": product.name if product else None,
+            "sku": product.sku if product else None,
+            "pack_label": product.pack_label if product else None,
+            "quantity": balance.quantity,
+            "unit": "piece",
+        }
+        for balance, product in rows
+    ]
+
+
+@router.get("/items/{item_id}")
+def read(item_id: PathID, session: Database, retailer: Retailer):
+    row = stock(session, retailer, item_id)
+    product = session.scalar(select(Product).where(cast(Product.id, String) == row.sku_id))
+    return {"item_id": row.item_id, "product_id": row.sku_id, "name": product.name if product else None,
+            "quantity": row.quantity, "unit": "piece"}
+
+
+def reduce(session, retailer, item_id, qty, kind):
+    row = stock(session, retailer, item_id, lock=True)
+    entry = movement(session, row, -qty, kind)
+    result = {"item_id": item_id, "movement_id": entry.movement_id, "quantity_remaining": row.quantity,
+              "quantity_sold" if kind == "sale" else "quantity_damaged": qty}
+    session.commit()
+    return result
+
+
+@router.post("/items/{item_id}/sales", status_code=201)
+def sell(item_id: PathID, data: SaleRequest, session: Database, retailer: Retailer):
+    return reduce(session, retailer, item_id, data.quantity, "sale")
+
+
+@router.post("/items/{item_id}/damage", status_code=201)
+def damage(item_id: PathID, data: DamageRequest, session: Database, retailer: Retailer):
+    return reduce(session, retailer, item_id, data.quantity, "damaged")
+
+
+def alerts(session, retailer, budget):
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=29)).replace(hour=0, minute=0, second=0, microsecond=0)
+    sales = select(StockMovement.item_id,
+                   func.sum(-StockMovement.quantity_change).label("units")).where(
+        StockMovement.movement_type == "sale", StockMovement.recorded_at.between(cutoff, now)
+    ).group_by(StockMovement.item_id).subquery()
+    first = select(StockMovement.item_id, func.min(StockMovement.recorded_at).label("started")
+                   ).group_by(StockMovement.item_id).subquery()
+    rows = session.execute(visible_products().add_columns(StockBalance, sales.c.units, first.c.started)
+        .join(StockBalance, cast(Product.id, String) == StockBalance.sku_id)
+        .outerjoin(sales, sales.c.item_id == StockBalance.item_id)
+        .outerjoin(first, first.c.item_id == StockBalance.item_id)
+        .where(StockBalance.store_id == str(retailer.id)))
+    candidates = []
+    for product, balance, sold, started in rows:
+        days = min(30, (now.date() - started.astimezone(timezone.utc).date()).days + 1) if started else 1
+        rate = Decimal(sold or 0) / max(1, days)
+        if balance.quantity > ceil(rate * product.lead_time_days):
+            continue
+        gap = ceil(rate * (product.lead_time_days + 7)) - balance.quantity
+        desired = max(product.minimum_packs, ceil(Decimal(gap) / product.units_per_pack)) if sold else 0
+        coverage = Decimal(balance.quantity) / rate if rate else Decimal("Infinity")
+        candidates.append((coverage, product.id, product, balance, sold or 0, days, desired))
+    result = []
+    remaining = budget
+    for _, _, product, balance, sold, days, desired in sorted(candidates):
+        packs = min(desired, product.available_packs, 100000)
+        if remaining is not None and product.price_per_pack:
+            packs = min(packs, int(remaining // product.price_per_pack))
+        if packs < product.minimum_packs:
+            packs = 0
+        cost = packs * product.price_per_pack
+        if remaining is not None:
+            remaining -= cost
+        reason = ("No recorded sales in the observation window. Review manually." if not sold else
+                  f"{sold} units sold in {days} days. Stock covers at most the supplier lead time. "
+                  f"Target includes 7 additional days. Need {desired} packs before supply and budget limits.")
+        result.append(dict(item_id=balance.item_id, product_id=product.id, stock_units=balance.quantity,
+                           sales_units=sold, observation_days=days, lead_days=product.lead_time_days,
+                           units_per_pack=product.units_per_pack, minimum_packs=product.minimum_packs,
+                           available_packs=product.available_packs, desired_packs=desired, suggested_packs=packs,
+                           estimated_cost=cost, explanation=reason))
+    return result
+
+
+@router.get("/reorder-alerts")
+def reorder(session: Database, retailer: Retailer, budget: Budget = None):
+    return alerts(session, retailer, budget)
+
+
+@router.post("/reorder-alerts/publish")
+def publish(session: Database, retailer: Retailer, budget: Budget = None):
+    session.execute(select(Business.id).where(Business.id == retailer.id).with_for_update())
+    suggestions = alerts(session, retailer, budget)
+    session.execute(update(ReorderRecommendation).where(
+        ReorderRecommendation.retailer_id == retailer.id).values(active=False))
+    for row in suggestions:
+        if row["suggested_packs"]:
+            query = insert(ReorderRecommendation).values(retailer_id=retailer.id, product_id=row["product_id"],
+                                                         suggested_packs=row["suggested_packs"], active=True)
+            session.execute(query.on_conflict_do_update(index_elements=["retailer_id", "product_id"],
+                set_={"suggested_packs": row["suggested_packs"], "active": True}))
+    session.commit()
+    return suggestions
