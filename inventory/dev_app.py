@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from complaints.controllers import complaints_router, supplier_complaints_router
+from complaints.decisions import decision_router
 from complaints.dev_fixtures import DEMO_ORDERS
 
 from .controllers import inventory_router
@@ -50,8 +51,8 @@ def damage_store_item(item_id: int, quantity: int) -> DamageReceipt | None:
 
 
 demo_role = os.environ.get("LENDEN_DEMO_ROLE", "retailer")
-if demo_role not in {"retailer", "supplier"}:
-    raise ValueError("LENDEN_DEMO_ROLE must be retailer or supplier")
+if demo_role not in {"retailer", "supplier", "administrator"}:
+    raise ValueError("LENDEN_DEMO_ROLE must be retailer, supplier or administrator")
 
 
 def current_store() -> str:
@@ -66,6 +67,12 @@ def current_supplier() -> str:
     return "demo-supplier"
 
 
+def current_admin() -> str:
+    if demo_role != "administrator":
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    return "demo-admin"
+
+
 app = FastAPI(title="LenDen development API")
 app.include_router(
     inventory_router(find_store_item, sell_store_item, receive_store_item, damage_store_item),
@@ -73,3 +80,4 @@ app.include_router(
 )
 app.include_router(complaints_router(engine, current_store, DEMO_ORDERS.get))
 app.include_router(supplier_complaints_router(engine, current_supplier))
+app.include_router(decision_router(engine, current_store, current_admin))

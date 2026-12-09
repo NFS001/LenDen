@@ -26,7 +26,8 @@
 - Integration: replace the fixed current_store dependency with Sabik's retailer identity check and DEMO_ORDERS.get with Tahmid's order lookup returning ComplaintOrder (store_id, supplier_id, line_ids). Keep ownership and line checks at the complaint boundary.
 - Supplier routes: GET /supplier/complaints/{complaint_id} reads an assigned complaint; POST /supplier/complaints/{complaint_id}/replies accepts a nonblank message. Revision `cmp_0002` stores each reply with the supplier ID and database timestamp. Both detail routes include replies in reply-ID order. Responding leaves status open.
 - Local role fixture: the default server role is retailer. In a second PowerShell terminal at the repository root set `$env:LENDEN_DEMO_ROLE = 'supplier'` and run `.\.venv\Scripts\python.exe -m uvicorn inventory.dev_app:app --port 8001`. This local server acts as demo-supplier. Replace both role dependencies with authenticated business identities during integration.
-- Next checkpoint: agree who can resolve or escalate and how those actions are recorded.
+- Decisions: the owning retailer posts a reason and status (resolved or escalated) to /complaints/{complaint_id}/decisions while open. An administrator can review an escalated case at /admin/complaints/{complaint_id} and post a reason to /admin/complaints/{complaint_id}/resolution. Repeated or stale decisions return 409. Changes and decision history commit together. For local admin access, start the same app with LENDEN_DEMO_ROLE=administrator. Replace the demo administrator with verified role and actor ID at integration.
+- Next checkpoint: define the eligible order-line and damage references for the first LDN-8 return request.
 
 ## Later features
 

@@ -29,6 +29,20 @@ class Complaint(Base):
     status: Mapped[str] = mapped_column(server_default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     replies: Mapped[list["SupplierReply"]] = relationship(order_by="SupplierReply.reply_id")
+    decisions: Mapped[list["ComplaintDecision"]] = relationship(order_by="ComplaintDecision.decision_id")
+
+
+class ComplaintDecision(Base):
+    __tablename__ = "complaint_decisions"
+    __table_args__ = (CheckConstraint("reason ~ '[^[:space:]]'", name="ck_complaint_decision_reason"),)
+
+    decision_id: Mapped[int] = mapped_column(primary_key=True)
+    complaint_id: Mapped[int] = mapped_column(ForeignKey("complaints.complaint_id"), index=True)
+    status: Mapped[str]
+    actor_role: Mapped[str]
+    actor_id: Mapped[str]
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class SupplierReply(Base):

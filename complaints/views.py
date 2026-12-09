@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
@@ -29,6 +29,26 @@ class ReplyView(BaseModel):
     created_at: datetime
 
 
+class DecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: NonblankText
+
+
+class RetailerDecision(DecisionRequest):
+    status: Literal["resolved", "escalated"]
+
+
+class DecisionView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: str
+    actor_role: str
+    actor_id: str
+    reason: str
+    created_at: datetime
+
+
 class ComplaintView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -40,3 +60,4 @@ class ComplaintView(BaseModel):
     status: str
     created_at: datetime
     replies: list[ReplyView]
+    decisions: list[DecisionView]
