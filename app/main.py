@@ -4,6 +4,8 @@ from fastapi.responses import JSONResponse
 
 from app.auth import router as auth_router
 from app.nafis import install
+from app.routing import router as routing_router
+from app.supplier_catalogue import router as supplier_catalogue_router
 from app.catalogue import router as catalogue_router
 from app.order_routes import retailer_router, supplier_router
 
@@ -18,6 +20,8 @@ app.include_router(catalogue_router)
 app.include_router(retailer_router)
 app.include_router(supplier_router)
 install(app)
+app.include_router(supplier_catalogue_router)
+app.include_router(routing_router)
 
 
 @app.exception_handler(RequestValidationError)
