@@ -8,7 +8,7 @@ interface AuthPanelProps {
 
 export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'driver'>('login');
-  const [email, setEmail] = useState('retailer-aed655c1@demo.lenden.invalid');
+  const [email, setEmail] = useState('retailer@gmail.com');
   const [password, setPassword] = useState('');
   const [driverPlanId, setDriverPlanId] = useState('');
   const [driverOtp, setDriverOtp] = useState('');
@@ -139,13 +139,13 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              Demo Accounts (Password in nafis-inventory/.env.demo)
+              Demo Accounts
             </label>
             <div className="flex flex-wrap gap-1.5">
               {[
-                { label: 'Demo Retailer', email: 'retailer-aed655c1@demo.lenden.invalid' },
-                { label: 'Demo Supplier', email: 'supplier-aed655c1@demo.lenden.invalid' },
-                { label: 'Demo Admin', email: 'admin-aed655c1@demo.lenden.invalid' },
+                { label: 'Demo Retailer', email: 'retailer@gmail.com' },
+                { label: 'Demo Supplier', email: 'supplier@gmail.com' },
+                { label: 'Demo Admin', email: 'admin@gmail.com' },
               ].map((d) => (
                 <button
                   key={d.email}
