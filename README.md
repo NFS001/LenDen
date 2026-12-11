@@ -2,7 +2,25 @@
 
 **LenDen** is a multi-supplier B2B grocery procurement and stock intelligence platform for independent retailers in Bangladesh. This repository covers **Module 1** (Onboarding, Store Inventory, Catalogue, Procurement, Supplier Products/Promotions) and **Module 2** (Order Fulfilment, Route Planning, Driver ID/OTP Dispatch & Proof of Delivery, Complaints, and Returns).
 
-## Project Structure
+## Run the isolated demo
+
+From the repository root in PowerShell, set local demo credentials. Keep the same database password when restarting this demo volume. Use URL-safe characters in the database password.
+
+```powershell
+$env:LENDEN_DEMO_DB_PASSWORD = [guid]::NewGuid().ToString('N')
+$env:LENDEN_DEMO_SECRET = [guid]::NewGuid().ToString('N')
+$env:LENDEN_DEMO_PASSWORD = Read-Host 'Choose a demo login password (12–256 characters)'
+docker compose -f compose.demo.yaml up --build -d
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the Vite address and choose **Demo registration** to start with a fictional identity. Test an outage, a mismatch and a successful retry. Use **Demo code**, upload a fictional licence, and submit. Seeded logins include `retailer-a@demo.lenden.invalid`, `supplier-a@demo.lenden.invalid` and `supplier-b@demo.lenden.invalid`. The demo admin login is `admin@example.com`. Each uses the demo password above. Stop the backend with `docker compose -f compose.demo.yaml stop` from the root.
+
+The demo compose file runs migrations and seeds its own PostgreSQL database. The API exposes the OpenAPI contract at `/openapi.json` and interactive endpoints at `/docs`. Configure `OSRM_BASE_URL` on the API to use a road-time matrix. When unavailable, the interface labels the distance-based estimate. See [spec.md](spec.md) for feature readiness and [decision.md](decision.md) for the design history.
+
+## Project structure
 
 ```text
 LenDen/
@@ -52,7 +70,7 @@ LenDen/
 
 ### 1. Backend (`backend/`)
 
-Configure `backend/.env` from `backend/.env.example` with your PostgreSQL/Neon `DATABASE_URL` and secrets (`APP_SECRET` ≥ 32 chars, `OTP_DEV_MODE=true` for local OTP display):
+Configure `backend/.env` from `backend/.env.example` with your PostgreSQL `DATABASE_URL` and secrets (`APP_SECRET` ≥ 32 characters). Set `LENDEN_ENV=demo` only for a dedicated fictional-data database. Production registration requires live identity and SMS integrations.
 
 ```powershell
 cd backend

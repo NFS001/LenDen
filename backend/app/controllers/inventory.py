@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from math import ceil
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import String, cast, func, select, update
@@ -10,8 +11,8 @@ from sqlalchemy.dialects.postgresql import insert
 from app.core.auth import Database, Retailer
 from app.services.catalogue import PathID, visible_products
 from app.models.core import Business, Product, ReorderRecommendation
-from app.models.inventory import StockBalance, StockMovement
-from app.views.inventory import DamageRequest, SaleRequest
+from app.models.inventory import ItemBarcode, StockBalance, StockMovement
+from app.views.inventory import BarcodeInput, DamageRequest, PurchaseReceiptRequest, SaleRequest, StoreItemInput
 from app.services.inventory import movement
 
 router = APIRouter(prefix="/inventory", tags=["Retailer stock"])
@@ -38,7 +39,7 @@ def list_items(session: Database, retailer: Retailer):
         {
             "item_id": balance.item_id,
             "product_id": balance.sku_id,
-            "name": product.name if product else None,
+            "name": product.name if product else balance.local_name,
             "sku": product.sku if product else None,
             "pack_label": product.pack_label if product else None,
             "quantity": balance.quantity,
@@ -52,8 +53,15 @@ def list_items(session: Database, retailer: Retailer):
 def read(item_id: PathID, session: Database, retailer: Retailer):
     row = stock(session, retailer, item_id)
     product = session.scalar(select(Product).where(cast(Product.id, String) == row.sku_id))
-    return {"item_id": row.item_id, "product_id": row.sku_id, "name": product.name if product else None,
+    return {"item_id": row.item_id, "product_id": row.sku_id, "name": product.name if product else row.local_name,
             "quantity": row.quantity, "unit": "piece"}
+
+
+@router.get("/items/{item_id}/movements")
+def movements(item_id: PathID, session: Database, retailer: Retailer, page: int = Query(1, ge=1)):
+    stock(session, retailer, item_id)
+    return session.scalars(select(StockMovement).filter_by(item_id=item_id)
+                           .order_by(StockMovement.movement_id.desc()).offset((page - 1) * 50).limit(50)).all()
 
 
 def reduce(session, retailer, item_id, qty, kind):
@@ -63,6 +71,45 @@ def reduce(session, retailer, item_id, qty, kind):
               "quantity_sold" if kind == "sale" else "quantity_damaged": qty}
     session.commit()
     return result
+
+
+@router.post("/items", status_code=201)
+def create_local_item(data: StoreItemInput, session: Database, retailer: Retailer):
+    row = StockBalance(store_id=str(retailer.id), sku_id=f"local-{uuid4()}", local_name=data.name, quantity=0)
+    session.add(row)
+    session.flush()
+    result = {"item_id": row.item_id, "name": row.local_name, "quantity": row.quantity}
+    session.commit()
+    return result
+
+
+@router.post("/items/{item_id}/external-purchases", status_code=201)
+def receive_external(item_id: PathID, data: PurchaseReceiptRequest, session: Database, retailer: Retailer):
+    row = stock(session, retailer, item_id, lock=True)
+    entry = movement(session, row, data.quantity, "purchase_received")
+    result = {"movement_id": entry.movement_id, "quantity_remaining": row.quantity}
+    session.commit()
+    return result
+
+
+@router.put("/items/{item_id}/barcodes")
+def assign_barcode(item_id: PathID, data: BarcodeInput, session: Database, retailer: Retailer):
+    row = stock(session, retailer, item_id, lock=True)
+    session.execute(insert(ItemBarcode).values(store_id=row.store_id, item_id=item_id, **data.model_dump())
+                    .on_conflict_do_nothing())
+    saved = session.get(ItemBarcode, (row.store_id, data.barcode))
+    if saved.item_id != item_id or saved.units != data.units:
+        raise HTTPException(409, "This barcode already identifies another item or pack size.")
+    session.commit()
+    return {"item_id": item_id, "units": data.units}
+
+
+@router.get("/barcode")
+def lookup_barcode(barcode: str, session: Database, retailer: Retailer):
+    saved = session.get(ItemBarcode, (str(retailer.id), barcode))
+    if saved is None:
+        raise HTTPException(404, "Unknown barcode for this shop.")
+    return {"item_id": saved.item_id, "units": saved.units}
 
 
 @router.post("/items/{item_id}/sales", status_code=201)

@@ -24,7 +24,20 @@ class VerificationDocument(Base):
     content_type: Mapped[str] = mapped_column(String(60))
     size_bytes: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64))
+    licence_read: Mapped[str | None] = mapped_column(String(32))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IdentityReceipt(Base):
+    __tablename__ = "identity_receipts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
+    mode: Mapped[str] = mapped_column(String(12))
+    outcome: Mapped[str] = mapped_column(String(24))
+    reference: Mapped[str] = mapped_column(String(40), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class PhoneOtp(Base):
@@ -43,7 +56,7 @@ class VerificationReview(Base):
     __tablename__ = "verification_reviews"
     __table_args__ = (
         CheckConstraint(
-            "decision IN ('approved', 'rejected', 'needs_review')",
+            "decision IN ('approved', 'rejected', 'needs_review', 'pending')",
             name="review_decision",
         ),
     )

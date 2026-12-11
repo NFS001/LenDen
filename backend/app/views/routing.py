@@ -9,11 +9,16 @@ Latitude = Annotated[float, Field(ge=-90, le=90)]
 Longitude = Annotated[float, Field(ge=-180, le=180)]
 
 
+class EntrancePin(BaseModel):
+    latitude: Latitude
+    longitude: Longitude
+
+
 class StopInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     order_id: Positive
-    latitude: Latitude
-    longitude: Longitude
+    latitude: Latitude | None = None
+    longitude: Longitude | None = None
     priority: bool = False
 
 
@@ -40,6 +45,8 @@ class DriverInput(BaseModel):
 
 
 class StopResult(StopInput):
+    latitude: Latitude
+    longitude: Longitude
     model_config = ConfigDict(from_attributes=True)
     id: int
     packs: int
@@ -47,6 +54,7 @@ class StopResult(StopInput):
 
 
 class PlanResult(PlanFields):
+    routing_method: str
     model_config = ConfigDict(from_attributes=True)
     id: int
     stops: list[StopResult]

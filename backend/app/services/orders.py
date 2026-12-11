@@ -5,7 +5,7 @@ import json
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import object_session, selectinload
 
 from app.services.catalogue import PRODUCT_DETAILS, price_snapshot
 from app.models.core import Business, Order, OrderHistory, OrderItem, Product, ReorderRecommendation
@@ -64,7 +64,10 @@ def list_orders(session, business, group, page, page_size):
 
 
 def add_history(order, actor, event, detail=None):
-    order.history.append(OrderHistory(actor_id=actor.id, event=event, status=order.status, detail=detail))
+    session = object_session(actor)
+    actor_id = session.info.get("actor_id", actor.id) if session else actor.id
+    actor_name = session.info.get("actor_name", actor.name) if session else actor.name
+    order.history.append(OrderHistory(actor_id=actor_id, actor_name=actor_name, event=event, status=order.status, detail=detail))
 
 
 def locked_products(session, product_ids):

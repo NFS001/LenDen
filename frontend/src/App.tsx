@@ -118,18 +118,18 @@ export function App() {
   }
 
   const tabs: { key: TabKey; label: string; roles: string[] }[] = [
-    { key: 'verification', label: 'F1 Verification', roles: ['retailer', 'supplier', 'admin'] },
-    { key: 'catalogue_orders', label: 'F3–F4 Catalogue & Orders', roles: ['retailer'] },
-    { key: 'inventory', label: 'F2 Inventory & Receipts', roles: ['retailer'] },
-    { key: 'supplier', label: 'F5–F6 Supplier Ops', roles: ['supplier'] },
-    { key: 'delivery', label: 'F7–F8 Delivery & Driver', roles: ['retailer', 'supplier', 'driver'] },
-    { key: 'complaints_returns', label: 'F9–F10 Complaints & Returns', roles: ['retailer', 'supplier', 'admin'] },
+    { key: 'catalogue_orders', label: 'Buy & track orders', roles: ['retailer'] },
+    { key: 'inventory', label: 'Stock & receipts', roles: ['retailer'] },
+    { key: 'supplier', label: 'Products & fulfilment', roles: ['supplier'] },
+    { key: 'delivery', label: role === 'driver' ? 'My delivery route' : 'Deliveries', roles: ['retailer', 'supplier', 'driver'] },
+    { key: 'complaints_returns', label: 'Complaints & returns', roles: ['retailer', 'supplier', 'admin'] },
+    { key: 'verification', label: role === 'admin' ? 'Review applications' : 'Business verification', roles: ['retailer', 'supplier', 'admin'] },
   ];
 
   const isLockedUnverified = (role === 'retailer' || role === 'supplier') && isVerified === false;
   const visibleTabs = tabs.filter((t) => {
     if (!t.roles.includes(role)) return false;
-    if (isLockedUnverified && t.key !== 'verification') return false;
+    if (isLockedUnverified && !['verification', 'catalogue_orders', 'supplier'].includes(t.key)) return false;
     return true;
   });
 
@@ -139,7 +139,7 @@ export function App() {
         <div className="flex items-center gap-3">
           <span className="text-xl font-bold tracking-tight text-emerald-700">LenDen</span>
           <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-            Module 1 & 2 Test Console
+            {role === 'supplier' ? 'Supplier workspace' : role === 'retailer' ? 'Retailer workspace' : role === 'driver' ? 'Driver route' : role === 'admin' ? 'Administration' : 'Wholesale marketplace'}
           </span>
           <span
             className={`text-xs px-2 py-0.5 rounded-full font-medium ${
@@ -178,11 +178,12 @@ export function App() {
           <AuthPanel onLogin={handleLogin} onDriverToken={handleDriverToken} />
         </main>
       ) : (
-        <>
-          <nav className="bg-white border-b border-slate-200 px-6 flex gap-1 overflow-x-auto">
+        <div className="workspace-layout">
+          <nav aria-label="Workspace" className="workspace-nav">
             {visibleTabs.map((t) => (
               <button
                 key={t.key}
+                aria-current={tab === t.key ? 'page' : undefined}
                 onClick={() => setTab(t.key)}
                 className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap ${
                   tab === t.key
@@ -195,20 +196,20 @@ export function App() {
             ))}
           </nav>
 
-          <main className="flex-1 max-w-6xl w-full mx-auto p-6 space-y-4">
+          <main className="workspace-content min-w-0 w-full mx-auto p-4 md:p-6 space-y-4">
             {isLockedUnverified && (
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-sm">
-                <strong>Verification Required:</strong> Unverified {role} accounts cannot access LenDen features until phone verification, required documents, and business approval are complete.
+                {role === 'retailer' ? 'Browse products while verification is pending. Approval unlocks ordering.' : 'Prepare product drafts while verification is pending. Approval unlocks publishing.'}
               </div>
             )}
             {tab === 'verification' && (
               <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
             )}
-            {!isLockedUnverified && tab === 'catalogue_orders' && (
-              <CatalogueOrdersTab token={token} role={role} />
+            {tab === 'catalogue_orders' && (
+              <CatalogueOrdersTab token={token} role={isLockedUnverified ? 'browser' : role} />
             )}
             {!isLockedUnverified && tab === 'inventory' && <InventoryTab token={token} />}
-            {!isLockedUnverified && tab === 'supplier' && <SupplierTab token={token} />}
+            {tab === 'supplier' && <SupplierTab token={token} draftOnly={isLockedUnverified} />}
             {!isLockedUnverified && tab === 'delivery' && (
               <DeliveryRoutingTab token={token} role={role} onUseDriverToken={handleDriverToken} />
             )}
@@ -216,7 +217,7 @@ export function App() {
               <ComplaintsReturnsTab token={token} role={role} />
             )}
           </main>
-        </>
+        </div>
       )}
     </div>
   );

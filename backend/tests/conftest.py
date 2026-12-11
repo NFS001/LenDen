@@ -29,6 +29,8 @@ def demo(monkeypatch):
     engine = create_engine(url, connect_args={"options": f"-c search_path={schema}"})
     password = token_urlsafe(24)
     monkeypatch.setenv("APP_SECRET", token_urlsafe(48))
+    monkeypatch.setenv("LENDEN_ENV", "demo")
+    monkeypatch.setenv("IDENTITY_RECEIPT_TTL_SECONDS", "3600")
 
     with admin_engine.begin() as conn:
         conn.execute(text(f'CREATE SCHEMA "{schema}"'))

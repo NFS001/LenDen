@@ -9,6 +9,8 @@ def movement(session, balance, quantity, kind):
         raise HTTPException(409, "Quantity exceeds available stock or storage capacity")
     balance.quantity = remaining
     entry = StockMovement(item_id=balance.item_id, movement_type=kind, quantity_change=quantity)
+    entry.actor_id = session.info.get("actor_id")
+    entry.actor_name = session.info.get("actor_name")
     session.add(entry)
     session.flush()
     return entry

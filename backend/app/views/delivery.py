@@ -73,6 +73,7 @@ class DriverStopDetail(BaseModel):
 
 
 class DriverAssignmentView(BaseModel):
+    routing_method: str
     plan_id: int
     driver_reference: str
     delivery_date: date

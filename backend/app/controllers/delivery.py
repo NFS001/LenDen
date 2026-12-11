@@ -18,6 +18,7 @@ from app.core.auth import (
     token_secret,
     unauthorized,
 )
+from app.core.environment import registration_mode
 from app.models.core import Business, Order, OrderItem, StockAllocation
 from app.models.delivery import DeliveryProof
 from app.models.routing import DeliveryPlan, DeliveryStop
@@ -87,20 +88,22 @@ def driver_login(data: DriverOtpLogin, session: Database):
             DeliveryPlan.id == data.plan_id,
             DeliveryPlan.driver_token_hash == digest,
             DeliveryPlan.driver_token_expiry > now,
-        )
+        ).with_for_update()
     )
     if plan is None:
         raise HTTPException(401, "Invalid delivery plan ID or expired OTP.")
     supplier = session.get(Business, plan.supplier_id)
-    if supplier is None or supplier.role != "supplier" or not supplier.verified:
+    if supplier is None or supplier.role != "supplier" or not supplier.verified or supplier.registration_mode != registration_mode():
         raise unauthorized()
+    session_key = secrets.token_hex(32)
+    plan.driver_token_hash = session_key
     token = jwt.encode(
         {
             "sub": str(plan.id),
             "role": "driver",
             "plan_id": plan.id,
             "driver_reference": plan.driver_reference,
-            "token_hash": digest,
+            "token_hash": session_key,
             "iat": now,
             "exp": plan.driver_token_expiry,
             "iss": TOKEN_ISSUER,
@@ -108,6 +111,7 @@ def driver_login(data: DriverOtpLogin, session: Database):
         token_secret(),
         algorithm="HS256",
     )
+    session.commit()
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -156,7 +160,7 @@ def driver_plan(session, credentials, *, lock=False):
     if plan is None:
         raise unauthorized()
     supplier = session.get(Business, plan.supplier_id)
-    if supplier.role != "supplier" or not supplier.verified:
+    if supplier.role != "supplier" or not supplier.verified or supplier.registration_mode != registration_mode():
         raise unauthorized()
     return plan, supplier
 
@@ -223,6 +227,7 @@ def assigned_deliveries(session: Database, credentials: Credentials):
         capacity_packs=plan.capacity_packs,
         start_lat=plan.start_lat,
         start_lng=plan.start_lng,
+        routing_method=plan.routing_method,
         stops=stop_details,
     )
 

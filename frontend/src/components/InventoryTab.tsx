@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
+import { StockEntry } from './StockEntry';
 
 interface Props {
   token: string;
@@ -133,6 +134,7 @@ export function InventoryTab({ token }: Props) {
 
   return (
     <div className="space-y-6">
+      <StockEntry token={token} items={items} refresh={loadInventory} />
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-slate-900">
           Feature 2: Store Inventory, Restock Suggestions & Physical Receipts

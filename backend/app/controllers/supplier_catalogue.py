@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.core.auth import Database, Supplier
+from app.core.auth import Database, ListingSupplier, Supplier
 from app.services.catalogue import PageNumber, PageSize, PathID
 from app.models.core import Brand, Offer, Product
 from app.views.common import OfferView
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/supplier", tags=["Supplier catalogue management"])
 
 
 @router.get("/brands")
-def list_verified_brands(session: Database, supplier: Supplier):
+def list_verified_brands(session: Database, supplier: ListingSupplier):
     brands = session.scalars(select(Brand).where(Brand.verified.is_(True)).order_by(Brand.id)).all()
     return [{"id": b.id, "name": b.name} for b in brands]
 
@@ -42,7 +42,7 @@ def save(session, duplicate_message):
 
 
 @router.get("/products", response_model=list[ProductResult])
-def list_products(session: Database, supplier: Supplier, page: PageNumber = 1, page_size: PageSize = 20):
+def list_products(session: Database, supplier: ListingSupplier, page: PageNumber = 1, page_size: PageSize = 20):
     return session.scalars(
         select(Product).filter_by(supplier_id=supplier.id).order_by(Product.id)
         .offset((page - 1) * page_size).limit(page_size)
@@ -50,7 +50,11 @@ def list_products(session: Database, supplier: Supplier, page: PageNumber = 1, p
 
 
 @router.post("/products", response_model=ProductResult, status_code=201)
-def create_product(data: ProductFields, session: Database, supplier: Supplier):
+def create_product(data: ProductFields, session: Database, supplier: ListingSupplier):
+    if data.active and not supplier.verified:
+        raise HTTPException(403, "Save a draft until the business is approved.")
+    if session.info.get("staff_pricing") is False:
+        raise HTTPException(403, "Pricing permission is required.")
     require_brand(session, data.brand_id)
     product = Product(supplier_id=supplier.id, **data.model_dump())
     session.add(product)
@@ -59,8 +63,14 @@ def create_product(data: ProductFields, session: Database, supplier: Supplier):
 
 
 @router.put("/products/{product_id}", response_model=ProductResult)
-def update_product(product_id: PathID, data: ProductFields, session: Database, supplier: Supplier):
+def update_product(product_id: PathID, data: ProductFields, session: Database, supplier: ListingSupplier):
     product = owned_product(session, supplier.id, product_id)
+    if data.active and not supplier.verified:
+        raise HTTPException(403, "Approval is required to publish.")
+    if session.info.get("staff_pricing") is False and any(
+        getattr(product, key) != value for key, value in data.model_dump().items() if key != "available_packs"
+    ):
+        raise HTTPException(403, "This staff account can update stock only.")
     require_brand(session, data.brand_id)
     for key, value in data.model_dump().items():
         setattr(product, key, value)
@@ -70,6 +80,8 @@ def update_product(product_id: PathID, data: ProductFields, session: Database, s
 
 @router.post("/products/{product_id}/promotions", response_model=OfferView, status_code=201)
 def create_promotion(product_id: PathID, data: PromotionFields, session: Database, supplier: Supplier):
+    if session.info.get("staff_pricing") is False:
+        raise HTTPException(403, "Pricing permission is required.")
     product = owned_product(session, supplier.id, product_id)
     if data.expires_at <= datetime.now(timezone.utc):
         raise HTTPException(422, "Promotion expiry must be in the future")

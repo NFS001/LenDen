@@ -21,6 +21,7 @@ class DeliveryPlan(Base):
     delivery_date: Mapped[date]
     area: Mapped[str] = mapped_column(String(140))
     capacity_packs: Mapped[int]
+    routing_method: Mapped[str] = mapped_column(String(24), server_default="estimated_distance")
     start_lat: Mapped[float]
     start_lng: Mapped[float]
     stops: Mapped[list["DeliveryStop"]] = relationship(order_by="DeliveryStop.sequence")

@@ -1,4 +1,12 @@
+import asyncio
+from contextlib import asynccontextmanager
+import logging
+
 from fastapi import FastAPI, Request
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from app.core import db
+from app.services.identity import expire_receipts
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -13,11 +21,39 @@ from app.controllers.delivery import router as delivery_router
 from app.controllers.inventory import router as inventory_router
 from app.controllers.orders import retailer_router, supplier_router
 from app.controllers.returns import router as returns_router
-from app.controllers.routing import router as routing_router
+from app.controllers.routing import location_router, router as routing_router
 from app.controllers.supplier_catalogue import router as supplier_catalogue_router
 from app.controllers.verification import admin_router, registration_router, verification_router
 
-app = FastAPI(title="LenDen", version="0.1.0")
+def sweep_receipts():
+    with Session(db.get_engine()) as session, session.begin():
+        expire_receipts(session)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    stopped = asyncio.Event()
+
+    async def sweep_until_stopped():
+        while not stopped.is_set():
+            try:
+                await asyncio.to_thread(sweep_receipts)
+            except SQLAlchemyError:
+                logging.getLogger(__name__).exception("Receipt cleanup failed. Retrying in one minute.")
+            try:
+                await asyncio.wait_for(stopped.wait(), timeout=60)
+            except TimeoutError:
+                continue
+
+    worker = asyncio.create_task(sweep_until_stopped())
+    try:
+        yield
+    finally:
+        stopped.set()
+        await worker
+
+
+app = FastAPI(title="LenDen", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(registration_router)
 app.include_router(verification_router)
@@ -31,6 +67,7 @@ app.include_router(retailer_complaints_router)
 app.include_router(supplier_complaints_router)
 app.include_router(decision_router)
 app.include_router(supplier_catalogue_router)
+app.include_router(location_router)
 app.include_router(routing_router)
 app.include_router(delivery_router)
 

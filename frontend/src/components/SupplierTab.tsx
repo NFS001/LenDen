@@ -3,6 +3,7 @@ import { apiRequest } from '../api';
 
 interface Props {
   token: string;
+  draftOnly?: boolean;
 }
 
 const EMPTY_PROD = {
@@ -20,7 +21,7 @@ const EMPTY_PROD = {
   active: true,
 };
 
-export function SupplierTab({ token }: Props) {
+export function SupplierTab({ token, draftOnly = false }: Props) {
   const [products, setProducts] = useState<any[]>([]);
   const [brands, setBrands] = useState<{ id: number; name: string }[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
@@ -58,7 +59,7 @@ export function SupplierTab({ token }: Props) {
       const q = orderGroup ? `?group=${orderGroup}&page_size=50` : '?page_size=50';
       const [prods, ords, brds] = await Promise.all([
         apiRequest<any>('/supplier/products?page_size=50', { token }),
-        apiRequest<any>(`/supplier/orders${q}`, { token }),
+        draftOnly ? Promise.resolve({ items: [] }) : apiRequest<any>(`/supplier/orders${q}`, { token }),
         apiRequest<{ id: number; name: string }[]>('/supplier/brands', { token }).catch(() => []),
       ]);
       setProducts(Array.isArray(prods) ? prods : prods.items || []);
@@ -109,7 +110,7 @@ export function SupplierTab({ token }: Props) {
       minimum_packs: Number(prodForm.minimum_packs),
       lead_time_days: Number(prodForm.lead_time_days),
       service_area: prodForm.service_area,
-      active: prodForm.active,
+      active: !draftOnly && prodForm.active,
     };
     try {
       if (editingProductId !== null) {
@@ -307,7 +308,7 @@ export function SupplierTab({ token }: Props) {
             <label className="flex items-center gap-1.5 text-slate-600 px-1">
               <input
                 type="checkbox"
-                checked={prodForm.active}
+                disabled={draftOnly} checked={!draftOnly && prodForm.active}
                 onChange={(e) => setProdForm({ ...prodForm, active: e.target.checked })}
               />
               Active in Catalogue

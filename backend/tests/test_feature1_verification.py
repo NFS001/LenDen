@@ -91,7 +91,7 @@ def upload_doc(client, headers, doc_type="trade_license", filename="license.pdf"
     )
 
 
-def verify_phone(client, headers):
+def verify_phone(client, headers, *, demo_identity=True):
     sent = client.post("/verification/phone/send-otp", headers=headers)
     assert sent.status_code == 200, sent.text
     code = sent.json()["dev_code"]
@@ -99,6 +99,8 @@ def verify_phone(client, headers):
     verified = client.post("/verification/phone/verify-otp", headers=headers, json={"code": code})
     assert verified.status_code == 200, verified.text
     assert verified.json()["phone_verified"] is True
+    if demo_identity:
+        assert client.post("/verification/identity/demo/success", headers=headers).status_code == 201
 
 
 def test_register_success_and_no_password_leaked(demo):
@@ -201,11 +203,11 @@ def test_document_upload_validation_and_approval_lock(demo):
                           content=VALID_PNG, content_type="image/png")
     assert png_resp.status_code == 201, png_resp.text
 
-    fake_pdf = upload_doc(client, headers, doc_type="nid", filename="fake.pdf",
+    fake_pdf = upload_doc(client, headers, doc_type="other", filename="fake.pdf",
                           content=b"plain text disguised as pdf", content_type="application/pdf")
     assert fake_pdf.status_code == 415
 
-    too_big = upload_doc(client, headers, doc_type="nid", filename="big.pdf",
+    too_big = upload_doc(client, headers, doc_type="other", filename="big.pdf",
                          content=b"%PDF-1.4\n" + b"0" * (5 * 1024 * 1024 + 1))
     assert too_big.status_code == 413
 

@@ -39,8 +39,16 @@ class Business(Base):
     trade_license_no: Mapped[str | None] = mapped_column(String(40))
     tin: Mapped[str | None] = mapped_column(String(20))
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    registration_mode: Mapped[str] = mapped_column(String(12), server_default="production")
+    represents_id: Mapped[int | None] = mapped_column(ForeignKey("businesses.id"))
+    staff_active: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    entrance_lat: Mapped[float | None]
+    entrance_lng: Mapped[float | None]
+    pricing_allowed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    identity_passed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     verification_status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
     verification_reason: Mapped[str | None] = mapped_column(String(400))
+    correction_document: Mapped[str | None] = mapped_column(String(24))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -192,6 +200,7 @@ class OrderHistory(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
     actor_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
+    actor_name: Mapped[str | None] = mapped_column(String(120))
     event: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(24))
     detail: Mapped[str | None] = mapped_column(String(400))

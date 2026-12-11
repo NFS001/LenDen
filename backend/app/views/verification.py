@@ -13,6 +13,7 @@ class FromDatabase(BaseModel):
 
 
 class Register(RequestModel):
+    represents_id: Annotated[int | None, Field(gt=0)] = None
     account_type: Literal["retailer", "supplier"]
     business_name: Annotated[str, Field(min_length=2, max_length=120)]
     owner_name: Annotated[str, Field(min_length=2, max_length=120)]
@@ -49,6 +50,7 @@ class OtpSent(BaseModel):
 
 
 class DocumentOut(FromDatabase):
+    licence_read: str | None
     id: int
     doc_type: str
     original_name: str
@@ -56,7 +58,18 @@ class DocumentOut(FromDatabase):
     uploaded_at: datetime
 
 
+class ReceiptOut(FromDatabase):
+    mode: str
+    reference: str
+    outcome: str
+    created_at: datetime
+
+
 class VerificationStatus(BaseModel):
+    receipts: list[ReceiptOut]
+    mode: Literal["demo", "production"]
+    identity_passed: bool
+    proprietor: bool
     verification_status: str
     verified: bool
     phone_verified: bool
@@ -89,6 +102,10 @@ class ReviewOut(FromDatabase):
 
 
 class AdminDetail(AdminQueueItem):
+    receipts: list[ReceiptOut]
+    mode: str
+    represents_id: int | None
+    staff_active: bool
     owner_name: str | None
     phone: str | None
     phone_verified: bool
@@ -101,13 +118,18 @@ class AdminDetail(AdminQueueItem):
 
 
 class Decision(RequestModel):
-    decision: Literal["approve", "reject"]
+    issuer_method: Annotated[str | None, Field(min_length=3, max_length=100)] = None
+    issuer_result: Annotated[str | None, Field(min_length=3, max_length=180)] = None
+    decision: Literal["approve", "reject", "correct"]
+    document_type: Literal["trade_license", "tin_certificate", "shop_photo", "other"] | None = None
     reason: Annotated[str | None, Field(max_length=400)] = None
 
     @model_validator(mode="after")
     def validate_reason(self):
         if self.reason == "":
             self.reason = None
-        if self.decision == "reject" and (self.reason is None or not 5 <= len(self.reason) <= 400):
+        if self.decision == "correct" and not self.document_type:
+            raise ValueError("Select the document to correct.")
+        if self.decision in {"reject", "correct"} and (self.reason is None or not 5 <= len(self.reason) <= 400):
             raise ValueError("A rejection reason between 5 and 400 characters is required.")
         return self

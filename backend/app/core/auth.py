@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.core.environment import registration_mode
 from app.models.core import Business
 
 Database = Annotated[Session, Depends(get_session)]
@@ -44,7 +45,7 @@ def authenticate_business(session: Session, email: str, password: str) -> Busine
         password_hasher.verify(business.password_hash if business else dummy_hash, password)
     except (VerificationError, InvalidHashError):
         raise unauthorized() from None
-    if business is None:
+    if business is None or (business.role != "admin" and business.registration_mode != registration_mode()):
         raise unauthorized()
     return business
 
@@ -84,12 +85,28 @@ def current_account(
     except (jwt.InvalidTokenError, ValueError):
         raise unauthorized() from None
     business = session.get(Business, business_id)
-    if business is None:
+    if business is None or claims.get("role") != business.role:
+        raise unauthorized()
+    if business.role != "admin" and business.registration_mode != registration_mode():
         raise unauthorized()
     return business
 
 
-def current_business(business: Annotated[Business, Depends(current_account)]):
+def operating_account(session: Database, business: Annotated[Business, Depends(current_account)]):
+    session.info["actor_id"] = business.id
+    session.info["actor_name"] = business.owner_name or business.name
+    if business.represents_id is None:
+        return business
+    if not business.verified or not business.staff_active:
+        raise HTTPException(403, "Staff access is inactive.")
+    owner = session.get(Business, business.represents_id)
+    if not owner or not owner.verified or owner.registration_mode != business.registration_mode:
+        raise HTTPException(403, "Business approval is required.")
+    session.info["staff_pricing"] = business.pricing_allowed
+    return owner
+
+
+def current_business(business: Annotated[Business, Depends(operating_account)]):
     if not business.verified:
         raise HTTPException(403, "Business verification is required.")
     return business
@@ -107,6 +124,20 @@ def supplier(business: Annotated[Business, Depends(current_business)]):
     return business
 
 
+def browsing_retailer(business: Annotated[Business, Depends(operating_account)]):
+    if business.role != "retailer":
+        raise HTTPException(403, "A retailer account is required.")
+    return business
+
+
+def listing_supplier(business: Annotated[Business, Depends(operating_account)]):
+    if business.role != "supplier":
+        raise HTTPException(403, "A supplier account is required.")
+    return business
+
+
+BrowsingRetailer = Annotated[Business, Depends(browsing_retailer)]
+ListingSupplier = Annotated[Business, Depends(listing_supplier)]
 Account = Annotated[Business, Depends(current_account)]
 Retailer = Annotated[Business, Depends(retailer)]
 Supplier = Annotated[Business, Depends(supplier)]

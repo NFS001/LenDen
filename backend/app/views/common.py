@@ -146,6 +146,7 @@ class HistoryView(FromDatabase):
     event: str
     status: OrderStatus
     actor_id: int
+    actor_name: str | None = None
     detail: str | None
     at: datetime
 

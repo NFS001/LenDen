@@ -122,6 +122,8 @@ def test_reorder_to_order_and_complaint(demo, delivery):
                          json={"reason": "Inspected supplier evidence"})
     assert closed.json()["status"] == "resolved"
     assert len(closed.json()["decisions"]) == 2
+    assert client.post(f"/supplier/complaints/{cid}/replies", headers=supplier,
+                       json={"message": "Late reply"}).status_code == 409
 
 
 def test_budget_minimum_and_order_conversion(demo, delivery):

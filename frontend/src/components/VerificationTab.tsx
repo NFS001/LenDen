@@ -28,6 +28,9 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
   const [statusFilter, setStatusFilter] = useState('needs_review');
   const [selectedBiz, setSelectedBiz] = useState<any>(null);
   const [decisionReason, setDecisionReason] = useState('');
+  const [issuerMethod, setIssuerMethod] = useState('');
+  const [issuerResult, setIssuerResult] = useState('');
+  const [staff, setStaff] = useState<any[]>([]);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -39,11 +42,19 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
         apiRequest('/verification/documents', { token }),
       ]);
       setStatus(s);
+      if (s.verified && s.proprietor) setStaff(await apiRequest<any[]>('/verification/staff', { token }));
       setDocs(Array.isArray(d) ? d : d.items || []);
       onVerifiedChange?.(Boolean((s as any)?.verified));
     } catch (e: any) {
       setErr(e.message);
     }
+  }
+
+  async function changeStaff(id: number, active: boolean, pricing: boolean) {
+    try {
+      await apiRequest(`/verification/staff/${id}?active=${active}&allow_pricing=${pricing}`, { token, method: 'PUT' });
+      await loadMyStatus();
+    } catch (error) { setErr(error instanceof Error ? error.message : 'Could not update staff access.'); }
   }
 
   async function loadAdminQueue() {
@@ -77,7 +88,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
       if (res.dev_code) {
         setDevOtp(res.dev_code);
         setOtpCode(res.dev_code);
-        setMsg(`OTP sent. Dev verification code: ${res.dev_code}`);
+        setMsg(`Demo code: ${res.dev_code}`);
       } else {
         setDevOtp(null);
         setMsg(res.message || 'OTP sent to your registered phone.');
@@ -159,7 +170,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
       });
       const st = res.verification_status || 'submitted';
       if (st === 'approved') {
-        setMsg('Automatic verification passed! Your business account is now approved.');
+        setMsg(status?.mode === 'demo' ? 'Demo verification passed. Your fictional business is approved.' : 'Your business is approved.');
       } else if (st === 'needs_review') {
         setMsg(
           `Sent for administrator review${res.reason ? `: ${res.reason}` : '.'}`
@@ -205,17 +216,19 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     }
   }
 
-  async function decideBusiness(id: number, decision: 'approve' | 'reject') {
+  async function decideBusiness(id: number, decision: 'approve' | 'reject' | 'correct') {
     setErr(null);
     setMsg(null);
     try {
       await apiRequest(`/admin/verification/${id}/decision`, {
         method: 'POST',
         token,
-        body: JSON.stringify({ decision, reason: decisionReason || undefined }),
+        body: JSON.stringify({ decision, reason: decisionReason || undefined, document_type: decision === 'correct' ? docType : undefined,
+          issuer_method: issuerMethod || undefined, issuer_result: issuerResult || undefined }),
       });
       setMsg(`Business #${id} ${decision}d.`);
       setSelectedBiz(null);
+      setIssuerMethod(''); setIssuerResult('');
       setDecisionReason('');
       loadAdminQueue();
     } catch (e: any) {
@@ -243,7 +256,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
       {role !== 'admin' ? (
         <div className="grid md:grid-cols-2 gap-6">
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-            <h3 className="font-medium text-slate-800">1. Verification Status & Phone OTP</h3>
+            <h3 className="font-medium text-slate-800">{status?.mode === 'demo' ? 'Demo verification' : 'Verification status'} &amp; phone</h3>
             {status ? (
               <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-lg border border-slate-200">
                 <div>
@@ -270,6 +283,10 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                   <span className="text-slate-500">Required Docs:</span>{' '}
                   {(status.required_documents || []).join(', ') || 'None'}
                 </div>
+                {status.receipts?.length > 0 && <details className="col-span-2">
+                  <summary>Verification receipts</summary>
+                  {status.receipts.map((r: any) => <p key={r.reference}>{r.mode === 'demo' ? 'Demo verification' : 'Verification'} · {r.outcome} · {r.reference}</p>)}
+                </details>}
                 {status.reason && (
                   <div className="col-span-2 text-amber-800 bg-amber-50 p-2 rounded border border-amber-200">
                     <span className="font-medium">Note:</span> {status.reason}
@@ -280,6 +297,34 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
               <p className="text-sm text-slate-500">Loading...</p>
             )}
 
+            {status?.verified && status.proprietor && staff.map(person => (
+              <div key={person.id} className="flex flex-wrap items-center gap-2">
+                <span>{person.name} · {person.status}</span>
+                <button onClick={() => changeStaff(person.id, !person.active, person.allow_pricing)}>
+                  {person.active ? 'Revoke staff access' : 'Confirm staff access'}
+                </button>
+                {role === 'supplier' && person.active && <button onClick={() => changeStaff(person.id, true, !person.allow_pricing)}>
+                  {person.allow_pricing ? 'Revoke pricing' : 'Grant pricing'}
+                </button>}
+              </div>
+            ))}
+            {status?.mode === 'demo' && !status.verified && (
+              <fieldset className="space-y-2">
+                <legend>Demo verification</legend>
+                {status.identity_passed ? <p>Fictional identity verified.</p> :
+                  ['provider_unavailable', 'face_mismatch', 'success'].map(outcome => (
+                    <button type="button" key={outcome} className="mr-2 border rounded p-2" onClick={async () => {
+                      try {
+                        const receipt = await apiRequest<{ label: string; reference: string }>(
+                          '/verification/identity/demo/' + outcome, { token, method: 'POST' });
+                        setErr(null);
+                        setMsg(receipt.label + ' · ' + outcome.replaceAll('_', ' ') + ' · ' + receipt.reference);
+                        await loadMyStatus();
+                      } catch (error) { setErr(error instanceof Error ? error.message : 'Try again.'); }
+                    }}>{outcome.replaceAll('_', ' ')}</button>
+                  ))}
+              </fieldset>
+            )}
             {!status?.phone_verified && (
               <div className="pt-2 border-t border-slate-100 space-y-3">
                 <div className="flex items-center gap-2">
@@ -291,7 +336,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                   </button>
                   {devOtp && (
                     <span className="text-xs font-mono bg-amber-100 text-amber-900 px-2 py-1 rounded">
-                      Dev OTP: {devOtp}
+                      Demo code: {devOtp}
                     </span>
                   )}
                 </div>
@@ -324,7 +369,6 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                 >
                   <option value="trade_license">Trade License</option>
                   <option value="tin_certificate">TIN Certificate</option>
-                  <option value="nid">NID</option>
                   <option value="shop_photo">Shop Photo</option>
                   <option value="other">Other</option>
                 </select>
@@ -471,6 +515,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                   <div className="text-slate-600">
                     Trade License: {selectedBiz.trade_license_no || '-'} • TIN: {selectedBiz.tin || '-'}
                   </div>
+                  {selectedBiz.receipts?.map((r: any) => <p key={r.reference}>{r.mode === 'demo' ? 'Demo verification' : 'Verification'} · {r.outcome} · {r.reference}</p>)}
                   {selectedBiz.verification_reason && (
                     <div className="text-amber-800 bg-amber-50 p-2 rounded border border-amber-200">
                       Reason: {selectedBiz.verification_reason}
@@ -483,7 +528,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                         const name = d.original_name || d.filename || d.original_filename || `document-${d.id}`;
                         return (
                           <div key={d.id} className="text-slate-600 flex justify-between items-center">
-                            <span>• {d.doc_type}: {name}</span>
+                            <span>• {d.doc_type}: {name} {d.licence_read && `· OCR: ${d.licence_read}`}</span>
                             <button
                               type="button"
                               onClick={() => downloadAdminDoc(selectedBiz.id, d.id, name)}
@@ -516,6 +561,14 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                   >
                     Reject
                   </button>
+                  <select aria-label="Document to correct" value={docType} onChange={e => setDocType(e.target.value)}>
+                    {['trade_license','tin_certificate','shop_photo','other'].map(d => <option key={d}>{d}</option>)}
+                  </select>
+                  <button onClick={() => decideBusiness(selectedBiz.id, 'correct')}>Request correction</button>
+                  {selectedBiz.mode === 'production' && <>
+                    <input aria-label="Issuer contact method" placeholder="Issuer contact method" value={issuerMethod} onChange={e => setIssuerMethod(e.target.value)} />
+                    <input aria-label="Issuer confirmation" placeholder="Issuer confirmation" value={issuerResult} onChange={e => setIssuerResult(e.target.value)} />
+                  </>}
                 </div>
               </div>
             ) : (

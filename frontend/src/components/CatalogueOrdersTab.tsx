@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api';
 
 interface Props {
@@ -105,6 +105,7 @@ export function CatalogueOrdersTab({ token, role }: Props) {
     ]);
   }
 
+  const checkout = useRef({ items: '', id: '' });
   async function placeOrder() {
     if (cart.length === 0) return;
     setErr(null);
@@ -115,16 +116,19 @@ export function CatalogueOrdersTab({ token, role }: Props) {
           ? { recommendation_id: c.recommendation_id, quantity: c.quantity }
           : { product_id: c.product_id, quantity: c.quantity }
       );
+      const key = JSON.stringify(items);
+      if (checkout.current.items !== key) checkout.current = { items: key, id: crypto.randomUUID() };
       const res = await apiRequest<any>('/retailer/orders', {
         method: 'POST',
         token,
         body: JSON.stringify({
-          request_id: crypto.randomUUID(),
+          request_id: checkout.current.id,
           items,
         }),
       });
       const created = Array.isArray(res) ? res : res.orders || [res];
       setMsg(`Created ${created.length} order(s): ${created.map((o: any) => '#' + o.id).join(', ')}`);
+      checkout.current = { items: '', id: '' };
       setCart([]);
       loadCatalogue();
       loadRetailerData();

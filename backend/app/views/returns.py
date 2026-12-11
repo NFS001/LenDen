@@ -1,6 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
+from app.core.environment import registration_mode
 
 Quantity = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=350, pattern=r"^[^\x00]+$")]
@@ -46,3 +47,8 @@ class ReturnView(BaseModel):
     status: str
     decision_reason: str | None
     reference: str | None
+
+    @computed_field
+    @property
+    def settlement_mode(self) -> str | None:
+        return registration_mode() if self.reference else None

@@ -89,9 +89,11 @@ def test_driver_otp_login_and_eligible_orders_flow(demo):
     otp = issued.json()["otp"]
     assert len(otp) == 6 and otp.isdigit()
 
-    assert client.post("/driver/login", json={"plan_id": plan["id"], "otp": "000000"}).status_code == 401
+    wrong = "000000" if otp != "000000" else "999999"
+    assert client.post("/driver/login", json={"plan_id": plan["id"], "otp": wrong}).status_code == 401
     token_res = client.post("/driver/login", json={"plan_id": plan["id"], "otp": otp})
     assert token_res.status_code == 200
+    assert client.post("/driver/login", json={"plan_id": plan["id"], "otp": otp}).status_code == 401
     driver_headers = {"Authorization": "Bearer " + token_res.json()["access_token"]}
 
     deliveries = client.get("/driver/deliveries", headers=driver_headers)

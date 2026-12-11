@@ -95,7 +95,12 @@ def read_assigned(complaint_id: int, actor: Supplier) -> ComplaintView:
 def reply(complaint_id: int, body: ReplyRequest, actor: Supplier) -> ReplyView:
     supplier_id = str(actor.id)
     with Session(db.get_engine()) as session, session.begin():
-        complaint = _assigned_complaint(session, complaint_id, supplier_id)
+        complaint = session.scalar(select(Complaint).filter_by(complaint_id=complaint_id, supplier_id=supplier_id)
+                                   .with_for_update())
+        if complaint is None:
+            raise HTTPException(404, "Complaint not found")
+        if complaint.status == "resolved":
+            raise HTTPException(409, "This complaint is resolved. Open a new complaint for a further issue.")
         response = SupplierReply(complaint_id=complaint.complaint_id, supplier_id=supplier_id, message=body.message)
         session.add(response)
         session.flush()

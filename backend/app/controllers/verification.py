@@ -2,11 +2,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.auth import Account, Database, password_hasher
 from app.models.core import Business
+from app.core.environment import registration_mode
+from app.services.identity import record_demo_attempt, require_identity
 from app.services.verification import (
     ALLOWED_DOC_TYPES,
     OTP_TTL_SECONDS,
@@ -20,7 +22,7 @@ from app.services.verification import (
     submit,
     upload_dir,
 )
-from app.models.verification import VerificationDocument, VerificationReview
+from app.models.verification import IdentityReceipt, VerificationDocument, VerificationReview
 from app.views.verification import (
     AdminDetail,
     AdminQueueItem,
@@ -58,6 +60,12 @@ verification_router = APIRouter(prefix="/verification", tags=["Verification"])
 admin_router = APIRouter(prefix="/admin/verification", tags=["Admin Verification"])
 
 
+def recent_receipts(session, business):
+    return session.scalars(select(IdentityReceipt).where(
+        IdentityReceipt.business_id == business.id, IdentityReceipt.expires_at > func.now()
+    ).order_by(IdentityReceipt.id.desc()).limit(20)).all()
+
+
 def _verification_status_view(session, business: Business) -> VerificationStatus:
     docs = list(
         session.scalars(
@@ -69,8 +77,12 @@ def _verification_status_view(session, business: Business) -> VerificationStatus
     required = REQUIRED_DOCS[business.role]
     missing = missing_documents(business, docs)
     return VerificationStatus(
+        receipts=recent_receipts(session, business),
         verification_status=business.verification_status,
         verified=business.verified,
+        mode=business.registration_mode,
+        identity_passed=business.identity_passed,
+        proprietor=business.represents_id is None,
         phone_verified=business.phone_verified,
         required_documents=required,
         missing_documents=missing,
@@ -107,6 +119,8 @@ def _admin_detail_view(session, business: Business) -> AdminDetail:
         )
     )
     return AdminDetail(
+        receipts=recent_receipts(session, business),
+        mode=business.registration_mode, represents_id=business.represents_id, staff_active=business.staff_active,
         id=business.id,
         business_name=business.name,
         role=business.role,
@@ -138,7 +152,15 @@ def register(data: Register, session: Database):
     if duplicate is not None:
         raise HTTPException(409, "An account with these details already exists.")
 
+    if data.represents_id is not None:
+        owner = session.get(Business, data.represents_id)
+        if (owner is None or not owner.verified or owner.represents_id is not None
+                or owner.role != data.account_type or owner.registration_mode != registration_mode()
+                or (owner.trade_license_no or "").casefold() != data.trade_license_no.casefold()):
+            raise HTTPException(422, "Select an approved business with the same role and licence.")
+
     business = Business(
+        represents_id=data.represents_id,
         name=data.business_name,
         email=email,
         password_hash=password_hasher.hash(data.password),
@@ -153,6 +175,7 @@ def register(data: Register, session: Database):
         trade_license_no=data.trade_license_no,
         tin=data.tin,
         verification_status="pending",
+        registration_mode=registration_mode(),
     )
     session.add(business)
     try:
@@ -166,6 +189,57 @@ def register(data: Register, session: Database):
 @verification_router.get("/status", response_model=VerificationStatus)
 def verification_status(session: Database, account: Applicant):
     return _verification_status_view(session, account)
+
+
+@admin_router.put("/{business_id}/represented-business/{owner_id}")
+def link_claim(business_id: PathID, owner_id: PathID, session: Database, admin_user: Admin):
+    claimant = session.scalar(select(Business).filter_by(id=business_id).with_for_update())
+    owner = session.get(Business, owner_id)
+    if claimant is None or owner is None or claimant.role == "admin":
+        raise HTTPException(404, "Business not found.")
+    if (claimant.verification_status != "needs_review" or not owner.verified or owner.represents_id is not None
+            or claimant.role != owner.role or claimant.registration_mode != owner.registration_mode
+            or not owner.trade_license_no or owner.trade_license_no.casefold() != (claimant.trade_license_no or "").casefold()):
+        raise HTTPException(409, "An existing verified business with a matching licence is required.")
+    if claimant.represents_id != owner.id:
+        claimant.represents_id = owner.id
+        claimant.staff_active = False
+        claimant.pricing_allowed = False
+        set_status(session, claimant, "needs_review", "Awaiting proprietor confirmation.", reviewer_id=admin_user.id)
+        session.commit()
+    return _admin_detail_view(session, claimant)
+
+
+@verification_router.get("/staff")
+def staff_list(session: Database, account: Applicant):
+    if not account.verified or account.represents_id is not None:
+        raise HTTPException(403, "Proprietor access is required.")
+    records = session.scalars(select(Business).filter_by(represents_id=account.id).order_by(Business.id))
+    return [{"id": row.id, "name": row.owner_name, "active": row.staff_active,
+             "allow_pricing": row.pricing_allowed, "status": row.verification_status} for row in records]
+
+
+@verification_router.put("/staff/{staff_id}")
+def staff_access(staff_id: PathID, active: bool, session: Database, account: Applicant, allow_pricing: bool = False):
+    if not account.verified or account.represents_id is not None:
+        raise HTTPException(403, "Proprietor access is required.")
+    staff = session.scalar(select(Business).filter_by(id=staff_id, represents_id=account.id).with_for_update())
+    if staff is None:
+        raise HTTPException(404, "Staff application not found.")
+    staff.staff_active = active
+    staff.pricing_allowed = active and allow_pricing and account.role == "supplier"
+    session.commit()
+    return {"active": staff.staff_active, "allow_pricing": staff.pricing_allowed}
+
+
+@registration_router.get("/registration-mode")
+def registration_environment():
+    return {"mode": registration_mode()}
+
+
+@verification_router.post("/identity/demo/{outcome}", status_code=201)
+def demo_identity(outcome: Literal["success", "face_mismatch", "provider_unavailable"], session: Database, account: Applicant):
+    return record_demo_attempt(session, account, outcome)
 
 
 @verification_router.post("/phone/send-otp", response_model=OtpSent)
@@ -250,7 +324,7 @@ def list_queue(
 ):
     rows = session.scalars(
         select(Business)
-        .where(Business.role != "admin", Business.verification_status == status)
+        .where(Business.role != "admin", Business.verification_status == status, Business.registration_mode == registration_mode())
         .order_by(Business.created_at.desc(), Business.id.desc())
         .offset(offset)
         .limit(limit)
@@ -261,7 +335,7 @@ def list_queue(
 @admin_router.get("/{business_id}", response_model=AdminDetail)
 def get_application(business_id: PathID, session: Database, admin_user: Admin):
     business = session.get(Business, business_id)
-    if business is None or business.role == "admin":
+    if business is None or business.role == "admin" or business.registration_mode != registration_mode():
         raise HTTPException(404, "Business application not found.")
     return _admin_detail_view(session, business)
 
@@ -280,6 +354,7 @@ def download_document(
             VerificationDocument.id == document_id,
             VerificationDocument.business_id == business_id,
             Business.role != "admin",
+            Business.registration_mode == registration_mode(),
         )
     )
     if doc is None:
@@ -307,7 +382,7 @@ def decide_application(
 ):
     business = session.scalar(
         select(Business)
-        .where(Business.id == business_id, Business.role != "admin")
+        .where(Business.id == business_id, Business.role != "admin", Business.registration_mode == registration_mode())
         .with_for_update()
     )
     if business is None:
@@ -316,14 +391,29 @@ def decide_application(
         raise HTTPException(409, "Only applications with status 'needs_review' can be decided.")
 
     if data.decision == "approve":
+        require_identity(business)
+        if business.represents_id is not None and not business.staff_active:
+            raise HTTPException(409, "Proprietor confirmation is required.")
+        duplicate = session.scalar(select(Business.id).where(
+            Business.id != business.id, Business.represents_id.is_(None), Business.verified.is_(True),
+            Business.registration_mode == business.registration_mode,
+            func.lower(Business.trade_license_no) == (business.trade_license_no or "").lower(),
+        ).limit(1))
+        if duplicate is not None and business.represents_id != duplicate:
+            raise HTTPException(409, "Resolve the existing business claim before approval.")
+        if business.registration_mode != "demo" and not (data.issuer_method and data.issuer_result):
+            raise HTTPException(422, "Record the issuer contact method and confirmation.")
         set_status(
             session,
             business,
             "approved",
-            data.reason or "Approved by administrator.",
+            (f"{data.issuer_method}: {data.issuer_result}" if data.issuer_method else data.reason or "Approved by administrator."),
             reviewer_id=admin_user.id,
             automatic=False,
         )
+    elif data.decision == "correct":
+        business.correction_document = data.document_type
+        set_status(session, business, "pending", f"Correct {data.document_type}: {data.reason}"[:400], reviewer_id=admin_user.id)
     else:
         set_status(
             session,

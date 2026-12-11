@@ -1,14 +1,25 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from app.core.auth import Database, Supplier
+from app.core.auth import Database, Retailer, Supplier
 from app.models.core import Business, Order, OrderItem, Product, StockAllocation
 from app.models.routing import DeliveryPlan, DeliveryStop
 from app.services.catalogue import PageNumber, PageSize, PathID
 from app.services.routing import optimize, result
-from app.views.routing import DriverInput, PlanInput, PlanResult, SequenceInput
+from app.views.routing import DriverInput, EntrancePin, PlanInput, PlanResult, SequenceInput
 
 router = APIRouter(prefix="/supplier/delivery-plans", tags=["Supplier delivery planning"])
+
+
+location_router = APIRouter(tags=["Shop location"])
+
+
+@location_router.put("/retailer/shop-entrance")
+def save_entrance(data: EntrancePin, session: Database, retailer: Retailer):
+    retailer.entrance_lat = data.latitude
+    retailer.entrance_lng = data.longitude
+    session.commit()
+    return data
 
 
 def owned_plan(session, supplier, plan_id, lock=False):
@@ -71,6 +82,8 @@ def eligible_orders(session: Database, supplier: Supplier):
                 "retailer_id": order.retailer_id,
                 "retailer_name": retailer.name if retailer else f"Retailer #{order.retailer_id}",
                 "retailer_address": retailer.address if retailer else None,
+                "latitude": retailer.entrance_lat,
+                "longitude": retailer.entrance_lng,
             }
         )
     return result_rows
@@ -109,7 +122,12 @@ def create_plan(data: PlanInput, session: Database, supplier: Supplier):
         if (order.status not in {"accepted", "partially_fulfilled"} or order.delivery_stage != "not_dispatched"
                 or order.expected_delivery != data.delivery_date or not capacity[order.id]):
             raise HTTPException(409, "Orders must be allocated, awaiting dispatch, and scheduled for the plan date")
-        retailer_area = session.get(Business, order.retailer_id).area
+        retailer = session.get(Business, order.retailer_id)
+        if retailer.entrance_lat is None or retailer.entrance_lng is None:
+            raise HTTPException(409, "The retailer must confirm the shop entrance before dispatch.")
+        requested[order.id].latitude = retailer.entrance_lat
+        requested[order.id].longitude = retailer.entrance_lng
+        retailer_area = retailer.area
         order_areas = {retailer_area.strip().casefold()} if retailer_area else service_areas[order.id]
         if order_areas != {area}:
             raise HTTPException(422, "Every order must belong to the plan delivery area")
@@ -138,6 +156,7 @@ def set_sequence(plan_id: PathID, data: SequenceInput, session: Database, suppli
     positions = {key: position for position, key in enumerate(data.order_ids, 1)}
     if len(data.order_ids) != len(plan.stops) or positions.keys() != {stop.order_id for stop in plan.stops}:
         raise HTTPException(422, "Include every planned order exactly once")
+    plan.routing_method = "manual"
     for stop in plan.stops:
         stop.sequence = positions[stop.order_id]
     session.commit()

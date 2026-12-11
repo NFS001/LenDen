@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 
 interface AuthPanelProps {
@@ -8,13 +8,19 @@ interface AuthPanelProps {
 
 export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'driver'>('login');
-  const [email, setEmail] = useState('retailer@gmail.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [driverPlanId, setDriverPlanId] = useState('');
   const [driverOtp, setDriverOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [registrationMode, setRegistrationMode] = useState<string | null>(null);
+  useEffect(() => {
+    apiRequest<{ mode: string }>('/auth/registration-mode', {})
+      .then(({ mode }) => setRegistrationMode(mode))
+      .catch(() => setError('Registration is unavailable. Refresh to retry.'));
+  }, []);
 
   const [reg, setReg] = useState({
     account_type: 'retailer',
@@ -26,6 +32,7 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
     address: '12 Gulshan Ave',
     area: 'Dhaka',
     trade_license_no: '',
+    represents_id: '',
     tin: '',
   });
 
@@ -55,6 +62,7 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
     try {
       const payload: Record<string, any> = { ...reg };
       if (!payload.tin) delete payload.tin;
+      if (!payload.represents_id) delete payload.represents_id;
       const res = await apiRequest<any>('/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -107,11 +115,12 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
         <button
           type="button"
           onClick={() => { setMode('register'); setError(null); }}
+          disabled={!registrationMode}
           className={`px-3 py-1.5 rounded-lg text-sm font-medium ${
             mode === 'register' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          Register Business (F1)
+          {registrationMode === 'demo' ? 'Demo registration' : 'Register business'}
         </button>
         <button
           type="button"
@@ -137,15 +146,14 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
 
       {mode === 'login' && (
         <form onSubmit={handleLogin} className="space-y-4">
-          <div>
+          {registrationMode === 'demo' && <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
               Demo Accounts
             </label>
             <div className="flex flex-wrap gap-1.5">
               {[
-                { label: 'Demo Retailer', email: 'retailer@gmail.com' },
-                { label: 'Demo Supplier', email: 'supplier@gmail.com' },
-                { label: 'Demo Admin', email: 'admin@gmail.com' },
+                { label: 'Demo Retailer', email: 'retailer-a@demo.lenden.invalid' },
+                { label: 'Demo Supplier', email: 'supplier-a@demo.lenden.invalid' },
               ].map((d) => (
                 <button
                   key={d.email}
@@ -157,7 +165,7 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
@@ -194,6 +202,7 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
 
       {mode === 'register' && (
         <form onSubmit={handleRegister} className="grid grid-cols-2 gap-3">
+          {registrationMode === 'demo' && <p className="col-span-2">Demo registration · Use fictional business details and sample documents.</p>}
           <div className="col-span-2">
             <label className="block text-xs font-medium text-slate-700 mb-1">Account Type</label>
             <select
@@ -206,6 +215,9 @@ export function AuthPanel({ onLogin, onDriverToken }: AuthPanelProps) {
             </select>
           </div>
           <div>
+            <label>Existing business ID (representatives only)
+              <input type="number" min="1" value={reg.represents_id} onChange={e => setReg({ ...reg, represents_id: e.target.value })} />
+            </label>
             <label className="block text-xs font-medium text-slate-700 mb-1">Business Name</label>
             <input
               required

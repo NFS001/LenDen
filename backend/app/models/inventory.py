@@ -27,7 +27,17 @@ class StockBalance(Base):
     item_id: Mapped[int] = mapped_column(primary_key=True)
     store_id: Mapped[str]
     sku_id: Mapped[str]
+    local_name: Mapped[str | None]
     quantity: Mapped[int]
+
+
+class ItemBarcode(Base):
+    __tablename__ = "inventory_barcodes"
+
+    store_id: Mapped[str] = mapped_column(primary_key=True)
+    barcode: Mapped[str] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_balances.item_id"))
+    units: Mapped[int]
 
 
 class StockMovement(Base):
@@ -41,6 +51,8 @@ class StockMovement(Base):
     )
 
     movement_id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int | None]
+    actor_name: Mapped[str | None]
     item_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_balances.item_id"))
     movement_type: Mapped[str]
     quantity_change: Mapped[int]

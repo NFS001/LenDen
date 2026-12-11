@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, or_, select
 
-from app.core.auth import Database, Retailer
+from app.core.auth import BrowsingRetailer, Database
 from app.models.core import Brand, Product
 from app.services.catalogue import (
     PRODUCT_DETAILS,
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/catalogue", tags=["Catalogue"])
 @router.get("/products", response_model=ProductPage)
 def list_products(
     session: Database,
-    retailer: Retailer,
+    retailer: BrowsingRetailer,
     search: Annotated[str | None, Query(max_length=100)] = None,
     category: Annotated[str | None, Query(max_length=80)] = None,
     brand_id: Annotated[int | None, Query(gt=0, le=2_147_483_647)] = None,
@@ -76,7 +76,7 @@ def list_products(
 
 
 @router.get("/products/{product_id}", response_model=ProductView)
-def get_product(product_id: PathID, session: Database, retailer: Retailer):
+def get_product(product_id: PathID, session: Database, retailer: BrowsingRetailer):
     product = session.scalar(visible_products().where(Product.id == product_id).options(*PRODUCT_DETAILS))
     if product is None:
         raise HTTPException(404, "Product not found.")

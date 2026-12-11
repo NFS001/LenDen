@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+.workspace-layout { display: grid; grid-template-columns: minmax(0, 1fr); }
+.workspace-nav { display: flex; overflow-x: auto; background: white; border-bottom: 1px solid #d8e3dc; }
+.workspace-content { max-width: 84rem; }
+.workspace-content :where(input, select, textarea) { max-width: 100%; min-width: 0; }
+.workspace-content :where(button:disabled) { opacity: .55; }
+.workspace-content :where(a) { color: #05664c; text-decoration: underline; }
+.workspace-content :where(fieldset, section) { min-width: 0; }
+.workspace-content section button { padding: .45rem .65rem; border: 1px solid #cad9d0; border-radius: .4rem; }
+@media (min-width: 900px) {
+  .workspace-layout { grid-template-columns: 13rem minmax(0, 1fr); flex: 1; }
+  .workspace-nav { flex-direction: column; padding: 1.25rem .5rem; border-right: 1px solid #d8e3dc; }
+  .workspace-nav button { text-align: left; white-space: normal; border: 0; border-radius: .5rem; }
+  .workspace-nav [aria-current=page] { background: #dff3e9; }
+}
+@media (max-width: 600px) {
+  .workspace-content table { display: block; overflow-x: auto; }
+  .workspace-content :where(button, input, select) { min-height: 2.5rem; }
+}
+
 body {
   background-color: #f8fafc;
   color: #0f172a;

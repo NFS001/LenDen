@@ -18,6 +18,9 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app.core.auth import token_secret
+from app.core.environment import registration_mode
+from app.services.identity import require_identity
+from app.services.licence import read_licence
 from app.models.core import Business
 from app.models.verification import PhoneOtp, VerificationDocument, VerificationReview
 
@@ -25,7 +28,7 @@ REQUIRED_DOCS = {
     "retailer": ["trade_license"],
     "supplier": ["trade_license", "tin_certificate"],
 }
-ALLOWED_DOC_TYPES = ("trade_license", "tin_certificate", "nid", "shop_photo", "other")
+ALLOWED_DOC_TYPES = ("trade_license", "tin_certificate", "shop_photo", "other")
 ALLOWED_STATUSES = ("pending", "needs_review", "approved", "rejected")
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_DOCS_PER_BUSINESS = 8
@@ -52,8 +55,8 @@ def normalise_phone(raw: str) -> str:
 
 
 def send_sms(phone: str, message: str) -> None:
-    # Stub for mocked SMS delivery; replace with a real SMS provider later.
-    pass
+    if registration_mode() != "demo":
+        raise HTTPException(503, "SMS verification provider is unavailable. Resume registration later.")
 
 
 def issue_otp(session, business: Business) -> str | None:
@@ -97,7 +100,7 @@ def issue_otp(session, business: Business) -> str | None:
     session.add(otp)
     session.flush()
     send_sms(business.phone, f"Your LenDen verification code is {code}.")
-    if os.environ.get("OTP_DEV_MODE") == "true":
+    if registration_mode() == "demo":
         return code
     return None
 
@@ -196,7 +199,10 @@ def save_document(session, business: Business, doc_type: str, upload) -> Verific
         content_type=content_type,
         size_bytes=total,
         sha256=digest,
+        licence_read=read_licence(dest_path, business.trade_license_no or "") if doc_type == "trade_license" else None,
     )
+    if business.correction_document == doc_type:
+        business.correction_document = None
     session.add(doc)
     try:
         session.flush()
@@ -240,6 +246,7 @@ def run_checks(session, business: Business, documents: list[VerificationDocument
         dup_license = session.scalar(
             select(Business.id).where(
                 Business.id != business.id,
+                Business.registration_mode == business.registration_mode,
                 func.lower(Business.trade_license_no) == license_no.lower(),
             ).limit(1)
         )
@@ -250,6 +257,7 @@ def run_checks(session, business: Business, documents: list[VerificationDocument
         dup_tin = session.scalar(
             select(Business.id).where(
                 Business.id != business.id,
+                Business.registration_mode == business.registration_mode,
                 Business.tin == tin,
             ).limit(1)
         )
@@ -313,7 +321,13 @@ def submit(session, business: Business) -> tuple[str, list[str]]:
             },
         )
 
+    require_identity(business)
+    if business.correction_document:
+        raise HTTPException(409, f"Supply the corrected {business.correction_document} document.")
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtext((business.trade_license_no or "").casefold()))))
     reasons = run_checks(session, business, docs)
+    if registration_mode() != "demo":
+        reasons.append("Confirm the trade licence with its issuer.")
     if not reasons:
         set_status(session, business, "approved", "All automatic checks passed.", automatic=True)
         return "approved", []

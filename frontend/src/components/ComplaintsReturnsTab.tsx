@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api';
 
 interface Props {
@@ -181,24 +181,29 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
     }
   }
 
+  const pendingReturn = useRef({ payload: '', id: '' });
   async function createReturn(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
     setMsg(null);
     try {
       const body: any = {
-        request_id: crypto.randomUUID(),
+
         receipt_id: Number(retReceiptId),
         quantity: Number(retQty),
         reason: retReason,
         remedy: retRemedy,
       };
       if (retDamageId) body.damage_id = Number(retDamageId);
+      const payload = JSON.stringify(body);
+      if (pendingReturn.current.payload !== payload) pendingReturn.current = { payload, id: crypto.randomUUID() };
+      body.request_id = pendingReturn.current.id;
       const res = await apiRequest<any>('/retailer/returns', {
         method: 'POST',
         token,
         body: JSON.stringify(body),
       });
+      pendingReturn.current = { payload: '', id: '' };
       setRetReason('');
       setRetDamageId('');
       setMsg(`Return Case #${res.id} submitted.`);
@@ -250,7 +255,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
       await apiRequest(`/retailer/returns/${caseId}/settlement`, {
         method: 'POST',
         token,
-        body: JSON.stringify({ reference: settlementRefs[caseId] || `SETTLE-${caseId}` }),
+        body: JSON.stringify({ reference: (settlementRefs[caseId] || '').trim() }),
       });
       setMsg(`Settlement recorded for Return #${caseId}.`);
       loadAll();
@@ -580,7 +585,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                     <div className="text-slate-600">Supplier Note: {r.decision_reason}</div>
                   )}
                   {r.reference && (
-                    <div className="text-emerald-700 font-medium">Settlement Ref: {r.reference}</div>
+                    <div className="text-emerald-700 font-medium">{r.settlement_mode === 'demo' ? 'Demo settlement reference' : 'Reported settlement reference'}: {r.reference}</div>
                   )}
                   {role === 'supplier' && r.status === 'pending' && (
                     <div className="flex gap-1.5">

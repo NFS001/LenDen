@@ -1,0 +1,35 @@
+name: lenden-demo
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: lenden_demo
+      POSTGRES_PASSWORD: ${LENDEN_DEMO_DB_PASSWORD:?Set a local demo database password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lenden_demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      LENDEN_ENV: demo
+      APP_SECRET: ${LENDEN_DEMO_SECRET:?Set a local demo signing secret}
+      DEMO_PASSWORD: ${LENDEN_DEMO_PASSWORD:?Set a demo login password}
+      DATABASE_URL: postgresql://postgres:${LENDEN_DEMO_DB_PASSWORD}@postgres/lenden_demo
+      IDENTITY_RECEIPT_TTL_SECONDS: ${LENDEN_DEMO_RECEIPT_TTL:-86400}
+      ADMIN_EMAIL: admin@example.com
+      ADMIN_PASSWORD: ${LENDEN_DEMO_PASSWORD}
+    command: ["sh", "-ec", "python -m alembic upgrade head && python -m scripts.seed && python -m scripts.seed_admin && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "127.0.0.1:${LENDEN_DEMO_PORT:-8020}:8000"
+volumes:
+  postgres:
+  uploads:

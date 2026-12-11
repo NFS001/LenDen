@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.core import Brand, Business, Product
+from app.core.environment import registration_mode
 from app.views.common import OfferView, ProductView
 
 PathID = Annotated[int, Path(gt=0, le=2_147_483_647)]
@@ -28,6 +29,7 @@ def visible_products():
     return select(Product).join(Product.supplier).join(Product.brand).where(
         Product.active.is_(True),
         Business.verified.is_(True),
+        Business.registration_mode == registration_mode(),
         Business.role == "supplier",
         Brand.verified.is_(True),
     )

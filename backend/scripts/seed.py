@@ -40,7 +40,9 @@ def seed_demo(session, password):
     ]:
         record = demo_record(
             session, Business, {"email": f"{alias}@demo.lenden.invalid"},
-            name=name, role=role, password_hash=hashed, verified=True, verification_status="approved",
+            name=name, role=role, password_hash=hashed, verified=True, verification_status="approved", registration_mode="demo",
+            entrance_lat=23.79 if role == "retailer" else None,
+            entrance_lng=90.40 if role == "retailer" else None,
             allows_pending_edits=flexible, allows_pending_cancellations=flexible,
         )
         if record.role != role:

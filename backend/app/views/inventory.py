@@ -1,4 +1,15 @@
 from pydantic import BaseModel, Field
+from typing import Annotated
+from app.views.supplier_catalogue import Positive, label
+
+
+class StoreItemInput(BaseModel):
+    name: Annotated[str, label(140)]
+
+
+class BarcodeInput(BaseModel):
+    barcode: Annotated[str, label(80)]
+    units: Positive
 
 
 class StockItemView(BaseModel):

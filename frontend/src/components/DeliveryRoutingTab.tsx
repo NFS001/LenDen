@@ -45,8 +45,8 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
   );
   const [area, setArea] = useState('Dhaka');
   const [capacityPacks, setCapacityPacks] = useState('100');
-  const [startLat, setStartLat] = useState('23.8103');
-  const [startLng, setStartLng] = useState('90.4125');
+  const [startLat, setStartLat] = useState('');
+  const [startLng, setStartLng] = useState('');
 
   // Driver state (F8)
   const [driverData, setDriverData] = useState<any>(null);
@@ -79,12 +79,12 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
       setEligibleOrders(elig);
       setStopConfigs((prev) => {
         const next: Record<number, StopConfig> = {};
-        elig.forEach((o: any, i: number) => {
-          next[o.order_id] = prev[o.order_id] || {
-            selected: false,
-            latitude: (23.78 + i * 0.015).toFixed(4),
-            longitude: (90.39 + i * 0.015).toFixed(4),
-            priority: false,
+        elig.forEach((o: any) => {
+          next[o.order_id] = {
+            selected: prev[o.order_id]?.selected ?? false,
+            latitude: String(o.latitude ?? ''),
+            longitude: String(o.longitude ?? ''),
+            priority: prev[o.order_id]?.priority ?? false,
           };
         });
         return next;
@@ -151,8 +151,7 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
         const cfg = stopConfigs[o.order_id];
         return {
           order_id: o.order_id,
-          latitude: Number(cfg.latitude),
-          longitude: Number(cfg.longitude),
+
           priority: cfg.priority,
         };
       });
@@ -469,24 +468,14 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
                             <div className="grid grid-cols-3 gap-1.5 pl-5">
                               <input
                                 placeholder="Lat"
-                                value={cfg.latitude}
-                                onChange={(e) =>
-                                  setStopConfigs({
-                                    ...stopConfigs,
-                                    [o.order_id]: { ...cfg, latitude: e.target.value },
-                                  })
-                                }
+                                readOnly value={cfg.latitude}
+
                                 className="px-2 py-1 border rounded text-[11px]"
                               />
                               <input
                                 placeholder="Lng"
-                                value={cfg.longitude}
-                                onChange={(e) =>
-                                  setStopConfigs({
-                                    ...stopConfigs,
-                                    [o.order_id]: { ...cfg, longitude: e.target.value },
-                                  })
-                                }
+                                readOnly value={cfg.longitude}
+
                                 className="px-2 py-1 border rounded text-[11px]"
                               />
                               <label className="flex items-center gap-1 text-[11px] text-slate-600">
@@ -621,7 +610,7 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
 
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
                   <div className="flex justify-between font-semibold text-slate-800">
-                    <span>Route Sequence — Plan #{selectedPlan.id}</span>
+                    <span>Plan #{selectedPlan.id} · {selectedPlan.routing_method === 'road_times' ? 'Road travel times' : selectedPlan.routing_method === 'manual' ? 'Dispatcher sequence' : 'Estimated route'}</span>
                     <span>Capacity: {selectedPlan.capacity_packs} packs</span>
                   </div>
                   <div className="space-y-1.5">
@@ -670,7 +659,7 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
               <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-semibold text-slate-900">
-                    Assigned Route — Plan #{driverData.plan_id} ({driverData.area})
+                    Plan #{driverData.plan_id} · {driverData.area} · {driverData.routing_method === 'road_times' ? 'Road travel times' : driverData.routing_method === 'manual' ? 'Dispatcher sequence' : 'Estimated route'}
                   </h3>
                   <p className="text-xs text-slate-500">
                     Driver: {driverData.driver_reference} • Date: {driverData.delivery_date} • {driverData.stops?.length || 0} Stop(s)
@@ -696,6 +685,7 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      <a href={`https://www.google.com/maps/dir/?api=1&destination=${s.latitude},${s.longitude}&travelmode=driving`} target="_blank" rel="noreferrer">Navigate to shop entrance</a>
                       {s.delivery_stage === 'not_dispatched' && (
                         <button
                           onClick={() => updateDriverStatus(s.order_id, 'on_route')}
@@ -792,6 +782,18 @@ export function DeliveryRoutingTab({ token, role, onUseDriverToken }: Props) {
         </div>
       )}
 
+      {role === 'retailer' && <form className="space-x-2" onSubmit={async e => {
+        e.preventDefault();
+        try {
+          await apiRequest('/retailer/shop-entrance', { token, method: 'PUT',
+            body: JSON.stringify({ latitude: Number(startLat), longitude: Number(startLng) }) });
+          setMsg('Shop entrance saved.'); setErr(null);
+        } catch (error) { setErr(error instanceof Error ? error.message : 'Could not save entrance.'); }
+      }}>
+        <label>Shop entrance latitude <input required type="number" step="any" min="-90" max="90" value={startLat} onChange={e => setStartLat(e.target.value)} /></label>
+        <label>Longitude <input required type="number" step="any" min="-180" max="180" value={startLng} onChange={e => setStartLng(e.target.value)} /></label>
+        <button>Confirm shop entrance</button>
+      </form>}
       {(role === 'retailer' || role === 'supplier') && (
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
