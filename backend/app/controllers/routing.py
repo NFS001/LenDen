@@ -148,6 +148,10 @@ def set_sequence(plan_id: PathID, data: SequenceInput, session: Database, suppli
 def assign_driver(plan_id: PathID, data: DriverInput, session: Database, supplier: Supplier):
     plan = owned_plan(session, supplier, plan_id, lock=True)
     if plan.driver_reference != data.driver_reference:
+        from app.models.ledger import Inspection
+        if session.scalar(select(Inspection.order_id).join(DeliveryStop, Inspection.stop_id == DeliveryStop.id)
+                          .where(DeliveryStop.plan_id == plan.id).limit(1)):
+            raise HTTPException(409, "Driver assignment is locked for inspection.")
         plan.driver_reference = data.driver_reference
         plan.driver_token_hash = None
         plan.driver_token_expiry = None

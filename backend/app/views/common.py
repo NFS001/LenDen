@@ -44,7 +44,18 @@ class OfferView(FromDatabase):
     expires_at: datetime
 
 
+class Reputation(BaseModel):
+    business_id: int
+    business_name: str
+    rating: int
+    flag: Literal["green","yellow","red"]
+    warning: str
+    categories: list[str]
+    serious_receipt_warning: bool
+
+
 class ProductView(BaseModel):
+    supplier_reputation: Reputation | None = None
     id: int
     sku: str
     name: str
@@ -151,12 +162,14 @@ class HistoryView(FromDatabase):
 
 
 class OrderView(BaseModel):
+    retailer_reputation: Reputation | None = None
+    supplier_reputation: Reputation | None = None
     id: int
     retailer_id: int
     supplier_id: int
     status: OrderStatus
     group: OrderGroup
-    delivery_stage: Literal["not_dispatched", "on_route", "delivered_in_inspection"]
+    delivery_stage: Literal["not_dispatched", "on_route", "arrived", "delivered_in_inspection"]
     expected_delivery: date | None
     created_at: datetime
     requested_total: Decimal

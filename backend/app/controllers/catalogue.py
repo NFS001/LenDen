@@ -15,6 +15,7 @@ from app.services.catalogue import (
     utc_now,
     visible_products,
 )
+from app.services.ledger import reputation
 from app.views.common import ProductPage, ProductView
 
 router = APIRouter(prefix="/catalogue", tags=["Catalogue"])
@@ -65,10 +66,12 @@ def list_products(
         .order_by(Product.name, Product.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
-    )
+    ).all()
     now = utc_now()
+    suppliers = {product.supplier_id: product.supplier for product in products}
+    summaries = {key: reputation(session, supplier) for key, supplier in suppliers.items()}
     return ProductPage(
-        items=[product_view(product, now) for product in products],
+        items=[product_view(product, now, summaries[product.supplier_id]) for product in products],
         page=page,
         page_size=page_size,
         total=total,
@@ -80,4 +83,4 @@ def get_product(product_id: PathID, session: Database, retailer: Retailer):
     product = session.scalar(visible_products().where(Product.id == product_id).options(*PRODUCT_DETAILS))
     if product is None:
         raise HTTPException(404, "Product not found.")
-    return product_view(product, utc_now())
+    return product_view(product, utc_now(), reputation(session, product.supplier))

@@ -2,6 +2,14 @@
 
 **LenDen** is a multi-supplier B2B grocery procurement and stock intelligence platform for independent retailers in Bangladesh. This repository covers **Module 1** (Onboarding, Store Inventory, Catalogue, Procurement, Supplier Products/Promotions) and **Module 2** (Order Fulfilment, Route Planning, Driver ID/OTP Dispatch & Proof of Delivery, Complaints, and Returns).
 
+## Module 3 backend on this branch
+
+Feature 12 connects the credit ledger to independent delivery inspections, the existing complaint workflow, and the team's Feature 14 invoice and payment tables. Supplier orders and the retailer catalogue carry current reputation summaries. Feature 13 analytics is included from the same backend dependency branch.
+
+This branch builds on [the team integration commit](https://github.com/NFS001/LenDen/commit/d8224336d3c09ea10fd20c9a048f22c229fcb2ac) and imports the backend dependencies and shared contract from [the Feature 13/14 commit](https://github.com/NFS001/LenDen/commit/bb38bbfc5b3833d4a42a14f45ca60ae3f662d37f).
+
+The demo supports one shipment per supplier order. Delivery-agent presence is recorded through an authenticated attestation. An administrator can record a verified manual payment. Live Feature 11 gateway settlement is unavailable. Ledger reads evaluate overdue balances, and the optional reconciliation command persists incidents. No unattended scheduler is installed. Neon deployment and Docker execution remain unverified.
+
 ## Project Structure
 
 ```text
@@ -14,7 +22,7 @@ LenDen/
 │   │   ├── views/               # Pydantic request & response schemas
 │   │   ├── controllers/         # FastAPI route handlers (Features 1–10)
 │   │   └── services/            # Domain & business logic
-│   ├── migrations/              # Unified Alembic migrations (head: delivery_proof_0004)
+│   ├── migrations/              # Unified Alembic migrations (head: ledger_0007)
 │   ├── scripts/                 # Seed & local test runner scripts
 │   ├── tests/                   # Pytest integration suite
 │   ├── alembic.ini
@@ -52,24 +60,26 @@ LenDen/
 
 ### 1. Backend (`backend/`)
 
-Configure `backend/.env` from `backend/.env.example` with your PostgreSQL/Neon `DATABASE_URL` and secrets (`APP_SECRET` ≥ 32 chars, `OTP_DEV_MODE=true` for local OTP display):
+The Module 3 launcher starts a private loopback PostgreSQL cluster on port 55583. It verifies the data directory and selects separate demo and test databases. Install Python 3.11 and PostgreSQL 18. If PostgreSQL is outside its standard Windows location, set `LENDEN_PG_BIN` to its installed `bin` directory.
 
 ```powershell
 cd backend
-if (!(Test-Path .venv\Scripts\python.exe)) { python -m venv .venv }
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+if (!(Test-Path .venv\Scripts\python.exe)) { py -3.11 -m venv .venv }
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install -r requirements-dev.txt
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Apply migrations, optionally seed demo data, and start the API server on port `8020`:
+On a fresh installation, set a private `APP_SECRET` of at least 32 random characters and a `DEMO_PASSWORD` of 12–256 characters in the ignored `backend/.env`. Keep existing values on a prepared installation. From the same PowerShell, apply the migrations, seed the fictional orders and start the API.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m scripts.seed
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8020
+& $py -m scripts.local_credit alembic upgrade head
+& $py -m scripts.local_credit scripts.seed
+& $py -m scripts.local_credit scripts.seed_credit
+& $py -m scripts.local_credit uvicorn app.main:app --host 127.0.0.1 --port 8020
 ```
 
-Swagger UI is available at `http://127.0.0.1:8020/docs`.
+Open Swagger at `http://127.0.0.1:8020/docs`. Call `POST /auth/login` as `credit-slow@demo.lenden.invalid` with your private demo password. Select **Authorize** with the returned token, then call `GET /ledger?overdue=true` and `GET /reputation/me` to see the overdue invoices and yellow warning. The seed prints order IDs for the other scenarios. The [verification report, section 14](reports/MODULE_3_TEST_REPORT.md#14-demonstration-guide) includes the actors and requests for inspection, payment, serious refusal and correction.
 
 ### 2. Frontend (`frontend/`)
 
@@ -109,12 +119,12 @@ Tests require a dedicated loopback PostgreSQL database whose name starts with `l
 
 ```powershell
 cd backend
-$env:LENDEN_TEST_DATABASE_URL = 'postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lenden_test'
-.\.venv\Scripts\python.exe -m pytest -q
-Remove-Item Env:LENDEN_TEST_DATABASE_URL
+.\.venv\Scripts\python.exe -m scripts.local_credit pytest -q
 ```
 
 Each test creates an isolated temporary schema, runs Alembic migrations + seeds, and drops only that schema afterward.
+
+To replay the real HTTP credit workflow alone, use `.\.venv\Scripts\python.exe -m scripts.local_credit pytest -q tests/test_credit_http.py`. To reconcile overdue incidents on the private demo database, use `.\.venv\Scripts\python.exe -m scripts.local_credit scripts.reconcile_overdue`.
 
 ## Order, Stock & Delivery Rules
 

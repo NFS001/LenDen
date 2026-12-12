@@ -25,6 +25,12 @@ def required(row, message):
 def confirm_receipt(line_id: PathID, data: ReceiptInput, session: Database, retailer: Retailer):
     order = required(session.scalar(select(Order).join(OrderItem).where(
         OrderItem.id == line_id, Order.retailer_id == retailer.id).with_for_update(of=Order)), "Order line not found")
+    result = save_inventory_receipt(line_id, data, session, retailer, order)
+    session.commit()
+    return result
+
+
+def save_inventory_receipt(line_id, data, session, retailer, order):
     if order.delivery_stage != "delivered_in_inspection":
         raise HTTPException(409, "Delivery has not reached inspection")
     allocation = required(session.scalar(select(StockAllocation).where(
@@ -55,9 +61,7 @@ def confirm_receipt(line_id: PathID, data: ReceiptInput, session: Database, reta
         session.add(receipt)
         add_history(order, retailer, "inventory_received", f"Line {line_id}, {data.units} units")
         session.flush()
-    result = {"receipt_id": receipt.id, "item_id": receipt.item_id, "units": receipt.units}
-    session.commit()
-    return result
+    return {"receipt_id": receipt.id, "item_id": receipt.item_id, "units": receipt.units}
 
 
 def used_quantity(session, **keys):

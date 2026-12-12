@@ -23,7 +23,16 @@ ORDER_DETAILS = (
 )
 
 
-def order_view(order):
+def order_view(order, session=None, summaries=None):
+    from app.services.ledger import reputation
+    summary = {}
+    if session is not None:
+        if summaries is None:
+            summaries = {}
+        for role, business_id in (("retailer", order.retailer_id), ("supplier", order.supplier_id)):
+            if business_id not in summaries:
+                summaries[business_id] = reputation(session, session.get(Business, business_id))
+            summary[f"{role}_reputation"] = summaries[business_id]
     group = next(group for group, statuses in GROUPS.items() if order.status in statuses)
     requested = sum((item.unit_price * item.quantity for item in order.items), Decimal("0.00"))
     confirmed = sum((item.unit_price * item.confirmed_packs for item in order.items), Decimal("0.00"))
@@ -31,7 +40,7 @@ def order_view(order):
         if item.replacement and item.replacement.status == "approved":
             confirmed += item.replacement.unit_price * item.replacement.quantity
     return OrderView(
-        id=order.id, retailer_id=order.retailer_id, supplier_id=order.supplier_id,
+        **summary, id=order.id, retailer_id=order.retailer_id, supplier_id=order.supplier_id,
         status=order.status, group=group, delivery_stage=order.delivery_stage,
         expected_delivery=order.expected_delivery, created_at=order.created_at,
         requested_total=requested, confirmed_total=confirmed,
@@ -59,7 +68,8 @@ def list_orders(session, business, group, page, page_size):
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     orders = session.scalars(query.options(*ORDER_DETAILS).order_by(Order.id.desc())
                              .offset((page - 1) * page_size).limit(page_size))
-    return OrderPage(items=[order_view(order) for order in orders], page=page,
+    summaries = {}
+    return OrderPage(items=[order_view(order, session, summaries) for order in orders], page=page,
                      page_size=page_size, total=total)
 
 

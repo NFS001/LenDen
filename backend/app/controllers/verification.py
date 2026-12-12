@@ -45,7 +45,7 @@ def admin(account: Account) -> Business:
 
 
 def applicant(account: Account) -> Business:
-    if account.role == "admin":
+    if account.role not in {"supplier", "retailer"}:
         raise HTTPException(403, "A retailer or supplier account is required.")
     return account
 
@@ -250,7 +250,7 @@ def list_queue(
 ):
     rows = session.scalars(
         select(Business)
-        .where(Business.role != "admin", Business.verification_status == status)
+        .where(Business.role.in_(["supplier", "retailer"]), Business.verification_status == status)
         .order_by(Business.created_at.desc(), Business.id.desc())
         .offset(offset)
         .limit(limit)
@@ -279,7 +279,7 @@ def download_document(
         .where(
             VerificationDocument.id == document_id,
             VerificationDocument.business_id == business_id,
-            Business.role != "admin",
+            Business.role.in_(["supplier", "retailer"]),
         )
     )
     if doc is None:
@@ -307,7 +307,7 @@ def decide_application(
 ):
     business = session.scalar(
         select(Business)
-        .where(Business.id == business_id, Business.role != "admin")
+        .where(Business.id == business_id, Business.role.in_(["supplier", "retailer"]))
         .with_for_update()
     )
     if business is None:

@@ -26,7 +26,7 @@ def recommendations(session: Database, retailer: Retailer):
 @retailer_router.post("/orders", response_model=list[OrderView], status_code=201)
 def place_order(data: OrderCreate, session: Database, retailer: Retailer):
     orders = create_orders(session, retailer, data)
-    response = [order_view(order) for order in orders]
+    response = [order_view(order, session) for order in orders]
     session.commit()
     return response
 
@@ -39,14 +39,14 @@ def retailer_orders(session: Database, retailer: Retailer,
 
 @retailer_router.get("/orders/{order_id}", response_model=OrderView)
 def retailer_order(order_id: PathID, session: Database, retailer: Retailer):
-    return order_view(owned_order(session, retailer, order_id))
+    return order_view(owned_order(session, retailer, order_id), session)
 
 
 @retailer_router.patch("/orders/{order_id}", response_model=OrderView)
 def change_quantities(order_id: PathID, data: OrderEdit, session: Database, retailer: Retailer):
     order = owned_order(session, retailer, order_id, lock=True)
     edit_order(session, retailer, order, data.items)
-    response = order_view(order)
+    response = order_view(order, session)
     session.commit()
     return response
 
@@ -55,7 +55,7 @@ def change_quantities(order_id: PathID, data: OrderEdit, session: Database, reta
 def cancel(order_id: PathID, session: Database, retailer: Retailer):
     order = owned_order(session, retailer, order_id, lock=True)
     cancel_order(session, retailer, order)
-    response = order_view(order)
+    response = order_view(order, session)
     session.commit()
     return response
 
@@ -65,7 +65,7 @@ def replacement_decision(order_id: PathID, replacement_id: PathID, data: Replace
                          session: Database, retailer: Retailer):
     order = owned_order(session, retailer, order_id, lock=True)
     decide_replacement(session, retailer, order, replacement_id, data.decision)
-    response = order_view(order)
+    response = order_view(order, session)
     session.commit()
     return response
 
@@ -78,13 +78,13 @@ def supplier_orders(session: Database, supplier: Supplier,
 
 @supplier_router.get("/orders/{order_id}", response_model=OrderView)
 def supplier_order(order_id: PathID, session: Database, supplier: Supplier):
-    return order_view(owned_order(session, supplier, order_id))
+    return order_view(owned_order(session, supplier, order_id), session)
 
 
 @supplier_router.post("/orders/{order_id}/fulfilment", response_model=OrderView)
 def fulfil(order_id: PathID, data: Fulfilment, session: Database, supplier: Supplier):
     order = owned_order(session, supplier, order_id, lock=True)
     fulfil_order(session, supplier, order, data)
-    response = order_view(order)
+    response = order_view(order, session)
     session.commit()
     return response

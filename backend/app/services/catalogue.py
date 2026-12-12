@@ -55,8 +55,9 @@ def price_snapshot(product, quantity, now):
     }
 
 
-def product_view(product, now):
+def product_view(product, now, reputation=None):
     return ProductView(
+        supplier_reputation=reputation,
         id=product.id,
         sku=product.sku,
         name=product.name,

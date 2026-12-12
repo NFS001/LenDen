@@ -84,7 +84,7 @@ def current_account(
     except (jwt.InvalidTokenError, ValueError):
         raise unauthorized() from None
     business = session.get(Business, business_id)
-    if business is None:
+    if business is None or claims.get("role") != business.role:
         raise unauthorized()
     return business
 
