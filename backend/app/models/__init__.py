@@ -1,3 +1,4 @@
+from app.models.analytics import ShopAnalyticsPermission
 from app.models.complaints import Base as ComplaintBase, Complaint, ComplaintDecision, SupplierReply
 from app.models.core import (
     Base,
@@ -13,6 +14,7 @@ from app.models.core import (
     Product,
 )
 from app.models.delivery import DeliveryProof
+from app.models.invoicing import Invoice, InvoiceAdjustment, InvoiceItem, PaymentRecord
 from app.models.inventory import Base as InventoryBase, StockBalance, StockItem, StockMovement
 from app.models.returns import DeliveryReceipt, ReturnCase
 from app.models.routing import DeliveryPlan, DeliveryStop
@@ -30,14 +32,19 @@ __all__ = [
     "DeliveryReceipt",
     "DeliveryStop",
     "InventoryBase",
+    "Invoice",
+    "InvoiceAdjustment",
+    "InvoiceItem",
     "Offer",
     "Order",
     "OrderHistory",
     "OrderItem",
+    "PaymentRecord",
     "PhoneOtp",
     "Product",
     "ReorderRecommendation",
     "Replacement",
+    "ShopAnalyticsPermission",
     "ReturnCase",
     "StockAllocation",
     "StockBalance",

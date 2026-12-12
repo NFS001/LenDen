@@ -7,6 +7,8 @@ import { InventoryTab } from './components/InventoryTab';
 import { SupplierTab } from './components/SupplierTab';
 import { DeliveryRoutingTab } from './components/DeliveryRoutingTab';
 import { ComplaintsReturnsTab } from './components/ComplaintsReturnsTab';
+import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
+import { InvoicesPaymentsTab } from './components/InvoicesPaymentsTab';
 
 type TabKey =
   | 'verification'
@@ -14,7 +16,9 @@ type TabKey =
   | 'inventory'
   | 'supplier'
   | 'delivery'
-  | 'complaints_returns';
+  | 'complaints_returns'
+  | 'analytics_heatmap'
+  | 'invoices_payments';
 
 export function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('lenden_token'));
@@ -124,6 +128,8 @@ export function App() {
     { key: 'supplier', label: 'F5–F6 Supplier Ops', roles: ['supplier'] },
     { key: 'delivery', label: 'F7–F8 Delivery & Driver', roles: ['retailer', 'supplier', 'driver'] },
     { key: 'complaints_returns', label: 'F9–F10 Complaints & Returns', roles: ['retailer', 'supplier', 'admin'] },
+    { key: 'analytics_heatmap', label: 'F13 Sales Heatmap & Demand', roles: ['retailer', 'supplier'] },
+    { key: 'invoices_payments', label: 'F14 Invoices & Payments', roles: ['retailer', 'supplier'] },
   ];
 
   const isLockedUnverified = (role === 'retailer' || role === 'supplier') && isVerified === false;
@@ -214,6 +220,12 @@ export function App() {
             )}
             {!isLockedUnverified && tab === 'complaints_returns' && (
               <ComplaintsReturnsTab token={token} role={role} />
+            )}
+            {!isLockedUnverified && tab === 'analytics_heatmap' && (
+              <AnalyticsHeatmapTab token={token} role={role} />
+            )}
+            {!isLockedUnverified && tab === 'invoices_payments' && (
+              <InvoicesPaymentsTab token={token} role={role} />
             )}
           </main>
         </>

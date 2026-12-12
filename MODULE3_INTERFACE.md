@@ -1,7 +1,7 @@
 # LenDen Module 3 — Shared Payment, Ledger & Invoicing Interface (`MODULE3_INTERFACE.md`)
 
 **Scope:** Shared PostgreSQL / SQLAlchemy contract connecting **Feature 11** (Automated Online Payment & Supplier Settlement — *Nafis*), **Feature 12** (Credit Ledger & Late-Payment Warning Flags — *Tahmid*), and **Feature 14** (Invoice Generation & Payment Reconciliation).  
-**Base Schema:** Builds on existing `businesses`, `orders`, `order_items`, `retailer_delivery_receipts`, and `retailer_return_cases` (Alembic head `delivery_proof_0004`).
+**Base Schema:** Builds on `businesses`, `orders`, `order_items`, `retailer_delivery_receipts`, and `retailer_return_cases` (Alembic migrations `module3_analytics_0005` -> `module3_invoicing_0006` extending `delivery_proof_0004`).
 
 ---
 
@@ -120,3 +120,22 @@ Records one-time monetary reductions applied to an `invoices` row from completed
 2. **Overdue Detection:** Query `invoices` where `status IN ('unpaid', 'partially_paid')` AND `due_date IS NOT NULL` AND `due_date < CURRENT_DATE`.
 3. **Late-Payment History:** When evaluating whether an invoice was paid late, compare `MAX(payment_records.confirmed_at)` (for `confirmation_status = 'verified' AND is_test = FALSE`) against `invoices.due_date`.
 4. **Supplier vs Retailer Scoping:** Filter `invoices.supplier_id == supplier.id` for supplier views and `invoices.retailer_id == retailer.id` for retailer views.
+
+---
+
+## 4. Implemented Feature 14 HTTP Endpoints (`app/controllers/invoicing.py`)
+
+| Method | Path | Auth | Status | Notes |
+| --- | --- | --- | --- | --- |
+| `POST` | `/supplier/orders/{order_id}/invoice` | `Supplier` | `201` | Idempotent; snapshots `DeliveryReceipt`s & links verified advance `payment_records` |
+| `POST` | `/retailer/orders/{order_id}/invoice` | `Retailer` | `201` | Idempotent retailer-side invoice generation |
+| `GET` | `/supplier/invoices` | `Supplier` | `200` | Paginated (`status`, `page`, `page_size`) |
+| `GET` | `/retailer/invoices` | `Retailer` | `200` | Paginated (`status`, `page`, `page_size`) |
+| `GET` | `/invoices/{invoice_id}` | `current_business` (owner) | `200` | Returns `InvoiceView` (`balance_due` computed) |
+| `GET` | `/invoices/{invoice_id}/pdf` | `current_business` (owner) | `200` | `application/pdf` invoice download |
+| `POST` | `/supplier/invoices/{invoice_id}/adjustments` | `Supplier` | `201` | Body `{return_case_id}`; one-time F10 `refund` / `credit_note` |
+| `GET` | `/supplier/payments/unmatched` | `Supplier` | `200` | Verified live (`is_test = FALSE`) payments with `invoice_id IS NULL` |
+| `GET` | `/retailer/payments/unmatched` | `Retailer` | `200` | Verified live (`is_test = FALSE`) payments with `invoice_id IS NULL` |
+| `POST` | `/supplier/invoices/{invoice_id}/reconcile` | `Supplier` | `200` | Body `{payment_record_ids}` (empty list auto-matches by `supplier_order_id`) |
+| `POST` | `/invoices/{invoice_id}/payments/{payment_id}/receipt` | `current_business` (owner) | `201` | Assigns `RCP-YYYYMMDD-NNNNNN`; rejects `is_test` / non-`verified` (`409`) |
+| `GET` | `/invoices/{invoice_id}/payments/{payment_id}/receipt/pdf` | `current_business` (owner) | `200` | `application/pdf` instalment receipt download |
