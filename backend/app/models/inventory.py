@@ -1,7 +1,8 @@
+from decimal import Decimal
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy import Numeric, CheckConstraint, DateTime, ForeignKey, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -9,7 +10,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 class StockItem:
     item_id: int
     name: str
-    quantity: int
+    quantity: Decimal
     unit: str | None
 
 
@@ -28,7 +29,8 @@ class StockBalance(Base):
     store_id: Mapped[str]
     sku_id: Mapped[str]
     local_name: Mapped[str | None]
-    quantity: Mapped[int]
+    unit: Mapped[str] = mapped_column(server_default="piece")
+    quantity: Mapped[Decimal] = mapped_column(Numeric(13, 3))
 
 
 class ItemBarcode(Base):
@@ -37,13 +39,14 @@ class ItemBarcode(Base):
     store_id: Mapped[str] = mapped_column(primary_key=True)
     barcode: Mapped[str] = mapped_column(primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_balances.item_id"))
-    units: Mapped[int]
+    units: Mapped[Decimal] = mapped_column(Numeric(13, 3))
 
 
 class StockMovement(Base):
     __tablename__ = "inventory_stock_movements"
     __table_args__ = (
         CheckConstraint(
+            "(movement_type = 'demo_reset' AND quantity_change <> 0) OR "
             "(movement_type IN ('sale', 'damaged', 'return_handover') AND quantity_change < 0) OR "
             "(movement_type IN ('purchase_received', 'replacement_received') AND quantity_change > 0)",
             name="ck_inventory_movement_direction",
@@ -55,5 +58,5 @@ class StockMovement(Base):
     actor_name: Mapped[str | None]
     item_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_balances.item_id"))
     movement_type: Mapped[str]
-    quantity_change: Mapped[int]
+    quantity_change: Mapped[Decimal] = mapped_column(Numeric(13, 3))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

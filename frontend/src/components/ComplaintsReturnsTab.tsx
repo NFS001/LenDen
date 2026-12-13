@@ -1,5 +1,14 @@
+import { useLocale } from '../locale';
 import { useEffect, useRef, useState } from 'react';
+import { MessageSquareWarning, RotateCcw, RefreshCw, Send, CheckCircle2, AlertTriangle, Search } from 'lucide-react';
 import { apiRequest } from '../api';
+
+function caseBadge(status: string) {
+  if (['resolved', 'approved', 'completed', 'settled'].includes(status)) return 'bg-emerald-100 text-emerald-800';
+  if (['escalated', 'rejected'].includes(status)) return 'bg-rose-100 text-rose-800';
+  if (status === 'handed_over') return 'bg-sky-100 text-sky-800';
+  return 'bg-amber-100 text-amber-800';
+}
 
 interface Props {
   token: string;
@@ -7,6 +16,7 @@ interface Props {
 }
 
 export function ComplaintsReturnsTab({ token, role }: Props) {
+  const { t } = useLocale();
   // Complaints (F9)
   const [complaintsList, setComplaintsList] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
@@ -28,6 +38,8 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
   const [retRemedy, setRetRemedy] = useState('replacement');
   const [retDamageId, setRetDamageId] = useState('');
   const [settlementRefs, setSettlementRefs] = useState<Record<number, string>>({});
+  const [casesReady, setCasesReady] = useState(false);
+  const [reviewId, setReviewId] = useState<number | null>(null);
   const [supDecisionReason, setSupDecisionReason] = useState('');
   const [supDecisionRemedy, setSupDecisionRemedy] = useState('replacement');
 
@@ -44,10 +56,10 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
             ? '/admin/complaints'
             : '/complaints';
 
-      const compReq = apiRequest<any[]>(compListPath, { token }).catch(() => []);
+      const compReq = apiRequest<any[]>(compListPath, { token });
       const retReq =
         role === 'retailer' || role === 'supplier'
-          ? apiRequest<any[]>(role === 'supplier' ? '/supplier/returns' : '/retailer/returns', { token }).catch(() => [])
+          ? apiRequest<any[]>(role === 'supplier' ? '/supplier/returns' : '/retailer/returns', { token })
           : Promise.resolve([]);
       const ordReq =
         role === 'retailer'
@@ -55,6 +67,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
           : Promise.resolve({ items: [] });
 
       const [comps, rets, ords] = await Promise.all([compReq, retReq, ordReq]);
+      setCasesReady(true);
       setComplaintsList(Array.isArray(comps) ? comps : []);
       setReturnsList(Array.isArray(rets) ? rets : []);
       const ordItems = ords.items || [];
@@ -96,7 +109,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
       setCompLookupId(String(res.complaint_id));
       setCompDesc('');
       setCompLineId('');
-      setMsg(`Opened Complaint #${res.complaint_id}.`);
+      setMsg(t("Opened Complaint #{}.", res.complaint_id));
       loadAll();
     } catch (e: any) {
       setErr(e.message);
@@ -135,7 +148,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
         body: JSON.stringify({ message: replyText }),
       });
       setReplyText('');
-      setMsg('Reply posted.');
+      setMsg(t("Reply posted."));
       fetchComplaint(String(complaint.complaint_id));
     } catch (e: any) {
       setErr(e.message);
@@ -153,7 +166,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
         body: JSON.stringify({ status, reason: decisionReason || status }),
       });
       setDecisionReason('');
-      setMsg(`Complaint #${complaint.complaint_id} marked ${status}.`);
+      setMsg(t("Complaint #{} marked {}.", complaint.complaint_id, status));
       await fetchComplaint(String(complaint.complaint_id));
       loadAll();
     } catch (e: any) {
@@ -173,7 +186,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
         body: JSON.stringify({ reason: adminResolution }),
       });
       setAdminResolution('');
-      setMsg(`Complaint #${complaint.complaint_id} resolved by admin.`);
+      setMsg(t("Complaint #{} resolved by admin.", complaint.complaint_id));
       await fetchComplaint(String(complaint.complaint_id));
       loadAll();
     } catch (e: any) {
@@ -206,7 +219,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
       pendingReturn.current = { payload: '', id: '' };
       setRetReason('');
       setRetDamageId('');
-      setMsg(`Return Case #${res.id} submitted.`);
+      setMsg(t("Return Case #{} submitted.", res.id));
       loadAll();
     } catch (e: any) {
       setErr(e.message);
@@ -226,7 +239,8 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
           remedy: decision === 'approve' ? supDecisionRemedy : undefined,
         }),
       });
-      setMsg(`Return #${caseId} ${decision}d.`);
+      setReviewId(null);
+      setMsg(t("Return #{} {}d.", caseId, decision));
       loadAll();
     } catch (e: any) {
       setErr(e.message);
@@ -241,7 +255,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
         method: 'POST',
         token,
       });
-      setMsg(`Handover recorded for Return #${caseId}.`);
+      setMsg(t("Handover recorded for Return #{}.", caseId));
       loadAll();
     } catch (e: any) {
       setErr(e.message);
@@ -257,7 +271,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
         token,
         body: JSON.stringify({ reference: (settlementRefs[caseId] || '').trim() }),
       });
-      setMsg(`Settlement recorded for Return #${caseId}.`);
+      setMsg(t("Settlement recorded for Return #{}.", caseId));
       loadAll();
     } catch (e: any) {
       setErr(e.message);
@@ -267,13 +281,15 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
   const selectedCompOrder = orders.find((o) => String(o.id) === compOrderId);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-slate-900">
-          Features 9 &amp; 10: Complaints, Disputes &amp; Returns
-        </h2>
-        <button onClick={loadAll} className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs">
-          Refresh
+    <div className="service-workspace space-y-6">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold text-slate-900">{t("Complaints & returns")}</h2>
+        <button
+          onClick={loadAll}
+          className="service-secondary"
+        >
+          <RefreshCw size={14} />
+          {t("Refresh")}
         </button>
       </div>
 
@@ -281,15 +297,20 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
       <div className="grid lg:grid-cols-2 gap-6">
-        {/* Feature 9: Complaints */}
+        {/* Complaints */}
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-          <h3 className="font-medium text-slate-800">
-            Feature 9: Complaints &amp; Disputes ({complaintsList.length})
-          </h3>
+          <div className="flex items-center gap-2.5">
+            <span className="p-2 rounded-lg bg-amber-100 text-amber-800">
+              <MessageSquareWarning size={17} />
+            </span>
+            <h3 className="font-semibold text-slate-900 text-sm">
+              {t("Complaints & Disputes (")}{complaintsList.length})
+            </h3>
+          </div>
 
           {role === 'retailer' && (
-            <form onSubmit={openComplaint} className="space-y-2 text-xs pb-3 border-b border-slate-100">
-              <div className="font-semibold text-slate-700">Open Complaint</div>
+            <form onSubmit={openComplaint} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="font-semibold text-slate-800">{t("Open Complaint")}</div>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   required
@@ -298,43 +319,43 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                     setCompOrderId(e.target.value);
                     setCompLineId('');
                   }}
-                  className="px-2 py-1.5 border rounded"
+                  className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                 >
-                  <option value="">Select Order...</option>
+                  <option value="">{t("Select Order...")}</option>
                   {orders.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      Order #{o.id} ({o.status})
+                    <option key={o.id} value={o.id}> {t("Order #")}{o.id} ({t(o.status)})
                     </option>
                   ))}
                 </select>
                 <select
                   value={compLineId}
                   onChange={(e) => setCompLineId(e.target.value)}
-                  className="px-2 py-1.5 border rounded"
+                  className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                 >
-                  <option value="">All / Entire Order</option>
+                  <option value="">{t("All / Entire Order")}</option>
                   {(selectedCompOrder?.items || []).map((it: any) => (
-                    <option key={it.id} value={it.id}>
-                      Line #{it.id}: {it.product_name}
+                    <option key={it.id} value={it.id}> {t("Line #")}{it.id}: {it.product_name}
                     </option>
                   ))}
                 </select>
               </div>
-              <input
+              <textarea
+                rows={3}
                 required
-                placeholder="Describe missing items, damage, price issue, or delay..."
+                placeholder={t("Describe missing items, damage, price issue, or delay...")}
                 value={compDesc}
                 onChange={(e) => setCompDesc(e.target.value)}
-                className="w-full px-2 py-1.5 border rounded"
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
               />
-              <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded font-medium">
-                Submit Complaint
+              <button type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold">
+                <Send size={13} />
+                {t("Submit Complaint")}
               </button>
             </form>
           )}
 
           {/* Clickable Complaint List */}
-          <div className="space-y-1.5 max-h-48 overflow-auto">
+          <div className="space-y-2 max-h-52 overflow-auto">
             {complaintsList.map((c) => (
               <div
                 key={c.complaint_id}
@@ -342,23 +363,27 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                   setComplaint(c);
                   setCompLookupId(String(c.complaint_id));
                 }}
-                className={`p-2.5 rounded border cursor-pointer flex justify-between items-center text-xs ${
+                className={`p-3 rounded-xl border cursor-pointer flex justify-between items-start gap-2 text-xs transition ${
                   complaint?.complaint_id === c.complaint_id
-                    ? 'border-emerald-500 bg-emerald-50/50'
+                    ? 'border-emerald-600 bg-emerald-50/50 ring-1 ring-emerald-500/30'
                     : 'border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                <div className="truncate pr-2">
-                  <span className="font-semibold">Complaint #{c.complaint_id}</span> • Order #{c.order_id}
-                  <div className="text-slate-500 truncate">{c.description}</div>
+                <div className="min-w-0 pr-2 space-y-0.5">
+                  <div className="font-semibold text-slate-900">
+                    {t("Complaint #")}{c.complaint_id} <span className="text-slate-500 font-normal">{t("• Order #")}{c.order_id}</span>
+                  </div>
+                  <div className="text-slate-600 truncate">{c.description}</div>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-slate-100 font-medium whitespace-nowrap">
-                  {c.status}
+                <span className={`px-2 py-0.5 rounded-full font-semibold whitespace-nowrap ${caseBadge(c.status)}`}>
+                  {t(c.status)}
                 </span>
               </div>
             ))}
-            {complaintsList.length === 0 && (
-              <p className="text-xs text-slate-400">No complaints found for this account.</p>
+            {casesReady && complaintsList.length === 0 && (
+              <div className="queue-empty">
+                {t("No complaints found for this account.")}
+              </div>
             )}
           </div>
 
@@ -372,13 +397,14 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
             <input
               required
               type="number"
-              placeholder="Or lookup Complaint ID"
+              min={1} placeholder={t("Enter complaint ID")} aria-label={t("Enter complaint ID")}
               value={compLookupId}
               onChange={(e) => setCompLookupId(e.target.value)}
-              className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
+              className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs"
             />
-            <button type="submit" className="px-3 py-1.5 bg-slate-800 text-white text-xs rounded-lg">
-              Load
+            <button type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg">
+              <Search size={13} />
+              {t("Load")}
             </button>
           </form>
 
@@ -386,20 +412,19 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
             <div className="space-y-3 text-xs">
               <div className="bg-slate-50 p-3 rounded border border-slate-200 space-y-2">
                 <div className="flex justify-between items-center">
-                  <span className="font-semibold text-sm text-slate-900">
-                    Complaint #{complaint.complaint_id} (Order #{complaint.order_id}
+                  <span className="font-semibold text-sm text-slate-900"> {t("Complaint #")}{complaint.complaint_id} {t("(Order #")}{complaint.order_id}
                     {complaint.order_line_id ? `, Line #${complaint.order_line_id}` : ''})
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-200 font-medium">{complaint.status}</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-200 font-medium">{t(complaint.status)}</span>
                 </div>
                 <div className="text-slate-700">{complaint.description}</div>
 
                 {(complaint.replies || []).length > 0 && (
                   <div className="pt-2 border-t border-slate-200 space-y-1">
-                    <div className="font-semibold text-slate-600">Supplier Replies:</div>
+                    <div className="font-semibold text-slate-600">{t("Supplier Replies:")}</div>
                     {complaint.replies.map((rp: any) => (
                       <div key={rp.reply_id} className="p-1.5 bg-white rounded border border-slate-200">
-                        <span className="font-medium">Supplier #{rp.supplier_id}:</span> {rp.message}
+                        <span className="font-medium">{t("Supplier #")}{rp.supplier_id}:</span> {rp.message}
                       </div>
                     ))}
                   </div>
@@ -407,10 +432,10 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
 
                 {(complaint.decisions || []).length > 0 && (
                   <div className="pt-2 border-t border-slate-200 space-y-1">
-                    <div className="font-semibold text-slate-600">Decisions:</div>
+                    <div className="font-semibold text-slate-600">{t("Decisions:")}</div>
                     {complaint.decisions.map((d: any, idx: number) => (
                       <div key={idx} className="p-1.5 bg-white rounded border border-slate-200">
-                        <span className="font-medium capitalize">{d.actor_role}:</span> {d.status} — {d.reason}
+                        <span className="font-medium capitalize">{d.actor_role}:</span> {t(d.status)} — {d.reason}
                       </div>
                     ))}
                   </div>
@@ -423,12 +448,10 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                     required
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Reply to retailer..."
+                    placeholder={t("Reply to retailer...")}
                     className="flex-1 px-2 py-1.5 border rounded"
                   />
-                  <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded">
-                    Send Reply
-                  </button>
+                  <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded"> {t("Send Reply")} </button>
                 </form>
               )}
 
@@ -437,21 +460,23 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                   <input
                     value={decisionReason}
                     onChange={(e) => setDecisionReason(e.target.value)}
-                    placeholder="Reason for resolution or escalation"
+                    placeholder={t("Reason for resolution or escalation")}
                     className="w-full px-2 py-1.5 border rounded"
                   />
                   <div className="flex gap-2">
                     <button
                       onClick={() => retailerDecision('resolved')}
-                      className="px-3 py-1 bg-emerald-600 text-white rounded"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
                     >
-                      Mark Resolved
+                      <CheckCircle2 size={13} />
+                      {t("Mark Resolved")}
                     </button>
                     <button
                       onClick={() => retailerDecision('escalated')}
-                      className="px-3 py-1 bg-amber-600 text-white rounded"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold"
                     >
-                      Escalate to Admin
+                      <AlertTriangle size={13} />
+                      {t("Escalate to Admin")}
                     </button>
                   </div>
                 </div>
@@ -463,175 +488,188 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                     required
                     value={adminResolution}
                     onChange={(e) => setAdminResolution(e.target.value)}
-                    placeholder="Admin resolution reason..."
+                    placeholder={t("Admin resolution reason...")}
                     className="flex-1 px-2 py-1.5 border rounded"
                   />
-                  <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded">
-                    Resolve
-                  </button>
+                  <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded"> {t("Resolve")} </button>
                 </form>
               )}
             </div>
           )}
         </div>
 
-        {/* Feature 10: Returns */}
+        {/* Returns */}
         {role !== 'admin' && (
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-            <h3 className="font-medium text-slate-800">
-              Feature 10: Returns &amp; Replacements ({returnsList.length})
-            </h3>
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-lg bg-sky-100 text-sky-800">
+                <RotateCcw size={17} />
+              </span>
+              <h3 className="font-semibold text-slate-900 text-sm">
+                {t("Returns & Replacements (")}{returnsList.length})
+              </h3>
+            </div>
 
             {role === 'retailer' && (
-              <form onSubmit={createReturn} className="space-y-2 text-xs pb-3 border-b border-slate-100">
-                <div className="font-semibold text-slate-700">Create Return Request</div>
+              <form onSubmit={createReturn} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="font-semibold text-slate-800">{t("Create Return Request")}</div>
                 {receiptOptions.length > 0 && (
                   <select
                     value={retReceiptId}
                     onChange={(e) => setRetReceiptId(e.target.value)}
-                    className="w-full px-2 py-1.5 border rounded"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="">Select a received delivery receipt...</option>
+                    <option value="">{t("Select a received delivery receipt...")}</option>
                     {receiptOptions.map((rc) => (
-                      <option key={rc.receipt_id} value={rc.receipt_id}>
-                        Receipt #{rc.receipt_id} • Order #{rc.order_id} • Line #{rc.line_id} ({rc.units} units received)
-                      </option>
+                      <option key={rc.receipt_id} value={rc.receipt_id}> {t("Receipt #")}{rc.receipt_id} {t("• Order #")}{rc.order_id} {t("• Line #")}{rc.line_id} ({rc.units} {t("units received)")} </option>
                     ))}
                   </select>
                 )}
                 <div className="grid grid-cols-3 gap-2">
-                  <input
-                    required
-                    type="number"
-                    placeholder="Receipt ID"
-                    value={retReceiptId}
-                    onChange={(e) => setRetReceiptId(e.target.value)}
-                    className="px-2 py-1.5 border rounded"
-                  />
-                  <input
-                    required
-                    type="number"
-                    min={1}
-                    placeholder="Qty (units)"
-                    value={retQty}
-                    onChange={(e) => setRetQty(e.target.value)}
-                    className="px-2 py-1.5 border rounded"
-                  />
-                  <input
-                    type="number"
-                    placeholder="Damage ID (opt)"
-                    value={retDamageId}
-                    onChange={(e) => setRetDamageId(e.target.value)}
-                    className="px-2 py-1.5 border rounded"
-                  />
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Receipt ID")}</label>
+                    <input
+                      required
+                      type="number"
+                      placeholder={t("Receipt ID")}
+                      value={retReceiptId}
+                      onChange={(e) => setRetReceiptId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Qty (units)")}</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      placeholder={t("Qty (units)")}
+                      value={retQty}
+                      onChange={(e) => setRetQty(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Damage ID (opt)")}</label>
+                    <input
+                      type="number"
+                      placeholder={t("Damage ID (opt)")}
+                      value={retDamageId}
+                      onChange={(e) => setRetDamageId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     required
-                    placeholder="Reason for return"
+                    placeholder={t("Reason for return")}
                     value={retReason}
                     onChange={(e) => setRetReason(e.target.value)}
-                    className="px-2 py-1.5 border rounded"
+                    className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   />
                   <select
                     value={retRemedy}
                     onChange={(e) => setRetRemedy(e.target.value)}
-                    className="px-2 py-1.5 border rounded"
+                    className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="replacement">replacement</option>
-                    <option value="refund">refund</option>
-                    <option value="credit_note">credit_note</option>
+                    <option value="replacement">{t("replacement")}</option>
+                    <option value="refund">{t("refund")}</option>
+                    <option value="credit_note">{t("credit_note")}</option>
                   </select>
                 </div>
-                <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded font-medium">
-                  Submit Return
+                <button type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold">
+                  <Send size={13} />
+                  {t("Submit Return")}
                 </button>
               </form>
             )}
 
-            {role === 'supplier' && (
-              <div className="grid grid-cols-2 gap-2 text-xs pb-2 border-b border-slate-100">
-                <input
-                  placeholder="Decision reason"
-                  value={supDecisionReason}
-                  onChange={(e) => setSupDecisionReason(e.target.value)}
-                  className="px-2 py-1 border rounded"
-                />
-                <select
-                  value={supDecisionRemedy}
-                  onChange={(e) => setSupDecisionRemedy(e.target.value)}
-                  className="px-2 py-1 border rounded"
-                >
-                  <option value="replacement">replacement</option>
-                  <option value="refund">refund</option>
-                  <option value="credit_note">credit_note</option>
-                </select>
-              </div>
-            )}
-
-            <div className="space-y-2 max-h-80 overflow-auto">
+            <div className="space-y-2.5 max-h-80 overflow-auto">
               {returnsList.map((r) => (
-                <div key={r.id} className="p-2.5 bg-slate-50 rounded border border-slate-200 text-xs space-y-1.5">
-                  <div className="flex justify-between font-medium">
-                    <span>
-                      Case #{r.id} • Order #{r.order_id} • Receipt #{r.receipt_id} • Qty: {r.quantity} units
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-200">{r.status}</span>
+                <div key={r.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
+                  <div className="flex justify-between items-center font-semibold text-slate-900">
+                    <span> {t("Case #")}{r.id} <span className="text-slate-500 font-normal">{t("• Order #")}{r.order_id} {t("• Receipt #")}{r.receipt_id} {t("• Qty:")} {r.quantity} {t("units")}</span></span>
+                    <span className={`px-2 py-0.5 rounded-full font-semibold ${caseBadge(r.status)}`}>{t(r.status)}</span>
                   </div>
-                  <div className="text-slate-600">
-                    Reason: {r.reason} • Requested: {r.requested_remedy} • Remedy: {r.remedy}
+                  <div className="text-slate-600"> {t("Reason:")} {r.reason} {t("• Requested:")} <strong>{t(r.requested_remedy)}</strong> {r.status !== 'pending' && <>{t("• Remedy:")} <strong>{t(r.remedy)}</strong></>}
                   </div>
                   {r.decision_reason && (
-                    <div className="text-slate-600">Supplier Note: {r.decision_reason}</div>
+                    <div className="text-slate-600">{t("Supplier Note:")} {r.decision_reason}</div>
                   )}
                   {r.reference && (
-                    <div className="text-emerald-700 font-medium">{r.settlement_mode === 'demo' ? 'Demo settlement reference' : 'Reported settlement reference'}: {r.reference}</div>
+                    <div className="text-emerald-700 font-medium">{r.settlement_mode === 'demo' ? t("Demo settlement reference") : t("Reported settlement reference")}: {r.reference}</div>
                   )}
                   {role === 'supplier' && r.status === 'pending' && (
-                    <div className="flex gap-1.5">
-                      <button
-                        onClick={() => supplierReturnDecision(r.id, 'approve')}
-                        className="px-2.5 py-1 bg-emerald-600 text-white rounded"
-                      >
-                        Approve
+                    <div className="space-y-3">
+                      <button className="service-secondary" aria-expanded={reviewId === r.id}
+                        onClick={() => {
+                          setReviewId(reviewId === r.id ? null : r.id);
+                          setSupDecisionReason('');
+                          setSupDecisionRemedy(r.requested_remedy || 'replacement');
+                        }}>
+                        {t(reviewId === r.id ? 'Close review' : 'Review return')}
                       </button>
-                      <button
-                        onClick={() => supplierReturnDecision(r.id, 'reject')}
-                        className="px-2.5 py-1 bg-red-600 text-white rounded"
-                      >
-                        Reject
-                      </button>
+                      {reviewId === r.id && <>
+                        <div className="grid sm:grid-cols-2 gap-2 text-xs pb-2 border-b border-slate-100">
+                          <input
+                            aria-label={t("Decision reason")} placeholder={t("Decision reason")}
+                            value={supDecisionReason}
+                            onChange={(e) => setSupDecisionReason(e.target.value)}
+                            className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                          />
+                          <select
+                            aria-label={t("Remedy")} value={supDecisionRemedy}
+                            onChange={(e) => setSupDecisionRemedy(e.target.value)}
+                            className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                          >
+                            <option value="replacement">{t("Replacement")}</option>
+                            <option value="refund">{t("refund")}</option>
+                            <option value="credit_note">{t("credit_note")}</option>
+                          </select>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => supplierReturnDecision(r.id, 'approve')}
+                            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
+                          > {t("Approve")} </button>
+                          <button
+                            onClick={() => supplierReturnDecision(r.id, 'reject')}
+                            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold"
+                          > {t("Reject")} </button>
+                        </div>
+                      </>}
                     </div>
                   )}
                   {role === 'retailer' && r.status === 'approved' && (
                     <button
                       onClick={() => recordHandover(r.id)}
-                      className="px-2.5 py-1 bg-slate-800 text-white rounded"
-                    >
-                      Record Handover
-                    </button>
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-semibold"
+                    > {t("Record Handover")} </button>
                   )}
                   {role === 'retailer' && r.status === 'handed_over' && (
-                    <div className="flex gap-1.5">
+                    <div className="flex gap-2">
                       <input
-                        placeholder="Settlement ref"
+                        placeholder={t("Settlement ref")}
                         value={settlementRefs[r.id] || ''}
                         onChange={(e) =>
                           setSettlementRefs({ ...settlementRefs, [r.id]: e.target.value })
                         }
-                        className="px-2 py-1 border rounded flex-1"
+                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white flex-1"
                       />
                       <button
                         onClick={() => recordSettlement(r.id)}
-                        className="px-2.5 py-1 bg-emerald-600 text-white rounded"
-                      >
-                        Record Settlement
-                      </button>
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
+                      > {t("Record Settlement")} </button>
                     </div>
                   )}
                 </div>
               ))}
-              {returnsList.length === 0 && <p className="text-xs text-slate-400">No return cases.</p>}
+              {casesReady && returnsList.length === 0 && (
+                <div className="queue-empty">
+                  {t("No return cases.")}
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.core import Base
@@ -10,7 +10,7 @@ class VerificationDocument(Base):
     __tablename__ = "verification_documents"
     __table_args__ = (
         CheckConstraint(
-            "doc_type IN ('trade_license', 'tin_certificate', 'nid', 'shop_photo', 'other')",
+            "doc_type IN ('trade_license', 'tin_certificate', 'authorization', 'nid', 'shop_photo', 'other')",
             name="document_type",
         ),
         CheckConstraint("size_bytes > 0", name="verification_documents_size_bytes_check"),
@@ -25,6 +25,8 @@ class VerificationDocument(Base):
     size_bytes: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64))
     licence_read: Mapped[str | None] = mapped_column(String(32))
+    extracted_fields: Mapped[dict | None] = mapped_column(JSON)
+    storage_key: Mapped[str | None] = mapped_column(String(255))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -32,10 +34,11 @@ class IdentityReceipt(Base):
     __tablename__ = "identity_receipts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"))
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     mode: Mapped[str] = mapped_column(String(12))
     outcome: Mapped[str] = mapped_column(String(24))
     reference: Mapped[str] = mapped_column(String(40), unique=True)
+    reason: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 

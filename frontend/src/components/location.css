@@ -1,0 +1,39 @@
+.pin-panel { border:1px solid #d5dfcd; border-radius:15px; padding:15px; background:#f6f8f0; font-size:14px; min-width:0 }
+.pin-head,.pin-actions,.pin-search,.pin-coords,.pin-panel button,.pin-picker button {
+  display:flex; align-items:center; gap:8px;
+}
+.pin-head { justify-content:space-between; flex-wrap:wrap }
+.pin-head strong { display:flex; align-items:center; gap:7px; color:var(--forest); font-size:15px }
+.pin-panel button,.pin-picker button { font-size:13px; font-weight:600; color:var(--forest); min-height:44px; justify-content:center }
+.pin-head button,.pin-actions button { padding:7px 11px; border-radius:9px; border:1px solid #ccd8c4; background:#fffef9 }
+.pin-panel button:hover:not(:disabled) { background:#e4eedf }
+.pin-picker { margin-top:12px; color:var(--ink); min-width:0 }
+.pin-picker p,.pin-panel p { font-size:13px; color:#4c6256; line-height:1.45; margin:7px 0 }
+.pin-picker small { display:block; font-size:12px; line-height:1.45; margin-top:9px; color:#506456 }
+.pin-search input,.shop-search input { min-width:0; width:100%; background:white; border-radius:9px; padding:9px 11px; border:1px solid #c5d0c0; min-height:44px; font-size:14px }
+.pin-search button,.pin-actions .pin-confirm { background:var(--forest); color:white; border:0; border-radius:9px }
+.pin-search button { flex:none; width:44px }
+.pin-actions .pin-confirm { flex:1 }
+.pin-panel .pin-search button:hover:not(:disabled),.pin-panel .pin-confirm:hover:not(:disabled) { background:#103e2d }
+.pin-picker button:disabled { opacity:.55 }
+.pin-picker .pin-result { width:100%; border-bottom:1px solid var(--line); justify-content:start; text-align:left; line-height:1.4; padding:9px; background:white }
+.pin-picker .pin-gps { width:fit-content; padding:0 2px }
+.pin-frame { border-radius:12px; overflow:hidden; isolation:isolate; position:relative; border:1px solid #cad6c2; margin-block:5px 10px }
+.pin-frame .pin-map { height:clamp(220px,32vh,310px); background:#e8eee1; width:100%; font-family:inherit }
+.pin-frame .leaflet-control-attribution { font-size:11px; line-height:1.6; background:#fffef9eb }
+.pin-frame .leaflet-control-zoom { border:1px solid #cad6c2; overflow:hidden; border-radius:10px }
+.pin-frame .leaflet-control-zoom a { color:var(--forest); width:36px; height:36px; line-height:36px; text-decoration:none; background:#fffef9 }
+.pin-frame p { position:absolute; bottom:22px; left:6px; right:6px; background:#fff4da; padding:7px; border-radius:7px; z-index:1001; pointer-events:none }
+.entrance-marker span { display:grid; place-items:center; width:32px; height:32px; background:#154b36; border:3px solid white; box-shadow:0 3px 9px #122e2680; transform:rotate(-45deg); border-radius:50% 50% 50% 0 }
+.entrance-marker span::before { content:""; width:11px; height:11px; background:#ffbc69; border-radius:50% }
+.pin-coords { width:fit-content; font-size:13px; font-variant-numeric:tabular-nums; color:var(--forest); margin:7px 0; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:3px }
+.pin-coords svg { flex-shrink:0 }
+.pin-actions { margin-top:10px }
+.shop-search { display:grid; gap:6px; font-size:13px; font-weight:600 }
+.shop-result { margin-top:10px; overflow-wrap:anywhere }
+.shop-result .pin-map { height:215px }
+@media(max-width:520px) {
+ .pin-panel { padding:11px }
+ .pin-search input,.shop-search input { font-size:16px; padding-inline:8px }
+ .pin-coords { font-size:12px; gap:4px }
+}

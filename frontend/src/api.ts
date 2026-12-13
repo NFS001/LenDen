@@ -1,8 +1,10 @@
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  field?: string;
+  constructor(status: number, message: string, field?: string) {
     super(message);
     this.status = status;
+    this.field = field;
   }
 }
 
@@ -54,7 +56,9 @@ export async function apiRequest<T = any>(
     } else if (typeof data === 'string' && data.trim()) {
       msg = data;
     }
-    throw new ApiError(res.status, msg);
+    const location = Array.isArray(data?.detail) ? data.detail[0]?.loc : null;
+    const field = location?.[0] === 'body' && typeof location[1] === 'string' ? location[1] : undefined;
+    throw new ApiError(res.status, msg, field);
   }
 
   return data as T;

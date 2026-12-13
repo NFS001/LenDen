@@ -1,0 +1,146 @@
+.stock-room {
+  --stock-grid: minmax(0,1fr) minmax(114px,16%) 132px 164px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.stock-room :is(button,input,select,summary):focus-visible { outline: 3px solid #428567; outline-offset: 3px }
+.stock-room button { transition: background 140ms ease-out; font-weight: 600 }
+.stock-room button:disabled { opacity: .48; cursor: not-allowed }
+.stock-room summary { cursor:pointer; list-style:none }
+.stock-room summary::after { content: '+'; margin-left:auto; font-size:19px; line-height:1 }
+
+.stock-heading, .stock-tools, .stock-tools label, .stock-buttons, .stock-product,
+.stock-restock summary, .stock-filter summary, .stock-heading button { display:flex; align-items:center; gap:10px }
+.stock-heading, .stock-tools { justify-content:space-between }
+.stock-heading p, .stock-tools span, .stock-product small { color:#53665c; font-size:13px }
+.stock-heading p { margin-top:5px }
+.stock-heading button, .stock-buttons button {
+  justify-content:center;
+  padding:9px 13px;
+  min-height:40px;
+  border:1px solid var(--line);
+  background:#fffef9;
+  border-radius:10px;
+  white-space:nowrap;
+}
+.stock-room .stock-primary { background:var(--forest); border-color:var(--forest); color:white }
+.stock-room .stock-primary:hover:enabled { background:#0e3726 }
+.stock-refresh:hover, .stock-buttons button:last-child:hover:enabled { background:#f9ede0 }
+.stock-restock { background:#fff2da; border:1px solid #e8cd9c; border-radius:14px; color:#794311 }
+.stock-restock summary { padding:14px 18px }
+.stock-restock summary strong { white-space:nowrap }
+.stock-restock summary span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px }
+.stock-restock > div { margin:0 12px 12px }
+.stock-restock[open] > div > div { background:#fffdf6 }
+.stock-sheet { overflow:clip }
+.stock-tools { padding:18px 20px 10px }
+.stock-tools label { background:white; border:1px solid var(--line); border-radius:10px; padding:0 12px; width:min(100%,460px); color:#526259 }
+.stock-tools input { width:100%; padding:10px 0; color:var(--ink) }
+.stock-tools input::placeholder { color:#59695f }
+.stock-tools span { white-space:nowrap }
+.stock-filter { padding:0 20px 12px }
+.stock-filter summary { color:var(--forest); width:fit-content; font-size:13px; font-weight:600; min-height:32px }
+.stock-columns, .stock-line { display:grid; grid-template-columns:var(--stock-grid); align-items:center; gap:16px; padding:14px 20px }
+.stock-columns { padding-block:10px; font-size:12px; font-weight:600; color:#4b6155; background:#eff2e9 }
+.stock-line { border-top:1px solid var(--line) }
+.stock-line:hover { background:#f8faf3 }
+.stock-product { min-width:0; gap:14px; overflow-wrap:anywhere }
+.stock-product img, .stock-product svg { width:48px; height:52px; object-fit:contain; flex-shrink:0 }
+.stock-product svg { padding:9px; color:#607969 }
+.stock-product small, .stock-count small { display:block; margin-top:3px }
+.stock-product strong, .stock-count strong { font-size:15px; font-weight:650 }
+.stock-columns > span:nth-child(2), .stock-count { text-align:right; font-variant-numeric:tabular-nums }
+.stock-count small {
+  width:fit-content; margin-left:auto; padding:3px 8px; border-radius:99px;
+  font-size:11px; line-height:1.4; font-weight:600; color:#854209; background:#ffedc9;
+}
+.stock-buttons { gap:7px }
+.stock-buttons button { flex:1; padding-inline:10px }
+.stock-line > p { grid-column:1/-1; font-size:13px; text-align:right }
+.stock-room .stock-amount {
+  display:flex; align-items:center; max-width:100%; width:132px;
+  border:1px solid #bdcbbb; border-radius:10px; background:#fff; overflow:hidden
+}
+.stock-room .stock-amount:focus-within { outline:2px solid #428567; outline-offset:2px }
+.stock-room .stock-amount input, .stock-room .stock-amount select {
+  min-height:40px; padding:6px; margin:0; border:0; outline:0; border-radius:0;
+  font-size:14px; font-weight:600; min-width:0; color:var(--ink)
+}
+.stock-room .stock-amount input { flex:1; width:65px; text-align:center; appearance:textfield }
+.stock-room .stock-amount input::-webkit-inner-spin-button { appearance:none }
+.stock-room .stock-amount span, .stock-room .stock-amount select { padding:7px; font-size:13px; color:#485c50 }
+.stock-room .stock-amount select { background:#eef3ea; cursor:pointer }
+.stock-room .stock-amount:has([aria-invalid=true]) { border-color:#af4227 }
+#stock-entry { scroll-margin-top:18px }
+.stock-entry .stock-actions button { min-height:40px; font-size:13px }
+.stock-entry .stock-actions button:nth-child(2) { background:#eaf2e9; color:var(--forest) }
+.stock-entry .stock-actions button:last-child { color:#943a20; background:#fff2e4 }
+@media (max-width:1040px) {
+  .stock-columns { display:none }
+  .stock-line { grid-template-columns:minmax(0,1fr) auto; gap:12px }
+
+  .stock-buttons { justify-self:end; width: min(158px, 40vw) }
+  .stock-line .stock-amount, .stock-line .stock-buttons { min-width:0 }
+}
+@media (max-width:620px) {
+  .stock-heading { align-items:start; flex-wrap:wrap }
+  .stock-heading button, .stock-tools span { font-size:12px }
+  .stock-heading button { padding:8px 10px }
+  .stock-restock summary span, .stock-tools > span { display:none }
+  .stock-tools, .stock-line { padding:14px }
+  .stock-filter { padding-inline:14px }
+  .stock-line { column-gap:6px }
+  .stock-line .stock-amount { width:120px }
+  .stock-line .stock-buttons button { padding-inline:8px; font-size:13px }
+  .stock-product { gap:7px }
+  .stock-product img, .stock-product svg { width:35px; height:42px }
+  .stock-product strong, .stock-count strong { font-size:14px }
+  .stock-product small { font-size:11px }
+  .stock-entry input[placeholder] { flex-basis:100% }
+  .stock-room .stock-amount input { font-size:16px }
+}
+@media (max-width:349px) {
+  .stock-line { grid-template-columns:1fr auto }
+  .stock-line .stock-amount, .stock-line .stock-buttons { grid-column:1/-1; width:100% }
+}
+
+.stock-room .stock-buttons button { min-width:0 }
+.stock-room .stock-restock[open] > summary::after,
+.stock-room .stock-filter[open] > summary::after { content:'−' }
+
+.delivery-receipts { padding:clamp(14px,2vw,24px); display:grid; gap:18px; grid-template-columns:minmax(0,1fr) }
+.delivery-receipts header, .receipt-empty, .receipt-product, .receipt-record strong,
+.receipt-line button, .receipt-line label span { display:flex; align-items:center; gap:10px }
+.delivery-receipts h3 { font-size:20px }
+.delivery-receipts h4 { font-size:16px; font-weight:650 }
+.delivery-receipts small { display:block; color:#526259; font-size:13px; margin-top:3px }
+.receipt-empty { background:#eff4ea; padding:16px; border-radius:12px; gap:14px }
+.delivery-receipts svg { flex:none }
+.receipt-line, .receipt-record {
+  display:grid; gap:18px; align-items:center;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  padding:16px 0 0; border-top:1px solid var(--line)
+}
+.receipt-line { align-items:end }
+.receipt-product { overflow-wrap:anywhere }
+.receipt-product img { width:44px; height:48px; object-fit:contain; mix-blend-mode:multiply }
+.receipt-line p { font-size:13px; margin-top:6px }
+.receipt-line label { font-size:13px; font-weight:600 }
+.receipt-line label span { margin-top:4px }
+.delivery-receipts .receipt-line input { width:96px; min-height:42px; font-size:16px }
+.delivery-receipts .receipt-line button { min-height:42px; justify-content:center }
+.receipt-line > small { grid-column:1/-1; color:#92470c }
+.receipt-history header { flex-wrap:wrap; justify-content:space-between; margin-bottom:10px }
+.receipt-scroll { max-height:360px; overflow:auto }
+.receipt-record { padding:13px 0; grid-template-columns:minmax(0,1fr) auto minmax(90px,auto) }
+.receipt-record:last-child { padding-bottom:2px }
+.receipt-record > span { font-size:13px; color:#53665c }
+.receipt-record > strong { color:var(--forest); justify-content:flex-end; white-space:nowrap }
+@media (max-width:740px) {
+  .receipt-line, .receipt-record { grid-template-columns:minmax(0,1fr) auto; gap:12px }
+  .receipt-line > div, .receipt-record .receipt-product { grid-column:1/-1 }
+  .delivery-receipts .receipt-line input { width:74px }
+  .delivery-receipts .receipt-line button { font-size:13px; padding-inline:8px }
+}
+@media (max-width:375px) { .receipt-line button { grid-column:1/-1 } }

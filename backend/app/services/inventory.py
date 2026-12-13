@@ -3,7 +3,13 @@ from fastapi import HTTPException
 from app.models.inventory import StockMovement
 
 
+def validate_amount(balance, quantity):
+    if balance.unit == "piece" and quantity != int(quantity):
+        raise HTTPException(422, "Enter a whole number of pieces.")
+
+
 def movement(session, balance, quantity, kind):
+    validate_amount(balance, quantity)
     remaining = balance.quantity + quantity
     if not 0 <= remaining <= 2147483647:
         raise HTTPException(409, "Quantity exceeds available stock or storage capacity")

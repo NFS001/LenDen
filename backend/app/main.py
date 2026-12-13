@@ -2,7 +2,11 @@ import asyncio
 from contextlib import asynccontextmanager
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from app.core.auth import Database
+from app.core.environment import registration_mode
+from app.controllers.verification import Admin
+import os
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.core import db
@@ -82,3 +86,15 @@ async def validation_error(request: Request, exc: RequestValidationError):
 @app.get("/health", tags=["Health"])
 def health():
     return {"status": "ok"}
+
+@app.post("/admin/demo/reset", tags=["Demo"])
+def reset_demo(session: Database, admin: Admin):
+    if registration_mode() != "demo":
+        raise HTTPException(404, "Demo tools are unavailable.")
+    password = os.environ.get("DEMO_PASSWORD", "")
+    if not 12 <= len(password) <= 256:
+        raise HTTPException(503, "Demo seed configuration is missing.")
+    from scripts.seed import seed_demo
+    seed_demo(session, password, reset_by=admin)
+    session.commit()
+    return {"restored": True}

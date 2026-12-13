@@ -99,6 +99,7 @@ def test_catalogue_inactive_empty_invalid_and_complete_details(demo):
     detail = client.get(detail_path, headers=headers).json()
     assert detail == {
         "id": lime.id, "sku": "DEMO-LIME", "name": "Demo Lime Soda", "category": "Beverages",
+        "name_bn": "লেবুর সোডা", "image_path": "/products/lime.webp",
         "brand_id": lime.brand_id, "brand": "LenDen Demo River Pop",
         "supplier_id": lime.supplier_id, "supplier": "LenDen Demo Beverage Supply",
         "pack_label": "12 x 330 ml", "units_per_pack": 12, "price_per_pack": "120.00",
@@ -106,7 +107,7 @@ def test_catalogue_inactive_empty_invalid_and_complete_details(demo):
         "service_area": "Dhaka", "offers": detail["offers"],
     }
     assert detail["offers"][0]["minimum_packs"] == 4 and detail["offers"][0]["percent_off"] == "10.00"
-    for term in ("DEMO-LIME", "Demo River Pop"):
+    for term in ("DEMO-LIME", "Demo River Pop", "লেবুর"):
         found = client.get(CATALOGUE, headers=headers, params={"search": term}).json()
         assert any(item["id"] == lime.id for item in found["items"])
     assert client.get(CATALOGUE, headers=headers, params={"page": 99}).json()["items"] == []
@@ -403,7 +404,7 @@ def test_database_constraints_and_seed_preserve_rows_and_relationships(demo):
     pending = next(item for item in client.get(RETAILER, headers=ra).json()["items"] if item["status"] == "pending")
     assert client.post(f"{RETAILER}/{pending['id']}/cancel", headers=ra).status_code == 200
     with Session(engine) as db, db.begin():
-        assert db.scalars(text("SELECT version_num FROM alembic_version")).all() == ["store_items_0006"]
+        assert db.scalars(text("SELECT version_num FROM alembic_version")).all() == ["inventory_units_0012"]
         assert db.scalar(text("SELECT current_schema()")).startswith("lenden_test_")
         lime = product(demo, "DEMO-LIME")
         item = db.get(OrderItem, pending["items"][0]["id"])

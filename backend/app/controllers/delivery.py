@@ -246,6 +246,8 @@ def driver_order(session, credentials, order_id):
     )
     if order is None:
         raise HTTPException(404, "Order not found on this delivery plan")
+    session.info["actor_id"] = supplier.id
+    session.info["actor_name"] = f"Driver: {plan.driver_reference}"
     return plan, supplier, order
 
 

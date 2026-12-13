@@ -127,12 +127,16 @@ def supplier(business: Annotated[Business, Depends(current_business)]):
 def browsing_retailer(business: Annotated[Business, Depends(operating_account)]):
     if business.role != "retailer":
         raise HTTPException(403, "A retailer account is required.")
+    if business.verification_status == "rejected":
+        raise HTTPException(403, "Rejected accounts cannot browse the catalogue.")
     return business
 
 
 def listing_supplier(business: Annotated[Business, Depends(operating_account)]):
     if business.role != "supplier":
         raise HTTPException(403, "A supplier account is required.")
+    if business.verification_status == "rejected":
+        raise HTTPException(403, "Rejected accounts cannot edit product drafts.")
     return business
 
 

@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.services.fulfilment import record_delivery_stage
@@ -105,7 +105,7 @@ def test_reorder_to_order_and_complaint(demo, delivery):
     item = f"/inventory/items/{receipt['item_id']}"
     alerts = "/inventory/reorder-alerts"
     client.post(item + "/damage", headers=retailer, json={"quantity": 15})
-    cold = client.get(alerts, headers=retailer).json()[0]
+    cold = next(a for a in client.get(alerts, headers=retailer).json() if a["item_id"] == receipt["item_id"])
     assert cold["sales_units"] == cold["suggested_packs"] == 0
     assert client.get(item, headers=login(demo, "retailer-b")).status_code == 404
     complaint = client.post(f"/orders/{order_id}/complaints", headers=retailer, json={"description":"Broken seal"})
@@ -149,6 +149,11 @@ def test_shared_budget_and_stale_sales(demo, delivery):
     retailer, _, receipt, _ = delivery
     with Session(engine) as db, db.begin():
         rice = db.get(StockBalance, receipt["item_id"])
+        # Isolate the two-product budget scenario from the changing demo catalogue.
+        starter = list(db.scalars(select(StockBalance.item_id).where(
+            StockBalance.store_id == rice.store_id, StockBalance.item_id != rice.item_id)))
+        db.execute(delete(StockMovement).where(StockMovement.item_id.in_(starter)))
+        db.execute(delete(StockBalance).where(StockBalance.item_id.in_(starter)))
         lime = db.scalar(select(Product).filter_by(sku="DEMO-LIME"))
         soda = StockBalance(store_id=rice.store_id, sku_id=str(lime.id), quantity=0)
         db.add(soda)
@@ -163,3 +168,16 @@ def test_shared_budget_and_stale_sales(demo, delivery):
     assert (soda["sales_units"], soda["observation_days"], soda["suggested_packs"]) == (5, 30, 2)
     # Soda has zero days of cover and consumes 240 BDT first. Rice's minimum costs 1,095.
     assert rice["suggested_packs"] == 0
+
+
+def test_delivered_rice_can_be_sold_by_weight(demo, delivery):
+    retailer, _, receipt, _ = delivery
+    path = f"/inventory/items/{receipt['item_id']}"
+    client = demo[0]
+    assert client.get(path, headers=retailer).json()["unit"] == "kg"
+    result = client.post(path + "/sales", headers=retailer, json={"quantity": 12.25})
+    assert result.json()["quantity_remaining"] == 2.75
+    alerts = client.get("/inventory/reorder-alerts", headers=retailer).json()
+    rice = next(a for a in alerts if a["item_id"] == receipt["item_id"])
+    assert (rice["unit"], rice["sales_units"], rice["stock_units"]) == ("kg", 12.25, 2.75)
+    assert rice["suggested_packs"] == 24

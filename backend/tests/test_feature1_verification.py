@@ -444,3 +444,507 @@ def test_regression_pending_login_and_seeded_demo_accounts(demo):
             assert biz is not None
             assert biz.verified is True
             assert biz.verification_status == "approved"
+
+
+def test_production_ekyc_session_callback_nid_repeat_and_ttl(demo, monkeypatch):
+    import hashlib
+    import hmac as _hmac
+    import json
+    from urllib.parse import urlparse
+    from app.services.adapters import identity_provider
+    from app.services.identity import default_receipt_ttl_seconds
+
+    client, engine, password = demo
+    monkeypatch.setenv("LENDEN_ENV", "production")
+    monkeypatch.delenv("IDENTITY_RECEIPT_TTL_SECONDS", raising=False)
+    assert default_receipt_ttl_seconds("production") == 7_776_000
+    assert default_receipt_ttl_seconds("demo") == 86_400
+
+    monkeypatch.setenv("EKYC_PROVIDER_URL", "https://ekyc.example.invalid")
+    monkeypatch.setenv("EKYC_API_KEY", "test-ekyc-key")
+    monkeypatch.setenv("EKYC_WEBHOOK_SECRET", "webhook-secret-123")
+
+    class _Resp:
+        def __init__(self, payload):
+            self._payload = json.dumps(payload).encode()
+
+        def read(self):
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(
+        identity_provider,
+        "urlopen",
+        lambda req, timeout=8: _Resp({"session_id": "sess-1", "launch_url": "https://ekyc.example.invalid/run/sess-1", "expires_in": 600}),
+    )
+
+    create_admin(engine, password)
+    admin_h = login_headers(client, "admin@demo.lenden.invalid", password)
+
+    reg1 = register_account(client, email="prod1@example.com", phone="01720000001", trade_license_no="TL-PROD-1001")
+    assert reg1.status_code == 201
+    biz1_id = reg1.json()["id"]
+    h1 = login_headers(client, "prod1@example.com", "StrongPassword123!")
+
+    sess = client.post("/verification/identity/session", headers=h1)
+    assert sess.status_code == 201, sess.text
+    assert sess.json()["launch_url"].startswith("https://ekyc.example.invalid/")
+
+    cb_payload = json.dumps({
+        "applicant_ref": str(biz1_id),
+        "outcome": "success",
+        "reference": "ekyc-ref-1001",
+        "session_id": "sess-1",
+        "checks": {"liveness": True, "trusted_nid_portrait_match": True},
+        "subject_token": "NID-1990123456789",
+        "reason": "Liveness and portrait verified",
+    }).encode()
+    sig = "sha256=" + _hmac.new(b"webhook-secret-123", cb_payload, hashlib.sha256).hexdigest()
+    assert client.post("/verification/identity/callback", content=cb_payload, headers={"X-EKYC-Signature": "bad"}).status_code == 401
+    def signed_callback(changes):
+        raw = json.dumps({**json.loads(cb_payload), **changes}).encode()
+        signature = _hmac.new(b"webhook-secret-123", raw, hashlib.sha256).hexdigest()
+        return client.post("/verification/identity/callback", content=raw, headers={"X-EKYC-Signature": signature})
+
+    for evidence in ({}, {"liveness": False, "trusted_nid_portrait_match": True},
+                     {"liveness": True, "trusted_nid_portrait_match": False},
+                     {"liveness": "true", "trusted_nid_portrait_match": True}):
+        assert signed_callback({"checks": evidence}).status_code == 422
+    assert signed_callback({"session_id": "unrelated-session"}).status_code == 409
+    with Session(engine) as db, db.begin():
+        from datetime import datetime, timedelta, timezone
+        db.get(Business, biz1_id).ekyc_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    assert signed_callback({}).status_code == 409
+    assert client.post("/verification/identity/session", headers=h1).status_code == 201
+    for outcome in ("face_mismatch", "provider_unavailable"):
+        assert signed_callback({"outcome": outcome, "reference": outcome}).status_code == 200
+        assert client.get("/verification/status", headers=h1).json()["identity_passed"] is False
+        assert client.post("/verification/identity/session", headers=h1).status_code == 201
+    cb = client.post("/verification/identity/callback", content=cb_payload, headers={"X-EKYC-Signature": sig})
+    assert cb.status_code == 200, cb.text
+    assert signed_callback({}).status_code == 200
+    assert cb.json()["reason"] == "Liveness and portrait verified"
+
+    with Session(engine) as db:
+        b1 = db.get(Business, biz1_id)
+        assert b1.identity_passed is True
+        assert b1.nid_subject_hash is not None
+        assert "1990123456789" not in b1.nid_subject_hash
+
+    # Second account using the same NID token must route to needs_review even with a different licence
+    reg2 = register_account(client, email="prod2@example.com", phone="01720000002", trade_license_no="TL-PROD-1002")
+    biz2_id = reg2.json()["id"]
+    h2 = login_headers(client, "prod2@example.com", "StrongPassword123!")
+    assert client.post("/verification/identity/session", headers=h2).status_code == 201
+    cb2_payload = json.dumps({
+        "applicant_ref": str(biz2_id),
+        "outcome": "success",
+        "reference": "ekyc-ref-1002",
+        "session_id": "sess-1",
+        "checks": {"liveness": True, "trusted_nid_portrait_match": True},
+        "subject_token": "NID-1990123456789",
+    }).encode()
+    sig2 = _hmac.new(b"webhook-secret-123", cb2_payload, hashlib.sha256).hexdigest()
+    assert client.post("/verification/identity/callback", content=cb2_payload, headers={"X-EKYC-Signature": sig2}).status_code == 200
+
+    # Mark phone verified + upload doc + mock OCR & issuer match to verify repeat NID still triggers needs_review
+    with Session(engine) as db, db.begin():
+        b2 = db.get(Business, biz2_id)
+        b2.phone_verified = True
+    from app.services import verification as ver_svc
+    from app.services.licence import LicenceOcrResult
+    from app.services.adapters.issuer_lookup import IssuerRecord
+
+    monkeypatch.setattr(ver_svc, "analyze_licence_bytes", lambda *a: LicenceOcrResult("submitted_number_found", {"licence_no": "TL-PROD-1002"}))
+    class _ConfirmedIssuer:
+        def lookup(self, tl, area):
+            return IssuerRecord(True, "DNCC API", "Active")
+    monkeypatch.setattr(ver_svc, "get_licence_issuer_adapter", lambda: _ConfirmedIssuer())
+
+    assert upload_doc(client, h2, doc_type="trade_license").status_code == 201
+    sub2 = client.post("/verification/submit", headers=h2)
+    assert sub2.status_code == 200
+    assert sub2.json()["verification_status"] == "needs_review"
+    assert any("identity matches another" in r.lower() for r in sub2.json()["reasons"])
+    assert client.get(f"/admin/verification/{biz2_id}", headers=admin_h).json()["nid_repeat_matches"] == 1
+
+
+def test_persistent_mismatch_assistance_blocks_approval_until_passed(demo):
+    client, engine, password = demo
+    create_admin(engine, password)
+    admin_h = login_headers(client, "admin@demo.lenden.invalid", password)
+
+    reg = register_account(client, email="mismatch@example.com", phone="01730000001")
+    biz_id = reg.json()["id"]
+    h = login_headers(client, "mismatch@example.com", "StrongPassword123!")
+
+    # Fewer than 3 mismatches -> cannot request assistance yet
+    assert client.post("/verification/identity/demo/face_mismatch", headers=h).status_code == 201
+    assert client.post("/verification/identity/assistance", headers=h).status_code == 409
+
+    for _ in range(2):
+        assert client.post("/verification/identity/demo/face_mismatch", headers=h).status_code == 201
+    status = client.get("/verification/status", headers=h).json()
+    assert status["can_request_assistance"] is True
+    assert status["identity_mismatch_count"] == 3
+
+    assist = client.post("/verification/identity/assistance", headers=h)
+    assert assist.status_code == 200
+    assert assist.json()["verification_status"] == "needs_review"
+    assert assist.json()["assistance_requested"] is True
+
+    # Appears in admin queue, but admin cannot approve without live identity pass
+    detail = client.get(f"/admin/verification/{biz_id}", headers=admin_h).json()
+    assert detail["assistance_requested"] is True
+    assert len(detail["receipts"]) == 3
+    assert client.post(
+        f"/admin/verification/{biz_id}/decision", headers=admin_h, json={"decision": "approve"},
+    ).status_code == 409
+
+    assert client.post("/verification/identity/demo/success", headers=h).status_code == 201
+    resumed = client.get("/verification/status", headers=h).json()
+    assert resumed["verification_status"] == "pending" and not resumed["verified"]
+
+
+def test_production_sms_gateway_and_issuer_auto_approval(demo, monkeypatch):
+    from urllib.error import URLError
+    from app.services.adapters import sms_gateway
+    from app.services import verification as ver_svc
+    from app.services.licence import LicenceOcrResult
+    from app.services.adapters.issuer_lookup import IssuerRecord
+
+    client, engine, password = demo
+    monkeypatch.setenv("LENDEN_ENV", "production")
+    assert register_account(client, email="sms@example.com", phone="01730000002", trade_license_no="TL-ISSUER-1").status_code == 201
+    h = login_headers(client, "sms@example.com", "StrongPassword123!")
+
+    # Unconfigured production SMS gateway -> 503 without burning OTP cooldown
+    assert client.post("/verification/phone/send-otp", headers=h).status_code == 503
+
+    monkeypatch.setenv("SMS_PROVIDER", "bd_http")
+    monkeypatch.setenv("SMS_PROVIDER_URL", "https://sms.example.invalid/send")
+    monkeypatch.setenv("SMS_API_KEY", "sms-key")
+
+    def fail_urlopen(*args, **kwargs):
+        raise URLError("timeout")
+
+    monkeypatch.setattr(sms_gateway, "urlopen", fail_urlopen)
+    assert client.post("/verification/phone/send-otp", headers=h).status_code == 503
+
+    sent_messages = []
+
+    class _OkResp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def capture_urlopen(req, timeout=8):
+        sent_messages.append(req.data.decode("utf-8"))
+        return _OkResp()
+
+    monkeypatch.setattr(sms_gateway, "urlopen", capture_urlopen)
+    sent = client.post("/verification/phone/send-otp", headers=h)
+    assert sent.status_code == 200
+    assert sent.json()["dev_code"] is None
+    assert len(sent_messages) == 1
+
+    # Extract 6-digit code from mocked gateway payload to verify phone
+    import re as _re
+    otp_code = _re.search(r"\b(\d{6})\b", sent_messages[0]).group(1)
+    assert client.post("/verification/phone/verify-otp", headers=h, json={"code": otp_code}).status_code == 200
+
+    # Mark identity passed + upload OCR-confirmed doc + confirmed issuer -> production auto-approval
+    with Session(engine) as db, db.begin():
+        b = db.scalar(select(Business).where(Business.email == "sms@example.com"))
+        b.identity_passed = True
+
+    monkeypatch.setattr(ver_svc, "analyze_licence_bytes", lambda *a: LicenceOcrResult("submitted_number_found", {"licence_no": "TL-ISSUER-1", "expired": False}))
+    class _Issuer:
+        def lookup(self, tl, area):
+            return IssuerRecord(True, "DSCC Portal", "Active licence verified")
+    monkeypatch.setattr(ver_svc, "get_licence_issuer_adapter", lambda: _Issuer())
+
+    assert upload_doc(client, h, doc_type="trade_license").status_code == 201
+    sub = client.post("/verification/submit", headers=h)
+    assert sub.status_code == 200
+    assert sub.json()["verification_status"] == "approved"
+
+
+def test_ocr_field_parser_and_s3_storage_adapter(monkeypatch):
+    from app.services.licence import parse_licence_fields
+    from app.services.adapters import storage
+
+    sample = (
+        "Dhaka North City Corporation\n"
+        "Trade License No: TL-2026-৭৮৯০\n"
+        "Business Name: Rahman Traders\n"
+        "Proprietor: Abdur Rahman\n"
+        "Valid Until: 2020-01-01\n"
+    )
+    parsed = parse_licence_fields(sample, "TL-2026-7890")
+    assert parsed.status == "submitted_number_found"
+    assert parsed.fields["business_name"] == "Rahman Traders"
+    assert parsed.fields["owner_name"] == "Abdur Rahman"
+    assert parsed.fields["expired"] is True
+
+    ops = []
+    class _MockResp:
+        def __init__(self, data=b""): self._data = data
+        def read(self): return self._data
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(req, timeout=15):
+        ops.append((req.get_method(), req.full_url, dict(req.headers)))
+        return _MockResp(b"%PDF-1.4")
+
+    monkeypatch.setattr(storage, "urlopen", fake_urlopen)
+    s3 = storage.S3DocumentStorage("https://s3.example.invalid", "lenden-docs", "AKIA", "SECRET", "ap-south-1")
+    s3.put("1/abc.pdf", b"%PDF-1.4", "application/pdf")
+    assert s3.read("1/abc.pdf") == b"%PDF-1.4"
+    s3.delete("1/abc.pdf")
+    assert [m for m, _, _ in ops] == ["PUT", "GET", "DELETE"]
+    assert "AWS4-HMAC-SHA256" in ops[0][2]["Authorization"]
+
+
+def test_profile_edit_multi_correction_renewal_invite_and_rejected_blocks(demo, monkeypatch):
+    from test_workflows import login, product
+    client, engine, password = demo
+    create_admin(engine, password)
+    admin_h = login_headers(client, "admin@demo.lenden.invalid", password)
+    owner_h = login(demo, "retailer-a")
+
+    with Session(engine) as db, db.begin():
+        owner = db.scalar(select(Business).where(Business.email == "retailer-a@demo.lenden.invalid"))
+        owner.phone = "+8801711112222"
+        owner.phone_verified = True
+        owner.trade_license_no = "TL-OWNER-1"
+
+    # Invite code registration + proprietor SMS confirmation OTP
+    invite = client.post("/verification/staff/invite", headers=owner_h).json()["invite_code"]
+    staff_reg = register_account(
+        client,
+        email="invited.staff@example.com",
+        phone="01740000001",
+        trade_license_no="TL-OWNER-1",
+        invite_code=invite,
+    )
+    assert staff_reg.status_code == 201, staff_reg.text
+    assert register_account(client, invite_code=invite, trade_license_no="TL-OWNER-1").status_code == 422
+    assert register_account(client, represents_id=1).status_code == 422
+    assert register_account(client, represents_phone="01711112222", invite_code=invite).status_code == 422
+    assert register_account(client, represents_phone="01711112222", trade_license_no="WRONG").status_code == 422
+    linked = register_account(client, represents_phone="01711112222", trade_license_no="TL-OWNER-1",
+                              email="linked@example.com", phone="01755558888")
+    assert linked.status_code == 201
+    staff_id = staff_reg.json()["id"]
+    staff_h = login_headers(client, "invited.staff@example.com", "StrongPassword123!")
+
+    # Representative must upload authorization (not trade_license)
+    verify_phone(client, staff_h)
+    assert client.post("/verification/submit", headers=staff_h).status_code == 409
+    assert upload_doc(client, staff_h, doc_type="authorization", filename="auth.pdf").status_code == 201
+
+    sent_confirm = client.post(f"/verification/staff/{staff_id}/send-confirmation", headers=staff_h)
+    assert sent_confirm.status_code == 200
+    assert client.post(
+        f"/verification/staff/{staff_id}/confirm-otp",
+        headers=staff_h,
+        json={"code": sent_confirm.json()["dev_code"]},
+    ).status_code == 200
+    assert client.post("/verification/submit", headers=staff_h).json()["verification_status"] == "needs_review"
+    assert client.post(
+        f"/admin/verification/{staff_id}/decision", headers=admin_h, json={"decision": "approve"},
+    ).status_code == 200
+
+    # Post-approval proprietor routine + regulated renewal keeps shop active
+    upd = client.patch(
+        "/verification/business-identity",
+        headers=owner_h,
+        json={"address": "44 New Elephant Road", "trade_license_no": "TL-OWNER-2"},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["verified"] is True
+    assert upd.json()["pending_identity_update"]["trade_license_no"] == "TL-OWNER-2"
+    assert client.post(
+        f"/admin/verification/{upd.json()['id']}/identity-update/decision",
+        headers=admin_h,
+        json={"decision": "approve", "reason": "Renewal confirmed"},
+    ).status_code == 200
+
+    # Pending profile edit preserves identity_passed, resets phone_verified on phone change, and clears multi-item corrections
+    assert register_account(client, email="editme@example.com", phone="01740000002", trade_license_no="BAD").status_code == 201
+    edit_h = login_headers(client, "editme@example.com", "StrongPassword123!")
+    verify_phone(client, edit_h)
+    assert upload_doc(client, edit_h, doc_type="trade_license").status_code == 201
+    assert client.post("/verification/submit", headers=edit_h).json()["verification_status"] == "needs_review"
+    edit_id = client.get("/verification/status", headers=edit_h).json()["id"]
+
+    assert client.post(
+        f"/admin/verification/{edit_id}/decision",
+        headers=admin_h,
+        json={
+            "decision": "correct",
+            "reason": "Fix licence number and upload clearer scan",
+            "correction_items": [
+                {"target": "field:trade_license_no", "reason": "Wrong format"},
+                {"target": "trade_license", "reason": "Blurry scan"},
+            ],
+        },
+    ).status_code == 200
+    patched = client.patch("/verification/profile", headers=edit_h, json={"trade_license_no": "TL-2026-FIXED", "phone": "01740000099"})
+    assert patched.status_code == 200
+    assert patched.json()["identity_passed"] is True
+    assert patched.json()["phone_verified"] is False
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import update
+    from app.models.verification import PhoneOtp
+    with Session(engine) as db, db.begin():
+        db.execute(update(PhoneOtp).where(PhoneOtp.business_id == edit_id).values(created_at=datetime.now(timezone.utc) - timedelta(minutes=2)))
+    verify_phone(client, edit_h, demo_identity=False)
+    assert upload_doc(client, edit_h, doc_type="trade_license").status_code == 201
+    assert len(client.get("/verification/documents", headers=edit_h).json()) == 1  # old doc superseded
+    assert client.post("/verification/submit", headers=edit_h).json()["verification_status"] == "approved"
+
+    # Rejected account cannot browse catalogue, permanent reject blocks resubmission
+    assert register_account(client, email="rej@example.com", phone="01740000003", trade_license_no="BAD").status_code == 201
+    rej_h = login_headers(client, "rej@example.com", "StrongPassword123!")
+    verify_phone(client, rej_h)
+    assert upload_doc(client, rej_h, doc_type="trade_license").status_code == 201
+    assert client.post("/verification/submit", headers=rej_h).json()["verification_status"] == "needs_review"
+    rej_id = client.get("/verification/status", headers=rej_h).json()["id"]
+    assert client.post(
+        f"/admin/verification/{rej_id}/decision",
+        headers=admin_h,
+        json={"decision": "reject", "permanent": True, "reason": "Fraudulent application"},
+    ).status_code == 200
+    assert client.get("/catalogue/products", headers=rej_h).status_code == 403
+    assert client.post("/verification/submit", headers=rej_h).status_code == 403
+
+
+def test_supplier_rep_without_pricing_blocked_from_financial_return_approvals(demo):
+    from uuid import uuid4
+    from test_workflows import fulfil, login, product
+
+    client, engine, password = demo
+    create_admin(engine, password)
+    admin_h = login_headers(client, "admin@demo.lenden.invalid", password)
+    sup_owner = login(demo, "supplier-a")
+    buyer = login(demo, "retailer-a")
+
+    with Session(engine) as db, db.begin():
+        org = db.scalar(select(Business).where(Business.email == "supplier-a@demo.lenden.invalid"))
+        org.trade_license_no = "TL-SUP-RET"
+        owner_id = org.id
+
+    rep_reg = register_account(
+        client,
+        account_type="supplier",
+        email="sup.rep.ret@example.com",
+        phone="01750000001",
+        tin="323456789012",
+        trade_license_no="TL-SUP-RET",
+        invite_code=client.post("/verification/staff/invite", headers=sup_owner).json()["invite_code"],
+    )
+    assert rep_reg.status_code == 201
+    rep_id = rep_reg.json()["id"]
+    rep_h = login_headers(client, "sup.rep.ret@example.com", "StrongPassword123!")
+    verify_phone(client, rep_h)
+    assert upload_doc(client, rep_h, doc_type="authorization").status_code == 201
+    assert client.post("/verification/submit", headers=rep_h).json()["verification_status"] == "needs_review"
+    assert client.put(f"/verification/staff/{rep_id}?active=true&allow_pricing=false", headers=sup_owner).status_code == 200
+    assert client.post(f"/admin/verification/{rep_id}/decision", headers=admin_h, json={"decision": "approve"}).status_code == 200
+
+    # Create, fulfil, deliver, receive, and request a refund return
+    lime = product(demo, "DEMO-LIME")
+    order = client.post(
+        "/retailer/orders",
+        headers=buyer,
+        json={"request_id": str(uuid4()), "items": [{"product_id": lime.id, "quantity": 2}]},
+    ).json()[0]
+    order = fulfil(demo, rep_h, order, 2).json()
+    plan = client.post(
+        "/supplier/delivery-plans",
+        headers=rep_h,
+        json={
+            "driver_reference": "Driver 1",
+            "delivery_date": order["expected_delivery"],
+            "area": "Dhaka",
+            "capacity_packs": 2,
+            "start_lat": 23.81,
+            "start_lng": 90.4,
+            "stops": [{"order_id": order["id"], "latitude": 23.79, "longitude": 90.4}],
+        },
+    ).json()
+    access = client.post(f"/supplier/delivery-plans/{plan['id']}/driver-access", headers=rep_h).json()
+    drv = {"Authorization": "Bearer " + access["access_token"]}
+    line = order["items"][0]["id"]
+    client.put(f"/driver/orders/{order['id']}/delivery/status", headers=drv, json={"stage": "on_route"})
+    client.put(f"/driver/orders/{order['id']}/delivery/status", headers=drv, json={"stage": "arrived"})
+    client.put(
+        f"/driver/orders/{order['id']}/delivery/proof",
+        headers=drv,
+        json={"recipient": "Shop Owner", "quantities": [{"line_id": line, "product_id": lime.id, "units": 24}]},
+    )
+    receipt = client.post(f"/retailer/order-lines/{line}/receipt", headers=buyer, json={"product_id": lime.id, "units": 24}).json()
+    ret = client.post(
+        "/retailer/returns",
+        headers=buyer,
+        json={"request_id": str(uuid4()), "receipt_id": receipt["receipt_id"], "quantity": 1, "reason": "Damaged seal", "remedy": "refund"},
+    ).json()
+
+    # Non-pricing supplier rep is blocked from approving refund, allowed after pricing grant
+    assert client.post(
+        f"/supplier/returns/{ret['id']}/decision",
+        headers=rep_h,
+        json={"decision": "approve", "reason": "Verified"},
+    ).status_code == 403
+    assert client.put(f"/verification/staff/{rep_id}?active=true&allow_pricing=true", headers=sup_owner).status_code == 200
+    assert client.post(
+        f"/supplier/returns/{ret['id']}/decision",
+        headers=rep_h,
+        json={"decision": "approve", "reason": "Verified"},
+    ).status_code == 200
+
+
+
+@pytest.mark.parametrize("role", ["supplier", "retailer"])
+def test_registration_location_by_role(demo, role):
+    client, engine, _ = demo
+    data = registration_payload(account_type=role, tin="123456789012", location={"latitude": 23.789123, "longitude": 90.409123})
+    for invalid in ({"latitude": 23}, {"latitude": 91, "longitude": 90}, {"latitude": 23, "longitude": -181}):
+        assert client.post("/auth/register", json=dict(data, location=invalid)).status_code == 422
+    assert client.post("/auth/register", json=dict(data, invite_code="STAFF")).status_code == 422
+    response = client.post("/auth/register", json=data)
+    assert response.status_code == 201, response.text
+    with Session(engine) as db:
+        shop = db.get(Business, response.json()["id"])
+        entrance = shop.entrance_lat, shop.entrance_lng
+        depot = shop.depot_lat, shop.depot_lng
+        assert (entrance if role == "retailer" else depot) == pytest.approx((23.789123, 90.409123))
+        assert (depot if role == "retailer" else entrance) == (None, None)
+        assert not shop.verified
+
+
+def test_location_search_scoped_and_cached(demo, monkeypatch):
+    from io import BytesIO
+    from app.services import places
+    calls = []
+
+    def lookup(request, timeout):
+        calls.append(request.full_url)
+        return BytesIO(b'[{"display_name":"Gulshan","lat":"23.79","lon":"90.41"}]')
+
+    monkeypatch.setattr(places, "urlopen", lookup)
+    monkeypatch.setattr(places, "_next_lookup", 0)
+    places._lookup.cache_clear()
+    for query in ("Gulshan", " gulshan "):
+        assert demo[0].get("/locations/search", params={"q": query}).json() == [
+            {"label": "Gulshan", "latitude": 23.79, "longitude": 90.41}]
+    assert len(calls) == 1 and "countrycodes=bd" in calls[0]
+    places._lookup.cache_clear()

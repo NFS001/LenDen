@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-Open the Vite address and choose **Demo registration** to start with a fictional identity. Test an outage, a mismatch and a successful retry. Use **Demo code**, upload a fictional licence, and submit. Seeded logins include `retailer-a@demo.lenden.invalid`, `supplier-a@demo.lenden.invalid` and `supplier-b@demo.lenden.invalid`. The demo admin login is `admin@example.com`. Each uses the demo password above. Stop the backend with `docker compose -f compose.demo.yaml stop` from the root.
+Open the Vite address and choose **Demo registration** to start with a fictional identity. Test an outage, a mismatch and a successful retry. Use **Demo code**, upload a fictional licence, and submit. Seeded logins include `retailer-a@demo.lenden.invalid`, `retailer-b@demo.lenden.invalid`, `supplier-a@demo.lenden.invalid`, and `supplier-b@demo.lenden.invalid`. The demo admin login is `admin@example.com`. Each uses `$env:LENDEN_DEMO_PASSWORD`. Stop the backend with `docker compose -f compose.demo.yaml stop` from the root.
 
 The demo compose file runs migrations and seeds its own PostgreSQL database. The API exposes the OpenAPI contract at `/openapi.json` and interactive endpoints at `/docs`. Configure `OSRM_BASE_URL` on the API to use a road-time matrix. When unavailable, the interface labels the distance-based estimate. See [spec.md](spec.md) for feature readiness and [decision.md](decision.md) for the design history.
 

@@ -46,7 +46,7 @@ def confirm_receipt(line_id: PathID, data: ReceiptInput, session: Database, reta
             if data.units > delivered:
                 raise HTTPException(422, "Count exceeds recorded delivery. Report the discrepancy on this order.")
         keys = dict(store_id=str(retailer.id), sku_id=str(product.id))
-        session.execute(insert(StockBalance).values(**keys, quantity=0).on_conflict_do_nothing(
+        session.execute(insert(StockBalance).values(**keys, quantity=0, unit=product.unit).on_conflict_do_nothing(
             index_elements=["store_id", "sku_id"]))
         balance = session.scalar(select(StockBalance).filter_by(**keys).with_for_update())
         movement(session, balance, data.units, "purchase_received")
@@ -131,6 +131,13 @@ def transition(session, actor, case_id, expected):
 @router.post("/supplier/returns/{case_id}/decision", response_model=ReturnView)
 def decide(case_id: PathID, data: Review, session: Database, supplier: Supplier):
     case, _, order = transition(session, supplier, case_id, "pending")
+    effective_remedy = data.remedy or case.remedy
+    if (
+        data.decision == "approve"
+        and effective_remedy in {"refund", "credit_note"}
+        and session.info.get("staff_pricing") is False
+    ):
+        raise HTTPException(403, "Pricing permission is required to approve refunds or credit notes.")
     case.status = "approved" if data.decision == "approve" else "rejected"
     if data.remedy and case.status == "approved":
         case.remedy = data.remedy

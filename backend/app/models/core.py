@@ -2,7 +2,7 @@ from datetime import date, datetime
 from uuid import UUID
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Numeric, String, Date, ForeignKey, Integer, UniqueConstraint, Uuid, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, JSON, Numeric, String, Date, ForeignKey, Integer, UniqueConstraint, Uuid, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -44,11 +44,25 @@ class Business(Base):
     staff_active: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     entrance_lat: Mapped[float | None]
     entrance_lng: Mapped[float | None]
+    depot_lat: Mapped[float | None]
+    depot_lng: Mapped[float | None]
     pricing_allowed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     identity_passed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    ekyc_session_id: Mapped[str | None] = mapped_column(String(200))
+    ekyc_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    nid_subject_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    identity_mismatch_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    assistance_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    permanently_rejected: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     verification_status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
     verification_reason: Mapped[str | None] = mapped_column(String(400))
     correction_document: Mapped[str | None] = mapped_column(String(24))
+    correction_items: Mapped[list[dict] | None] = mapped_column(JSON)
+    staff_invite_code_hash: Mapped[str | None] = mapped_column(String(64))
+    staff_invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    staff_confirmation_code_hash: Mapped[str | None] = mapped_column(String(64))
+    staff_confirmation_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pending_identity_update: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -74,8 +88,11 @@ class Product(Base):
     brand_id: Mapped[int] = mapped_column(ForeignKey("brands.id"), index=True)
     sku: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(140))
+    name_bn: Mapped[str | None] = mapped_column(String(140))
+    image_path: Mapped[str | None] = mapped_column(String(240))
     category: Mapped[str] = mapped_column(String(80), index=True)
     pack_label: Mapped[str] = mapped_column(String(80))
+    unit: Mapped[str] = mapped_column(server_default="piece")
     units_per_pack: Mapped[int]
     price_per_pack: Mapped[Decimal] = mapped_column(MONEY)
     available_packs: Mapped[int]

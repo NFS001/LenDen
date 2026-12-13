@@ -30,10 +30,15 @@ def order_view(order):
     for item in order.items:
         if item.replacement and item.replacement.status == "approved":
             confirmed += item.replacement.unit_price * item.replacement.quantity
+    session = object_session(order)
+    supplier = session.get(Business, order.supplier_id) if session else None
+    can_change_pending = order.status == "pending" and supplier is not None and supplier.verified
     return OrderView(
         id=order.id, retailer_id=order.retailer_id, supplier_id=order.supplier_id,
         status=order.status, group=group, delivery_stage=order.delivery_stage,
         expected_delivery=order.expected_delivery, created_at=order.created_at,
+        allows_pending_edits=bool(can_change_pending and supplier.allows_pending_edits),
+        allows_pending_cancellations=bool(can_change_pending and supplier.allows_pending_cancellations),
         requested_total=requested, confirmed_total=confirmed,
         items=[OrderItemView.model_validate(item) for item in order.items],
         history=order.history,

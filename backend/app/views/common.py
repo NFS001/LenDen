@@ -45,6 +45,8 @@ class OfferView(FromDatabase):
 
 
 class ProductView(BaseModel):
+    name_bn: str | None = None
+    image_path: str | None = None
     id: int
     sku: str
     name: str
@@ -160,6 +162,8 @@ class OrderView(BaseModel):
     delivery_stage: Literal["not_dispatched", "on_route", "delivered_in_inspection"]
     expected_delivery: date | None
     created_at: datetime
+    allows_pending_edits: bool = False
+    allows_pending_cancellations: bool = False
     requested_total: Decimal
     confirmed_total: Decimal
     items: list[OrderItemView]

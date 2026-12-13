@@ -1,0 +1,36 @@
+.aisles { min-width:0; max-width:100%; }
+.aisle-rail {
+  display:flex; gap:clamp(10px,1vw,16px); overflow-x:auto;
+  padding:0 0 6px; scrollbar-width:thin; scrollbar-color:var(--line) transparent;
+}
+.workspace-content section.aisles .aisle-tile {
+  border:0; background:none; padding:0; border-radius:16px;
+  flex:0 0 clamp(82px,8vw,102px); display:flex; flex-direction:column;
+  gap:9px; align-items:center; font-size:13px; line-height:1.35;
+  font-weight:550; color:#405b4c; text-align:center;
+}
+.aisle-tile .aisle-image {
+  display:grid; place-items:center; width:100%; aspect-ratio:1;
+  border-radius:16px; transition:box-shadow 150ms ease;
+}
+.aisle-image img, .aisle-crop { width:86%; height:86%; object-fit:contain }
+.aisle-crop { background:url('/categories/ingredients.png') no-repeat; background-size:200% 200% }
+.aisle-tile:hover .aisle-image { box-shadow:inset 0 0 0 1px #799685 }
+.aisle-tile[aria-pressed=true] .aisle-image { box-shadow:inset 0 0 0 2px var(--forest) }
+.workspace-content section.aisles .aisle-tile[aria-pressed=true] { color:var(--forest); font-weight:700 }
+.workspace-content section.aisles .aisle-tile:focus-visible { outline:2px solid var(--forest); outline-offset:-2px }
+.aisles button:not(.aisle-tile) { min-height:40px }
+.aisles button img { mix-blend-mode:multiply }
+
+.aisle-brands[hidden] { display:none }
+#catalogue-results { scroll-margin-top:18px }
+.product-photo img[src$="rin-1kg.webp"] { transform:scale(1.32); mix-blend-mode:multiply }
+@media (max-width:610px) {
+  .aisles .aisle-brands { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+  .aisles .aisle-brands[hidden] { display:none }
+  .aisle-brands > span { display:none }
+  .workspace-content section.aisles .aisle-brands button {
+    padding:6px 3px; font-size:12px; gap:4px; justify-content:center; overflow-wrap:anywhere
+  }
+  .aisle-brands button > span:first-child { width:24px; height:22px }
+}

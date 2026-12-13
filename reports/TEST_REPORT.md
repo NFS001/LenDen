@@ -1,5 +1,16 @@
 # LenDen backend verification report
 
+## Ten-feature demo · 11 December 2026
+
+Baseline commit `d822433` passed 58 backend tests on isolated Docker PostgreSQL 17. Implementation commit `2586b91` passed **64 tests in 80.13 seconds** from a detached, clean checkout. The two warnings concern FastAPI's OpenTelemetry and Starlette test-client dependencies. A clean `npm ci` and production frontend build also passed.
+
+- **Connected API workflow.** `tests/test_release_workflow.py` covers new registration, simulated outage and mismatch, successful retry, receipt expiry, two supplier orders, fulfilment, a saved shop entrance, short delivery, complaint, return retry, handover and replacement. It also covers per-store barcode scope, representative confirmation, correction, revocation, stock attribution, separate supplier pricing permission, production rejection of simulated identity, and route sequencing with and without a road-time matrix.
+- **Mobile-width browser.** Chrome at 390 × 844 exercised the retailer UI from new registration to mixed checkout, external stock entry, entrance confirmation, physical receipt, complaint, return, handover and replacement. The supplier and driver used the API for their portion of this scenario. A two-pack order of 24 units arrived with 23. One received unit was returned and replaced. Final stock was 23.
+- **Runtime.** The isolated demo compose stack migrated and seeded its own PostgreSQL database. Its HTTP health check and OpenAPI endpoint responded. The backend image read a fictional licence number from a generated PDF using local OCR.
+- **Field validation outstanding.** Live NID access, camera-based liveness, SMS delivery, issuer-registry access, production retention, barcode scanning on a real shop handset, and a physical Bangladesh delivery run still require validation. Routing tests used an injected travel-time matrix. No live payment or settlement was executed.
+
+To reproduce the backend checks, run the local PostgreSQL test instructions in [README.md](../README.md#running-backend-tests). The demo setup and seeded roles are in [Run the isolated demo](../README.md#run-the-isolated-demo).
+
 ## Integrated branch, 9 December 2026
 
 The full suite passed on local Docker PostgreSQL with 54 tests in 42.38 seconds. Each test used its own migrated schema. Two dependency deprecation warnings appeared. The suite includes a live Uvicorn HTTP workflow, the combined complaint escalation workflow, concurrent returns, damaged and sellable stock, replacement and financial settlements, and budget-limited suggestions converted into orders. Python dependency validation passed. The final Docker image also served its health check and integrated OpenAPI document over HTTP inside an isolated container.

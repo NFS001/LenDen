@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { apiRequest, parseJwtPayload } from './api';
+import { Store, ClipboardList, ShoppingCart, ShoppingBasket, PackageOpen, Truck, ShieldCheck, Boxes, MessagesSquare, Languages, LogOut } from 'lucide-react';
+import { useLocale } from './locale';
+import { shopCode } from './components/shopCode';
 import { AuthPanel } from './components/AuthPanel';
 import { VerificationTab } from './components/VerificationTab';
 import { CatalogueOrdersTab } from './components/CatalogueOrdersTab';
@@ -10,23 +13,87 @@ import { ComplaintsReturnsTab } from './components/ComplaintsReturnsTab';
 
 type TabKey =
   | 'verification'
-  | 'catalogue_orders'
+  | 'catalogue'
+  | 'orders'
+  | 'cart'
   | 'inventory'
   | 'supplier'
   | 'delivery'
   | 'complaints_returns';
 
+const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints_returns','verification'];
+
+function retailerPage(): TabKey {
+  return retailerPages.find(key => key === window.location.hash.slice(1)) ?? 'catalogue';
+}
+
+function LenDenMark() {
+  return (
+    <svg
+      width="32"
+      height="32"
+      viewBox="0 0 36 36"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="mr-2 shrink-0"
+      aria-hidden="true"
+    >
+      <rect x="2" y="2" width="32" height="32" rx="10" fill="#194b38" />
+      <path
+        d="M10.5 14.5H23.5M23.5 14.5L20 11M23.5 14.5L20 18"
+        stroke="#fffae8"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M25.5 21.5H12.5M12.5 21.5L16 18M12.5 21.5L16 25"
+        stroke="#df782e"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function App() {
+  const { lang, toggle, t } = useLocale();
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('lenden_token'));
   const [email, setEmail] = useState<string>(() => localStorage.getItem('lenden_email') || '');
   const [driverMode, setDriverMode] = useState<boolean>(
     () => localStorage.getItem('lenden_driver_mode') === 'true'
   );
+  const [registrationMode, setRegistrationMode] = useState<string | null>(null);
+  const demo = registrationMode === 'demo';
+  const [restoring, setRestoring] = useState(false);
+  const [resetResult, setResetResult] = useState('');
+  useEffect(() => {
+    apiRequest<{mode:string}>('/auth/registration-mode', {signal: AbortSignal.timeout(8000)})
+      .then(data => setRegistrationMode(data.mode))
+      .catch(() => setRegistrationMode('unavailable'));
+  }, []);
+
+  async function restoreDemo() {
+    if (restoring || !window.confirm(t('Restore the four starter quantities and renew three sample offers? Existing orders and history are kept.'))) return;
+    setRestoring(true);
+    try {
+      await apiRequest('/admin/demo/reset', {token, method: 'POST'});
+      setResetResult('Demo stock and offers restored.');
+    } catch {
+      setResetResult('Could not restore the demo. Please retry.');
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   const [health, setHealth] = useState<'checking' | 'ok' | 'down'>('checking');
-  const [tab, setTab] = useState<TabKey>('catalogue_orders');
+  const [packCount, setPackCount] = useState(0);
+  const [tab, setTab] = useState<TabKey>('catalogue');
 
   const claims = parseJwtPayload(token);
   const [fallbackRole, setFallbackRole] = useState<string>('');
+  const [shopId,setShopId] = useState<number>();
   const [isVerified, setIsVerified] = useState<boolean | null>(null);
   const role: string = driverMode ? 'driver' : claims?.role || fallbackRole;
 
@@ -72,22 +139,50 @@ export function App() {
       setTab('delivery');
       return;
     }
-    apiRequest<{ verified: boolean }>('/verification/status', { token })
+    let active = true;
+    apiRequest<{ verified: boolean; id: number; represents_id: number | null }>('/verification/status', { token })
       .then((s) => {
+        if (!active) return;
+        setShopId(s.represents_id ?? s.id);
         setIsVerified(Boolean(s.verified));
         if (!s.verified) {
           setTab('verification');
         } else if (role === 'supplier') {
           setTab('supplier');
         } else if (role === 'retailer') {
-          setTab('catalogue_orders');
+          setTab(retailerPage());
         }
       })
       .catch(() => {
+        if (!active) return;
         setIsVerified(false);
         setTab('verification');
       });
+    return () => { active = false; };
   }, [role, token]);
+
+  useEffect(() => {
+    if (role !== 'retailer' || !isVerified) return;
+    const syncPage = () => setTab(retailerPage());
+    window.addEventListener('hashchange', syncPage);
+    return () => window.removeEventListener('hashchange', syncPage);
+  }, [role, isVerified]);
+
+  function navigate(key: TabKey) {
+    if (role === 'retailer' && isVerified && key !== tab) {
+      window.history.pushState(null, '', '#' + key);
+    }
+    setTab(key);
+    window.scrollTo(0, 0);
+  }
+
+  useEffect(() => {
+    if (!token || isVerified === null) return;
+    window.scrollTo(0, 0);
+    const active = document.querySelector<HTMLElement>('.workspace-nav [aria-current="page"]');
+    if (tab === 'cart' && active?.parentElement) active.parentElement.scrollLeft = 0;
+    else active?.scrollIntoView({block:'nearest', inline:'nearest'});
+  }, [tab, token, isVerified]);
 
   function handleLogin(newToken: string, userEmail: string) {
     localStorage.setItem('lenden_token', newToken);
@@ -112,13 +207,20 @@ export function App() {
     localStorage.removeItem('lenden_token');
     localStorage.removeItem('lenden_email');
     localStorage.removeItem('lenden_driver_mode');
+    setShopId(undefined);
+    setIsVerified(null);
+    setResetResult('');
+    window.history.replaceState(null, '', location.pathname + location.search);
+    setPackCount(0);
     setToken(null);
     setEmail('');
     setDriverMode(false);
   }
 
   const tabs: { key: TabKey; label: string; roles: string[] }[] = [
-    { key: 'catalogue_orders', label: 'Buy & track orders', roles: ['retailer'] },
+    { key: 'catalogue', label: 'Catalogue', roles: ['retailer'] },
+    { key: 'cart', label: 'My Cart', roles: ['retailer'] },
+    { key: 'orders', label: 'My Orders', roles: ['retailer'] },
     { key: 'inventory', label: 'Stock & receipts', roles: ['retailer'] },
     { key: 'supplier', label: 'Products & fulfilment', roles: ['supplier'] },
     { key: 'delivery', label: role === 'driver' ? 'My delivery route' : 'Deliveries', roles: ['retailer', 'supplier', 'driver'] },
@@ -126,72 +228,74 @@ export function App() {
     { key: 'verification', label: role === 'admin' ? 'Review applications' : 'Business verification', roles: ['retailer', 'supplier', 'admin'] },
   ];
 
+
   const isLockedUnverified = (role === 'retailer' || role === 'supplier') && isVerified === false;
   const visibleTabs = tabs.filter((t) => {
     if (!t.roles.includes(role)) return false;
-    if (isLockedUnverified && !['verification', 'catalogue_orders', 'supplier'].includes(t.key)) return false;
+    if (isLockedUnverified && !['verification', 'catalogue', 'supplier'].includes(t.key)) return false;
     return true;
   });
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-xl font-bold tracking-tight text-emerald-700">LenDen</span>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-            {role === 'supplier' ? 'Supplier workspace' : role === 'retailer' ? 'Retailer workspace' : role === 'driver' ? 'Driver route' : role === 'admin' ? 'Administration' : 'Wholesale marketplace'}
-          </span>
-          <span
-            className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-              health === 'ok'
-                ? 'bg-emerald-100 text-emerald-800'
-                : health === 'down'
-                  ? 'bg-red-100 text-red-800'
-                  : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            API: {health}
-          </span>
+      <header className={token ? "masthead" : "masthead entry-header"}>
+        <div className="wordmark"><LenDenMark />LenDen<span className="brand-dot">.</span></div>
+        <div className="mast-actions">
+          {!token && demo && <strong className="demo-badge">{t('Demo mode')}</strong>}
+          {health === 'down' && <span role="alert">{t('Service unavailable')}</span>}
+          <button className="language" lang={lang === 'bn' ? 'en' : 'bn'} onClick={toggle} aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}><Languages size={17}/>{lang === 'bn' ? 'English' : 'বাংলা'}</button>
+          {token && <button className="language" onClick={handleSignOut}><LogOut size={16}/>{t('Sign out')}</button>}
         </div>
-
-        {token && (
-          <div className="flex items-center gap-3 text-xs">
-            <div className="text-right">
-              <div className="font-medium text-slate-800">{email}</div>
-              <div className="text-slate-500">
-                Role: <span className="font-semibold uppercase">{role || 'unknown'}</span>
-                {claims?.sub ? ` • ID #${claims.sub}` : ''}
-              </div>
-            </div>
-            <button
-              onClick={handleSignOut}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium"
-            >
-              Sign Out
-            </button>
-          </div>
-        )}
       </header>
 
+      {demo && token && <aside className="demo-strip">
+        <strong>{t('Demo mode')}</strong>
+        {role === 'admin' && <>
+          <button disabled={restoring} onClick={restoreDemo}>{t('Restore demo stock and offers')}</button>
+          <span role="status">{t(resetResult)}</span>
+        </>}
+      </aside>}
       {!token ? (
-        <main className="flex-1 px-4 pb-12">
-          <AuthPanel onLogin={handleLogin} onDriverToken={handleDriverToken} />
+        <main className="entry-layout">
+          <section className="entry-cover">
+            <div className="entry-copy">
+              <h1>
+                <span className="hero-line-1">{t('Stock smarter.')}</span>
+                <span className="hero-line-2">{t('Grow faster.')}</span>
+              </h1>
+              <p>{t('Order from multiple suppliers, track deliveries, and manage your shop’s stock in one place.')}</p>
+            </div>
+            <div className="pack-display" aria-hidden="true">
+              {['tea','mustard-oil','biscuits'].map(key => <img key={key} src={'/products/' + key + '.webp'} alt="" />)}
+            </div>
+          </section>
+          {registrationMode === null
+            ? <div className="entry-card entry-loading" role="status">{t('Loading…')}</div>
+            : <AuthPanel registrationMode={registrationMode} onLogin={handleLogin} onDriverToken={handleDriverToken} />}
         </main>
+      ) : isVerified === null ? (
+        <main role="status" className="p-6">{t('Loading…')}</main>
       ) : (
         <div className="workspace-layout">
           <nav aria-label="Workspace" className="workspace-nav">
-            {visibleTabs.map((t) => (
+            <div className="nav-account"><Store size={21}/><strong>{t(role)}</strong><small>{email}</small>
+              {role === 'retailer' && shopId && <small>{t('Shop ID')} · {shopCode(shopId)}</small>}</div>
+            {visibleTabs.map((item) => (
               <button
-                key={t.key}
-                aria-current={tab === t.key ? 'page' : undefined}
-                onClick={() => setTab(t.key)}
+                key={item.key}
+                aria-current={tab === item.key ? 'page' : undefined}
+                onClick={() => navigate(item.key)}
+                data-page={item.key}
+                aria-label={t(item.label)}
                 className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap ${
-                  tab === t.key
+                  tab === item.key
                     ? 'border-emerald-600 text-emerald-700'
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {t.label}
+                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, supplier: PackageOpen, delivery: Truck, verification: ShieldCheck, complaints_returns: MessagesSquare }[item.key]; return <Icon size={18}/>; })()}
+                {t(item.label)}
+                {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
               </button>
             ))}
           </nav>
@@ -199,19 +303,20 @@ export function App() {
           <main className="workspace-content min-w-0 w-full mx-auto p-4 md:p-6 space-y-4">
             {isLockedUnverified && (
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-sm">
-                {role === 'retailer' ? 'Browse products while verification is pending. Approval unlocks ordering.' : 'Prepare product drafts while verification is pending. Approval unlocks publishing.'}
+                {t(role === 'retailer' ? 'Browse products while verification is pending. Approval unlocks ordering.' : 'Prepare product drafts while verification is pending. Approval unlocks publishing.')}
               </div>
             )}
             {tab === 'verification' && (
               <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
             )}
-            {tab === 'catalogue_orders' && (
-              <CatalogueOrdersTab token={token} role={isLockedUnverified ? 'browser' : role} />
+            {(tab === 'catalogue' || (!isLockedUnverified && (tab === 'cart' || tab === 'orders'))) && (
+              <CatalogueOrdersTab key={role} token={token} role={isLockedUnverified ? 'browser' : role}
+                view={tab} navigate={navigate} onPackCount={setPackCount} />
             )}
             {!isLockedUnverified && tab === 'inventory' && <InventoryTab token={token} />}
             {tab === 'supplier' && <SupplierTab token={token} draftOnly={isLockedUnverified} />}
             {!isLockedUnverified && tab === 'delivery' && (
-              <DeliveryRoutingTab token={token} role={role} onUseDriverToken={handleDriverToken} />
+              <DeliveryRoutingTab shopId={shopId} token={token} role={role} onUseDriverToken={handleDriverToken} />
             )}
             {!isLockedUnverified && tab === 'complaints_returns' && (
               <ComplaintsReturnsTab token={token} role={role} />

@@ -1,52 +1,64 @@
-from pydantic import BaseModel, Field
+from decimal import Decimal
+from pydantic import BaseModel, BeforeValidator, Field
 from typing import Annotated
-from app.views.supplier_catalogue import Positive, label
+from app.views.supplier_catalogue import StockUnit, label
+
+
+def numeric(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise ValueError("Use a numeric quantity.")
+    return value
+
+
+Amount = Annotated[Decimal, Field(gt=0, le=2147483647, max_digits=13, decimal_places=3),
+                   BeforeValidator(numeric)]
 
 
 class StoreItemInput(BaseModel):
+    unit: StockUnit = "piece"
     name: Annotated[str, label(140)]
 
 
 class BarcodeInput(BaseModel):
     barcode: Annotated[str, label(80)]
-    units: Positive
+    units: Amount
 
 
 class StockItemView(BaseModel):
     item_id: int
     name: str
-    quantity: int
+    quantity: Decimal
     unit: str | None
 
 
 class SaleRequest(BaseModel):
-    quantity: int = Field(strict=True, gt=0)
+    quantity: Amount
 
 
 class SaleReceipt(BaseModel):
     movement_id: int
     item_id: int
-    quantity_sold: int
-    quantity_remaining: int
+    quantity_sold: Decimal
+    quantity_remaining: Decimal
 
 
 class PurchaseReceiptRequest(BaseModel):
-    quantity: int = Field(strict=True, gt=0, le=2_147_483_647)
+    quantity: Amount
 
 
 class DamageRequest(BaseModel):
-    quantity: int = Field(strict=True, gt=0)
+    quantity: Amount
 
 
 class DamageReceipt(BaseModel):
     movement_id: int
     item_id: int
-    quantity_damaged: int
-    quantity_remaining: int
+    quantity_damaged: Decimal
+    quantity_remaining: Decimal
 
 
 class PurchaseReceipt(BaseModel):
     movement_id: int
     item_id: int
-    quantity_received: int
-    quantity_remaining: int
+    quantity_received: Decimal
+    quantity_remaining: Decimal

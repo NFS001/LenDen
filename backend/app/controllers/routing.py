@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
+
+from app.services.places import find_places
 from sqlalchemy import select
 
 from app.core.auth import Database, Retailer, Supplier
@@ -14,10 +16,37 @@ router = APIRouter(prefix="/supplier/delivery-plans", tags=["Supplier delivery p
 location_router = APIRouter(tags=["Shop location"])
 
 
+@location_router.get("/locations/search")
+def search_locations(q: str = Query(min_length=3, max_length=120)):
+    return find_places(q)
+
+
+@location_router.get("/retailer/shop-entrance", response_model=EntrancePin)
+def get_entrance(retailer: Retailer):
+    if retailer.entrance_lat is None or retailer.entrance_lng is None:
+        raise HTTPException(404, "Shop entrance location has not been set.")
+    return EntrancePin(latitude=retailer.entrance_lat, longitude=retailer.entrance_lng)
+
+
 @location_router.put("/retailer/shop-entrance")
 def save_entrance(data: EntrancePin, session: Database, retailer: Retailer):
     retailer.entrance_lat = data.latitude
     retailer.entrance_lng = data.longitude
+    session.commit()
+    return data
+
+
+@location_router.get("/supplier/depot", response_model=EntrancePin)
+def get_depot(supplier: Supplier):
+    if supplier.depot_lat is None or supplier.depot_lng is None:
+        raise HTTPException(404, "Supplier depot location has not been set.")
+    return EntrancePin(latitude=supplier.depot_lat, longitude=supplier.depot_lng)
+
+
+@location_router.put("/supplier/depot", response_model=EntrancePin)
+def save_depot(data: EntrancePin, session: Database, supplier: Supplier):
+    supplier.depot_lat = data.latitude
+    supplier.depot_lng = data.longitude
     session.commit()
     return data
 
@@ -134,7 +163,15 @@ def create_plan(data: PlanInput, session: Database, supplier: Supplier):
     if sum(capacity.values()) > data.capacity_packs:
         raise HTTPException(422, "Orders exceed vehicle capacity")
 
-    plan = DeliveryPlan(supplier_id=supplier.id, **data.model_dump(exclude={"stops"}))
+    start_lat = data.start_lat if data.start_lat is not None else supplier.depot_lat
+    start_lng = data.start_lng if data.start_lng is not None else supplier.depot_lng
+    if start_lat is None or start_lng is None:
+        raise HTTPException(409, "Confirm the supplier depot location or provide start coordinates.")
+
+    plan_fields = data.model_dump(exclude={"stops"})
+    plan_fields["start_lat"] = start_lat
+    plan_fields["start_lng"] = start_lng
+    plan = DeliveryPlan(supplier_id=supplier.id, **plan_fields)
     plan.stops = [DeliveryStop(**stop.model_dump(), packs=capacity[stop.order_id]) for stop in data.stops]
     optimize(plan)
     session.add(plan)

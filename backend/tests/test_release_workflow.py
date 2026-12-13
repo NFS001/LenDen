@@ -101,19 +101,19 @@ def test_staff_confirmation_correction_and_session_revocation(demo):
         org = db.scalar(select(Business).filter_by(email="retailer-a@demo.lenden.invalid"))
         org.trade_license_no = "TL-SHARED"
         owner_id = org.id
-    employee = register_account(client, represents_id=owner_id, trade_license_no="TL-SHARED")
+    employee = register_account(client, invite_code=client.post("/verification/staff/invite", headers=owner).json()["invite_code"], trade_license_no="TL-SHARED")
     assert employee.status_code == 201
     staff_id = employee.json()["id"]
     staff = login_headers(client, "fresh.mart@example.com", "StrongPassword123!")
     verify_phone(client, staff)
-    assert upload_doc(client, staff).status_code == 201
+    assert upload_doc(client, staff, doc_type="authorization").status_code == 201
     assert client.post("/verification/submit", headers=staff).json()["verification_status"] == "needs_review"
     decision = f"/admin/verification/{staff_id}/decision"
     assert client.post(decision, headers=admin, json={"decision": "approve"}).status_code == 409
-    assert client.post(decision, headers=admin, json={"decision": "correct", "document_type": "trade_license",
-                                                      "reason": "Licence number is blurry"}).status_code == 200
+    assert client.post(decision, headers=admin, json={"decision": "correct", "document_type": "authorization",
+                                                      "reason": "Authorization letter is blurry"}).status_code == 200
     assert client.post("/verification/submit", headers=staff).status_code == 409
-    assert upload_doc(client, staff).status_code == 201
+    assert upload_doc(client, staff, doc_type="authorization").status_code == 201
     assert client.post("/verification/submit", headers=staff).json()["verification_status"] == "needs_review"
     grant = f"/verification/staff/{staff_id}"
     assert client.put(grant + "?active=true", headers=owner).status_code == 200
@@ -160,13 +160,12 @@ def test_pending_supplier_drafts_and_granted_pricing(demo):
     assert client.post("/supplier/products", headers=draft_owner, json=dict(fields, active=True)).status_code == 403
     assert client.get("/catalogue/products?search=DRAFT-001", headers=login(demo, "retailer-a")).json()["total"] == 0
     member = register_account(client, account_type="supplier", tin="223456789012", trade_license_no="TL-SUPPLIER",
-                              email="staff@example.com", phone="01799990001", represents_id=owner_id)
+                              email="staff@example.com", phone="01799990001", invite_code=client.post("/verification/staff/invite", headers=proprietor).json()["invite_code"])
     assert member.status_code == 201
     staff_id = member.json()["id"]
     staff = login_headers(client, "staff@example.com", "StrongPassword123!")
     verify_phone(client, staff)
-    for doc_type in ("trade_license", "tin_certificate"):
-        assert upload_doc(client, staff, doc_type=doc_type).status_code == 201
+    assert upload_doc(client, staff, doc_type="authorization").status_code == 201
     assert client.post("/verification/submit", headers=staff).json()["verification_status"] == "needs_review"
     grant = f"/verification/staff/{staff_id}?active=true"
     assert client.put(grant, headers=proprietor).status_code == 200
@@ -185,3 +184,25 @@ def test_production_applicant_cannot_simulate_identity_or_sms(demo, monkeypatch)
     assert client.post("/verification/identity/demo/success", headers=headers).status_code == 404
     assert client.post("/verification/phone/send-otp", headers=headers).status_code == 503
     assert client.get("/verification/status", headers=headers).json()["identity_passed"] is False
+
+
+def test_admin_demo_reset_is_scoped_and_repeatable(demo, monkeypatch):
+    client, engine, password = demo
+    create_admin(engine, password)
+    admin, retailer = login(demo, "admin"), login(demo, "retailer-a")
+    monkeypatch.setenv("DEMO_PASSWORD", password)
+    path = "/admin/demo/reset"
+    assert client.post(path, headers=retailer).status_code == 403
+    from app.models.inventory import StockBalance, StockMovement
+    with Session(engine) as session, session.begin():
+        item = session.scalar(select(StockBalance).filter_by(sku_id=str(product(demo, "DEMO-LIME").id)))
+        item.quantity = 2
+        item_id = item.item_id
+    for _ in range(2):
+        assert client.post(path, headers=admin).status_code == 200
+    with Session(engine) as session:
+        assert session.get(StockBalance, item_id).quantity == 4
+        changes = session.scalars(select(StockMovement).filter_by(item_id=item_id, movement_type="demo_reset")).all()
+        assert [m.quantity_change for m in changes] == [2]
+    monkeypatch.setenv("LENDEN_ENV", "production")
+    assert client.post(path, headers=admin).status_code == 404

@@ -33,6 +33,8 @@ class PlanFields(BaseModel):
 
 
 class PlanInput(PlanFields):
+    start_lat: Latitude | None = None
+    start_lng: Longitude | None = None
     stops: list[StopInput] = Field(min_length=1, max_length=100)
 
 

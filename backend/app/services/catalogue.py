@@ -60,6 +60,8 @@ def price_snapshot(product, quantity, now):
 def product_view(product, now):
     return ProductView(
         id=product.id,
+        name_bn=product.name_bn,
+        image_path=product.image_path,
         sku=product.sku,
         name=product.name,
         category=product.category,

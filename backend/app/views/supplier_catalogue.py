@@ -1,5 +1,6 @@
+from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -12,6 +13,9 @@ Positive = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 Count = Annotated[int, Field(strict=True, ge=0, le=2147483647)]
 
 
+StockUnit = Literal["piece", "kg", "litre"]
+
+
 class ProductFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
     brand_id: Positive
@@ -20,6 +24,7 @@ class ProductFields(BaseModel):
     category: Annotated[str, label(80)]
     pack_label: Annotated[str, label(80)]
     units_per_pack: Positive
+    unit: StockUnit = "piece"
     price_per_pack: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)]
     available_packs: Count
     minimum_packs: Positive
@@ -29,9 +34,12 @@ class ProductFields(BaseModel):
 
 
 class ProductResult(ProductFields):
+    name_bn: str | None = None
+    image_path: str | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     supplier_id: int
+    offers: list["OfferManageView"] = []
 
 
 class PromotionFields(BaseModel):
@@ -41,3 +49,27 @@ class PromotionFields(BaseModel):
     percent_off: Annotated[Decimal, Field(gt=0, le=100, max_digits=5, decimal_places=2)]
     minimum_packs: Positive
     expires_at: AwareDatetime
+
+
+class OfferManageView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    code: str
+    label: str
+    percent_off: Decimal
+    minimum_packs: int
+    expires_at: datetime
+
+
+class StockUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    available_packs: Count
+
+
+class OrderPolicyFields(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allows_pending_edits: bool
+    allows_pending_cancellations: bool
+
+
+ProductResult.model_rebuild()

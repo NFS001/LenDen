@@ -29,7 +29,7 @@ class Review(BaseModel):
 
 
 class Settlement(BaseModel):
-    reference: Description
+    reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=350, pattern=r"^[^\x00]+$")]
 
 
 class ReturnView(BaseModel):
