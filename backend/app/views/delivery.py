@@ -1,7 +1,7 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from app.views.supplier_catalogue import Count, Positive, label
 
@@ -27,6 +27,10 @@ class ProofView(ProofInput):
     model_config = ConfigDict(from_attributes=True)
     driver_reference: str
     delivered_at: datetime
+
+    @field_serializer("delivered_at")
+    def utc_delivery_time(self, value):
+        return value.astimezone(timezone.utc)
 
 
 class DeliveryView(BaseModel):

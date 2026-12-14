@@ -23,6 +23,7 @@ interface Props {
   token: string;
   role: string;
   view: 'catalogue' | 'cart' | 'orders';
+  openLedger: (id:number)=>void;
   navigate: (view: Props['view']) => void;
   onPackCount: (count: number) => void;
 }
@@ -41,7 +42,7 @@ interface CartItem {
   image_path?: string | null;
 }
 
-export function CatalogueOrdersTab({ token, role, view, navigate, onPackCount }: Props) {
+export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, onPackCount }: Props) {
   const { lang, t } = useLocale();
   const [offerIdx, setOfferIdx] = useState(0);
   const [offerPaused, setOfferPaused] = useState(false);
@@ -1124,6 +1125,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, onPackCount }:
                     {t("Order #")}
                     {selectedOrder.id} {o.expected_delivery && ' · '+t('Expected delivery')+' '+o.expected_delivery}
                   </span>
+                  <button className="language" onClick={()=>openLedger(o.id)}>{t('Ledger & payments')}</button>
                   <button className="language" onClick={buyAgain}>
                     <RotateCcw size={15} />
                     {t("Buy again")}

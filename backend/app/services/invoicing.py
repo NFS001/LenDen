@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException
@@ -6,7 +6,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.models.core import Business, OrderItem
-from app.models.delivery import DeliveryProof
 from app.models.invoicing import Invoice, InvoiceAdjustment, InvoiceItem, PaymentRecord
 from app.models.returns import DeliveryReceipt, ReturnCase
 from app.services.orders import owned_order
@@ -80,6 +79,7 @@ def invoice_view(invoice):
         discount_amount=invoice.discount_amount,
         subtotal_amount=invoice.subtotal_amount,
         adjustment_total=invoice.adjustment_total,
+        quantity_correction_total=invoice.net_total + invoice.adjustment_total - invoice.subtotal_amount,
         net_total=invoice.net_total,
         paid_amount=invoice.paid_amount,
         balance_due=max(ZERO, money(invoice.net_total) - money(invoice.paid_amount)),
@@ -114,6 +114,10 @@ def recompute_invoice_status(session, invoice):
         invoice.status = "partially_paid"
     else:
         invoice.status = "unpaid"
+    # Capture late history on every financial mutation, including gateway reconciliation.
+    session.flush()
+    from app.services.ledger import reconcile_late
+    reconcile_late(session, load_invoice(session, invoice.id))
     return invoice
 
 
@@ -125,16 +129,6 @@ def receipted_lines(session, order):
         .order_by(DeliveryReceipt.id)
     ).all()
     return receipts
-
-
-def check_delivery_proof(session, order, receipts):
-    proof = session.get(DeliveryProof, order.id)
-    if proof is None:
-        return
-    confirmed = {(receipt.line_id, receipt.product_id) for receipt in receipts}
-    for line in proof.quantities or []:
-        if int(line.get("units") or 0) > 0 and (line.get("line_id"), line.get("product_id")) not in confirmed:
-            raise HTTPException(409, "Confirm all delivered order lines before generating an invoice.")
 
 
 def priced_line(line, receipt):
@@ -150,9 +144,9 @@ def priced_line(line, receipt):
     raise HTTPException(409, "Receipt product does not match order line or approved replacement.")
 
 
-def line_amounts(pricing, receipt):
-    units = Decimal(receipt.units)
-    pack_size = Decimal(receipt.pack_size)
+def line_amounts(pricing, units, pack_size):
+    units = Decimal(units)
+    pack_size = Decimal(pack_size)
     gross = (pricing.list_price * units / pack_size).quantize(CENT, rounding=ROUND_HALF_UP)
     net = (pricing.unit_price * units / pack_size).quantize(CENT, rounding=ROUND_HALF_UP)
     return gross, net, gross - net
@@ -163,6 +157,8 @@ def link_verified_payments(session, invoice, order_id):
         select(PaymentRecord)
         .where(
             PaymentRecord.supplier_order_id == order_id,
+            PaymentRecord.retailer_id == invoice.retailer_id,
+            PaymentRecord.supplier_id == invoice.supplier_id,
             PaymentRecord.invoice_id.is_(None),
             PaymentRecord.confirmation_status == "verified",
             PaymentRecord.is_test.is_(False),
@@ -175,29 +171,34 @@ def link_verified_payments(session, invoice, order_id):
         payment.reconciled_at = now
 
 
-def generate_invoice(session, business, order_id, due_date=None):
+def generate_invoice(session, business, order_id):
+    from app.models.ledger import Inspection
+    from app.services import credit_policy
+    from app.services.inspections import billable_receipts
+
     order = owned_order(session, business, order_id, lock=True)
     existing = session.scalar(
         select(Invoice).where(Invoice.supplier_order_id == order.id).options(*INVOICE_DETAILS)
     )
     if existing is not None:
-        return existing
+        invoice = load_invoice(session, existing.id, lock=True)
+        link_verified_payments(session, invoice, order.id)
+        recompute_invoice_status(session, invoice)
+        return load_invoice(session, invoice.id)
     if order.delivery_stage != "delivered_in_inspection":
         raise HTTPException(409, "Order must reach delivered_in_inspection before invoicing.")
     receipts = receipted_lines(session, order)
-    if not receipts:
-        raise HTTPException(409, "At least one confirmed delivery receipt is required before invoicing.")
-    check_delivery_proof(session, order, receipts)
-
-    now = utc_now()
-    if due_date is not None and due_date < now.date():
-        raise HTTPException(422, "due_date must be on or after today.")
+    inspection = session.get(Inspection, order.id)
+    if not inspection or not inspection.confirmed_at or not inspection.witnessed_at:
+        raise HTTPException(409, "An assigned agent and the retailer must complete the inspection.")
+    receipts = billable_receipts(session, inspection, receipts)
+    now = credit_policy.now()
     retailer = session.get(Business, order.retailer_id)
     supplier = session.get(Business, order.supplier_id)
     items_by_line = {item.id: item for item in order.items}
 
     invoice = Invoice(
-        invoice_number="",
+        invoice_number=f"ORDER-{order.id}",
         supplier_order_id=order.id,
         retailer_id=order.retailer_id,
         supplier_id=order.supplier_id,
@@ -215,18 +216,18 @@ def generate_invoice(session, business, order_id, due_date=None):
         net_total=ZERO,
         paid_amount=ZERO,
         status="unpaid",
-        due_date=due_date or now.date() + timedelta(days=14),
+        due_date=credit_policy.due_date(now),
         issued_at=now,
     )
     gross_total = ZERO
     discount_total = ZERO
     subtotal = ZERO
-    for receipt in receipts:
+    for receipt, accepted_units in receipts:
         line = items_by_line.get(receipt.line_id)
         if line is None:
             raise HTTPException(409, "Delivery receipt does not belong to this order.")
         pricing, is_replacement = priced_line(line, receipt)
-        gross, net, discount = line_amounts(pricing, receipt)
+        gross, net, discount = line_amounts(pricing, accepted_units, receipt.pack_size)
         invoice.items.append(
             InvoiceItem(
                 order_item_id=line.id,
@@ -236,7 +237,7 @@ def generate_invoice(session, business, order_id, due_date=None):
                 product_name=pricing.product_name,
                 pack_label=pricing.pack_label,
                 pack_size=receipt.pack_size,
-                received_units=receipt.units,
+                received_units=accepted_units,
                 list_pack_price=pricing.list_price,
                 unit_pack_price=pricing.unit_price,
                 offer_code=pricing.offer_code,
@@ -259,7 +260,7 @@ def generate_invoice(session, business, order_id, due_date=None):
     invoice.invoice_number = f"INV-{now.strftime('%Y%m%d')}-{invoice.id:06d}"
     link_verified_payments(session, invoice, order.id)
     recompute_invoice_status(session, invoice)
-    session.commit()
+    session.flush()
     return load_invoice(session, invoice.id)
 
 
@@ -322,8 +323,18 @@ def apply_adjustment(session, supplier, invoice_id, return_case_id):
     ).all()
     prior_units = sum(row.quantity for row in prior)
     prior_amount = sum((money(row.amount) for row in prior), ZERO)
-    remaining = money(item.line_total) - prior_amount
-    if prior_units + case.quantity == item.received_units:
+    # The inspection can accept fewer units than an earlier physical inventory receipt.
+    from app.models.ledger import InspectionLine
+    from app.models.core import StockAllocation
+    from app.services.ledger_reviews import current_units
+    line_snapshot = session.scalar(select(InspectionLine).join(StockAllocation).where(
+        StockAllocation.item_id == item.order_item_id, StockAllocation.product_id == item.product_id))
+    payable_units = current_units(session, invoice, line_snapshot) if line_snapshot else item.received_units
+    eligible_units = min(item.received_units, payable_units)
+    remaining = money(item.unit_pack_price * eligible_units / item.pack_size) - prior_amount
+    if prior_units + case.quantity > eligible_units:
+        raise HTTPException(409, "Return exceeds the remaining billed units on this line.")
+    if prior_units + case.quantity == eligible_units:
         amount = remaining
     else:
         amount = (
@@ -345,7 +356,7 @@ def apply_adjustment(session, supplier, invoice_id, return_case_id):
         )
     )
     invoice.adjustment_total = money(invoice.adjustment_total) + amount
-    invoice.net_total = max(ZERO, money(invoice.subtotal_amount) - invoice.adjustment_total)
+    invoice.net_total = max(ZERO, money(invoice.net_total) - amount)
     recompute_invoice_status(session, invoice)
     session.commit()
     return invoice_view(load_invoice(session, invoice.id))

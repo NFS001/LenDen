@@ -17,7 +17,7 @@ PERCENT = Numeric(5, 2)
 class Business(Base):
     __tablename__ = "businesses"
     __table_args__ = (
-        CheckConstraint("role IN ('retailer', 'supplier', 'admin')", name="business_role"),
+        CheckConstraint("role IN ('retailer', 'supplier', 'admin', 'agent')", name="business_role"),
         CheckConstraint(
             "verification_status IN ('pending', 'needs_review', 'approved', 'rejected')",
             name="business_verification_status",

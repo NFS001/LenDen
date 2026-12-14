@@ -1,6 +1,9 @@
 # LenDen Module 3 — Shared Payment, Ledger & Invoicing Interface (`MODULE3_INTERFACE.md`)
 
-**Scope:** Shared PostgreSQL / SQLAlchemy contract connecting **Feature 11** (Automated Online Payment & Supplier Settlement — *Nafis*), **Feature 12** (Credit Ledger & Late-Payment Warning Flags — *Tahmid*), and **Feature 14** (Invoice Generation & Payment Reconciliation).  
+> Integration update, 14 December 2026. This is the original design reference. See [the integrated specification](spec.md#module-3--integrated-features) for the current migration chain, simulated payments, fixed credit terms and required agent and retailer inspection before automatic invoice issue.
+
+**Scope:** Shared PostgreSQL / SQLAlchemy contract connecting **Feature 11** (Automated Online Payment & Supplier Settlement — *Nafis*), **Feature 12** (Credit Ledger & Late-Payment Warning Flags — *Tahmid*), and **Feature 14** (Invoice Generation & Payment Reconciliation).
+
 **Base Schema:** Builds on `businesses`, `orders`, `order_items`, `retailer_delivery_receipts`, and `retailer_return_cases` (Alembic migrations `module3_analytics_0005` -> `module3_invoicing_0006` extending `delivery_proof_0004`).
 
 ---

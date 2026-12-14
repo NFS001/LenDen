@@ -1,0 +1,124 @@
+"""Local simulation only. The retailer can never assert a real gateway confirmation."""
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from app.controllers.ledger import Trader
+from app.core.auth import Database, Retailer
+from app.core.environment import registration_mode
+from app.models.invoicing import Invoice, PaymentRecord
+from app.models.ledger import Inspection
+from app.services.orders import owned_order, order_view
+from app.services.catalogue import PathID
+
+router = APIRouter(prefix="/demo/orders", tags=["Simulated payments"])
+PROVIDER = "lenden-simulator"
+
+
+class Charge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    phase: Literal["advance", "balance"]
+    outcome: Literal["success", "failure"]
+
+
+def require_demo():
+    if registration_mode() != "demo":
+        raise HTTPException(404, "Simulation unavailable")
+
+
+def complete(session, order, invoice):
+    check = session.get(Inspection, order.id)
+    if not invoice or not check or not check.confirmed_at or not check.witnessed_at:
+        return False
+    from app.services.inspections import proof_counts
+    from app.models.core import StockAllocation
+    proof = proof_counts(session, check)
+    for line in check.lines:
+        allocation = session.get(StockAllocation, line.allocation_id)
+        if not (line.expected == line.accepted == line.correct ==
+                proof.get((allocation.item_id, allocation.product_id)) and
+                line.observation == "correct" and line.retailer_reason == "accepted"):
+            return False
+    return bool(check.lines)
+
+
+def simulated_records(session, order):
+    return session.scalars(select(PaymentRecord).filter_by(
+        supplier_order_id=order.id, supplier_id=order.supplier_id, retailer_id=order.retailer_id,
+        provider=PROVIDER, is_test=True).order_by(PaymentRecord.id)).all()
+
+
+def release(session, order, invoice):
+    if registration_mode() != "demo" or not complete(session, order, invoice):
+        return
+    payments = [p for p in simulated_records(session, order) if p.confirmation_status == "test_confirmed"]
+    if sum(p.amount for p in payments) > invoice.net_total - invoice.paid_amount:
+        return
+    for payment in payments:
+        payment.invoice_id = invoice.id
+        payment.reconciled_at = payment.reconciled_at or datetime.now(UTC)
+
+
+def summary(session, order):
+    invoice = session.scalar(select(Invoice).filter_by(supplier_order_id=order.id))
+    closed = order.status in ("cancelled", "rejected")
+    ready = complete(session, order, invoice)
+    view = order_view(order)
+    total = (invoice.net_total - invoice.paid_amount if invoice else
+             view.requested_total if order.status == "pending" else view.confirmed_total)
+    records = simulated_records(session, order)
+    paid = sum((p.amount for p in records if p.confirmation_status == "test_confirmed"), Decimal("0.00"))
+    due = max(total - paid, Decimal("0.00"))
+    phase = None
+    if not closed and due:
+        if ready:
+            phase = "balance"
+        elif not invoice and not paid and order.delivery_stage == "not_dispatched" and order.status != "replacement_pending":
+            phase = "advance"
+    return dict(simulation=True, order_id=order.id, phase=phase,
+                deadline=invoice.due_date if invoice else None, remaining=0 if closed else due,
+                review=bool((invoice and not ready) or paid > total or (closed and paid)),
+                payments=[dict(reference=p.payment_reference, amount=p.amount, phase=p.payment_phase,
+                    status="Failed" if p.confirmation_status == "failed" else
+                    "Released" if p.reconciled_at else "Refund pending" if closed else "Held")
+                    for p in records])
+
+
+@router.get("/{order_id}/payments")
+def read(order_id: PathID, session: Database, actor: Trader):
+    require_demo()
+    return summary(session, owned_order(session, actor, order_id))
+
+
+@router.post("/{order_id}/payments")
+def pay(order_id: PathID, data: Charge, session: Database, retailer: Retailer):
+    require_demo()
+    order = owned_order(session, retailer, order_id, lock=True)
+    reference = f"SIM-{order.id}-{data.request_id}"
+    previous = session.scalar(select(PaymentRecord).filter_by(payment_reference=reference))
+    status = "test_confirmed" if data.outcome == "success" else "failed"
+    if previous:
+        if (previous.provider, previous.is_test, previous.amount, previous.payment_phase,
+            previous.confirmation_status) != (PROVIDER, True, data.amount, data.phase, status):
+            raise HTTPException(409, "Request already processed with different details.")
+        return summary(session, order)
+    invoice = session.scalar(select(Invoice).filter_by(supplier_order_id=order.id).with_for_update())
+    state = summary(session, order)
+    if state["phase"] != data.phase or data.amount > state["remaining"]:
+        raise HTTPException(409, "Check the order stage and remaining amount.")
+    session.add(PaymentRecord(supplier_order_id=order.id, retailer_id=order.retailer_id,
+        supplier_id=order.supplier_id, provider=PROVIDER, payment_reference=reference,
+        amount=data.amount, currency="BDT", payment_phase=data.phase, is_test=True,
+        confirmation_status=status, confirmed_at=datetime.now(UTC) if status=="test_confirmed" else None))
+    session.flush()
+    release(session, order, invoice)
+    result = summary(session, order)
+    session.commit()
+    return result

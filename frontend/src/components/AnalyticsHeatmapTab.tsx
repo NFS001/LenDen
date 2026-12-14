@@ -1,3 +1,5 @@
+import { allPages } from './workspaceTools';
+import { AreaMap } from './AreaMap';
 import { useEffect, useState } from 'react';
 import type {
   AreaDemandBucket,
@@ -8,6 +10,7 @@ import type {
   PermittedShopSummary,
 } from '../api';
 import {
+  apiRequest,
   fetchAnalyticsPermissions,
   fetchAreaProductDemand,
   fetchDemandHeatmap,
@@ -23,9 +26,9 @@ interface Props {
 
 export function AnalyticsHeatmapTab({ token, role }: Props) {
   return (
-    <div className="space-y-6">
+    <div className="module-three space-y-6">
       <h2 className="text-lg font-semibold text-slate-900">
-        Feature 13: Sales Heatmap & Area Demand Analytics
+        {role==='supplier'?'Sales heatmap':'Analytics privacy'}
       </h2>
       {role === 'supplier' ? (
         <SupplierDemand token={token} />
@@ -37,11 +40,13 @@ export function AnalyticsHeatmapTab({ token, role }: Props) {
 }
 
 function Filters({
+  products,brands,
   filters,
   onChange,
   onApply,
   loading,
 }: {
+  products:{id:number;name:string}[];brands:{id:number;name:string}[];
   filters: DemandFilterOptions;
   onChange: (next: DemandFilterOptions) => void;
   onApply: (nextFilters: DemandFilterOptions) => void;
@@ -77,6 +82,10 @@ function Filters({
           className="px-2 py-1.5 border border-slate-300 rounded-lg"
         />
       </label>
+      <label className="grid gap-1">Product<select className="border p-2" value={filters.product_id||''} onChange={e=>onChange({...filters,product_id:e.target.value})}>
+        <option value="">All products</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <label className="grid gap-1">Brand<select className="border p-2" value={filters.brand_id||''} onChange={e=>onChange({...filters,brand_id:e.target.value})}>
+        <option value="">All brands</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
       <button
         onClick={() => onApply(filters)}
         disabled={loading}
@@ -100,6 +109,12 @@ function Filters({
 function SupplierDemand({ token }: { token: string }) {
   const [filters, setFilters] = useState<DemandFilterOptions>({});
   const [applied, setApplied] = useState<DemandFilterOptions>({});
+  const [products,setProducts]=useState<{id:number;name:string}[]>([]);
+  const [brands,setBrands]=useState<{id:number;name:string}[]>([]);
+  useEffect(()=>{
+    allPages('/supplier/products',token).then(setProducts).catch(e=>setErr(e.message));
+    apiRequest('/supplier/brands',{token}).then(setBrands).catch(e=>setErr(e.message));
+  },[token]);
   const [areas, setAreas] = useState<AreaDemandBucket[]>([]);
   const [threshold, setThreshold] = useState(2);
   const [loading, setLoading] = useState(false);
@@ -175,11 +190,11 @@ function SupplierDemand({ token }: { token: string }) {
           <div>
             <h3 className="font-medium text-slate-800">Area demand heatmap</h3>
             <p className="text-xs text-slate-500">
-              Negative sale movements in retailer shops. Areas with fewer than {threshold} shops are
+              Units sold by retailers. Areas with fewer than {threshold} shops are
               suppressed.
             </p>
           </div>
-          <Filters
+          <Filters products={products} brands={brands}
             filters={filters}
             onChange={setFilters}
             onApply={(nextFilters) => {
@@ -191,6 +206,7 @@ function SupplierDemand({ token }: { token: string }) {
           />
         </div>
 
+        <AreaMap areas={areas}/>
         {areas.length === 0 ? (
           <p className="text-sm text-slate-500">
             {loading ? 'Loading demand...' : 'No sales have been recorded for your products yet.'}

@@ -323,14 +323,13 @@ export interface InstalmentReceiptView {
 export function generateInvoice(
   token: string,
   role: string,
-  orderId: number,
-  dueDate?: string
+  orderId: number
 ) {
   const prefix = role === 'retailer' ? '/retailer' : '/supplier';
   return apiRequest<InvoiceView>(`${prefix}/orders/${orderId}/invoice`, {
     method: 'POST',
     token,
-    body: JSON.stringify({ due_date: dueDate || null }),
+    body: JSON.stringify({}),
   });
 }
 

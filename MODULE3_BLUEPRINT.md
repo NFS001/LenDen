@@ -1,5 +1,7 @@
 # LenDen Module 3 — Implementation Blueprint (`MODULE3_BLUEPRINT.md`)
 
+> Integration update, 14 December 2026. This is the original design reference. See [the integrated specification](spec.md#module-3--integrated-features) for the current migration chain, simulated payments, fixed credit terms and required agent and retailer inspection before automatic invoice issue.
+
 **Target Features:**
 - **Feature 13:** Sales Heatmap & Area Demand Analytics
 - **Feature 14:** Invoice Generation & Payment Reconciliation

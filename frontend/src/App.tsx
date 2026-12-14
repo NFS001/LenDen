@@ -1,3 +1,5 @@
+import { Finance } from './components/Finance';
+import { Wallet } from 'lucide-react';
 import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
 import { InvoicesPaymentsTab } from './components/InvoicesPaymentsTab';
 import { Map, ReceiptText } from 'lucide-react';
@@ -27,11 +29,11 @@ type TabKey =
   | 'products'
   | 'delivery'
   | 'complaints'
-  | 'analytics' | 'invoices' | 'returns';
+  | 'finance' | 'analytics' | 'invoices' | 'returns';
 
-const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','analytics','invoices','verification'];
+const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','finance','analytics','invoices','verification'];
 
-const supplierPages: TabKey[] = ['incoming','products','delivery','complaints','returns','analytics','invoices','verification'];
+const supplierPages: TabKey[] = ['incoming','products','delivery','complaints','returns','finance','analytics','invoices','verification'];
 function workspacePage(role:string): TabKey {
   const pages=role==='supplier'?supplierPages:retailerPages;
   return pages.find(key=>key===window.location.hash.slice(1)) ?? pages[0];
@@ -99,6 +101,7 @@ export function App() {
 
   const [health, setHealth] = useState<'checking' | 'ok' | 'down'>('checking');
   const [packCount, setPackCount] = useState(0);
+  const [financeOrder, setFinanceOrder]=useState('');
   const [tab, setTab] = useState<TabKey>('catalogue');
 
   const claims = parseJwtPayload(token);
@@ -139,6 +142,7 @@ export function App() {
 
   useEffect(() => {
     if (!token || !role) return;
+    if (role === 'agent') {setIsVerified(true);setTab('finance');return;}
     if (role === 'admin') {
       setIsVerified(true);
       setTab('verification');
@@ -180,6 +184,7 @@ export function App() {
     if ((role === 'retailer' || role === 'supplier') && isVerified && key !== tab) {
       window.history.pushState(null, '', '#' + key);
     }
+    setFinanceOrder('');
     setTab(key);
     window.scrollTo(0, 0);
   }
@@ -235,6 +240,7 @@ export function App() {
     { key: 'delivery', label: role === 'driver' ? 'My delivery route' : 'Deliveries', roles: ['retailer', 'supplier', 'driver'] },
     { key: 'drivers', label: 'Driver applications', roles: ['admin'] },
     { key: 'complaints', label: 'Complaints', roles: ['retailer', 'supplier', 'admin'] },
+    { key: 'finance', label: ['agent','admin'].includes(role)?'Inspections':'Credit ledger', roles: ['retailer','supplier','agent','admin'] },
     { key: 'invoices', label: 'Invoices & payments', roles: ['supplier','retailer'] },
     { key: 'analytics', label: role==='supplier'?'Sales heatmap':'Analytics privacy', roles: ['supplier','retailer'] },
     { key: 'returns', label: 'Returns', roles: ['retailer', 'supplier'] },
@@ -305,7 +311,7 @@ export function App() {
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
+                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, finance: Wallet, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
                 {t(item.label)}
                 {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
               </button>
@@ -324,13 +330,14 @@ export function App() {
             )}
             {(tab === 'catalogue' || (!isLockedUnverified && (tab === 'cart' || tab === 'orders'))) && (
               <CatalogueOrdersTab key={role} token={token} role={isLockedUnverified ? 'browser' : role}
-                view={tab} navigate={navigate} onPackCount={setPackCount} />
+                openLedger={id=>{navigate('finance');setFinanceOrder(String(id));}} view={tab} navigate={navigate} onPackCount={setPackCount} />
             )}
             {!isLockedUnverified && tab === 'inventory' && <InventoryTab token={token} />}
             {role==='supplier' && (tab==='products'||(!isLockedUnverified && tab==='incoming')) && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
             {!isLockedUnverified && tab === 'delivery' && (
               <DeliveryRoutingTab shopId={shopId} token={token} role={role} />
             )}
+            {!isLockedUnverified && tab==='finance' && <Finance initial={financeOrder} {...{token,role,demo}}/>}
             {!isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}
             {!isLockedUnverified && tab==='invoices' && <InvoicesPaymentsTab token={token} role={role} />}
             {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (

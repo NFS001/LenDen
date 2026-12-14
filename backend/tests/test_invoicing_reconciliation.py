@@ -9,7 +9,25 @@ from sqlalchemy.orm import Session
 from app.models.core import Business, Order, Product
 from app.models.invoicing import Invoice, InvoiceAdjustment, PaymentRecord
 from app.services.fulfilment import record_delivery_stage
-from test_workflows import fulfil, login, place
+from test_workflows import driver_login, fulfil, login, place
+
+
+def _inspect_for_invoice(demo, order, retailer, quantities):
+    # Feature 12 adds two independent confirmations to the Feature 14 fixture.
+    from scripts.seed_credit import actors, api
+    client, engine, password = demo
+    who = actors(client,engine,password)
+    oid = order["id"]
+    inspection = api(client,"PUT",f"/admin/orders/{oid}/inspection-agent",who["admin"],{"agent_id":who["agent"]})
+    witness, receipt = [], []
+    for line in inspection["lines"]:
+        units = quantities[line["product_id"]]
+        shortage = units < line["expected_units"]
+        witness.append(dict(allocation_id=line["allocation_id"],delivered=units,correct=units,
+                            observation="shortage" if shortage else "correct"))
+        receipt.append(dict(allocation_id=line["allocation_id"],accepted=units,reason="missing" if shortage else "accepted"))
+    api(client,"PUT",f"/agent/orders/{oid}/inspection",who["a"],dict(present=True,evidence="Signed delivery note",lines=witness))
+    api(client,"PUT",f"/retailer/orders/{oid}/inspection",retailer,dict(evidence="Retailer count",lines=receipt))
 
 
 def _prepare_delivered_order_with_receipt(demo):
@@ -53,20 +71,15 @@ def _prepare_delivered_order_with_receipt(demo):
         "/supplier/delivery-plans",
         headers=supplier,
         json={
-            "driver_reference": "Driver Inv",
+            "driver_id": 1,
             "delivery_date": approve_res.json()["expected_delivery"],
             "area": "Dhaka",
             "capacity_packs": 5,
-            "start_lat": 23.81,
-            "start_lng": 90.41,
             "stops": [{"order_id": order["id"], "latitude": 23.79, "longitude": 90.40}],
         },
     )
     assert plan.status_code == 201, plan.text
-    driver_token = client.post(
-        f"/supplier/delivery-plans/{plan.json()['id']}/driver-access", headers=supplier
-    ).json()["access_token"]
-    driver = {"Authorization": f"Bearer {driver_token}"}
+    driver = driver_login(demo)
     assert client.put(f"/driver/orders/{order['id']}/delivery/status", headers=driver, json={"stage": "on_route"}).status_code == 200
     assert client.put(f"/driver/orders/{order['id']}/delivery/status", headers=driver, json={"stage": "arrived"}).status_code == 200
     proof = client.put(
@@ -97,6 +110,7 @@ def _prepare_delivered_order_with_receipt(demo):
         json={"product_id": orange_id, "units": 6},
     )
     assert r2.status_code == 201, r2.text
+    _inspect_for_invoice(demo, order, retailer, {lime_id:18, orange_id:6})
     return retailer, supplier, order, r1.json(), r2.json(), lime_id, orange_id
 
 
@@ -385,19 +399,14 @@ def test_zero_unit_shortage_rounding_cap_and_overpaid_status(demo):
         "/supplier/delivery-plans",
         headers=supplier,
         json={
-            "driver_reference": "Driver Short",
+            "driver_id": 1,
             "delivery_date": expected_delivery,
             "area": "Dhaka",
             "capacity_packs": 5,
-            "start_lat": 23.81,
-            "start_lng": 90.41,
             "stops": [{"order_id": order["id"], "latitude": 23.79, "longitude": 90.40}],
         },
     ).json()
-    driver_token = client.post(
-        f"/supplier/delivery-plans/{plan['id']}/driver-access", headers=supplier
-    ).json()["access_token"]
-    driver = {"Authorization": f"Bearer {driver_token}"}
+    driver = driver_login(demo)
     client.put(f"/driver/orders/{order['id']}/delivery/status", headers=driver, json={"stage": "on_route"})
     client.put(f"/driver/orders/{order['id']}/delivery/status", headers=driver, json={"stage": "arrived"})
     # 0 units delivered for DEMO-LIME (complete shortage), 3 units delivered for DEMO-TEA.
@@ -419,6 +428,7 @@ def test_zero_unit_shortage_rounding_cap_and_overpaid_status(demo):
         json={"product_id": tea.id, "units": 3},
     ).json()
 
+    _inspect_for_invoice(demo, order, retailer, {lime.id:0, tea.id:3})
     # Invoicing succeeds even though lime_line had 0 units delivered (no DeliveryReceipt possible).
     inv = client.post(f"/supplier/orders/{order['id']}/invoice", headers=supplier, json={}).json()
     invoice_id = inv["invoice_id"]

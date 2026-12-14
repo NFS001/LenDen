@@ -30,6 +30,9 @@ def _seed_stock_movement(db, retailer_id, sku_id, kind, qty_change, recorded_at=
 
 def test_heatmap_aggregates_only_negative_sales_and_unknown_fallback(demo):
     client, engine, _ = demo
+    # Count only the sales explicitly arranged in this isolated test schema.
+    with engine.begin() as conn:
+        conn.execute(StockMovement.__table__.delete().where(StockMovement.movement_type=="sale"))
     supplier_a = login(demo, "supplier-a")
     supplier_b = login(demo, "supplier-b")
     retailer_a = login(demo, "retailer-a")
@@ -106,6 +109,8 @@ def test_heatmap_aggregates_only_negative_sales_and_unknown_fallback(demo):
 
 def test_single_shop_area_suppression_and_multi_shop_unlock(demo):
     client, engine, password = demo
+    with engine.begin() as conn:
+        conn.execute(StockMovement.__table__.delete().where(StockMovement.movement_type=="sale"))
     supplier_a = login(demo, "supplier-a")
 
     with Session(engine) as db, db.begin():
@@ -162,6 +167,9 @@ def test_single_shop_area_suppression_and_multi_shop_unlock(demo):
 
 def test_explicit_shop_to_supplier_opt_in_and_revocation(demo):
     client, engine, _ = demo
+    # Count only the sales explicitly arranged in this isolated test schema.
+    with engine.begin() as conn:
+        conn.execute(StockMovement.__table__.delete().where(StockMovement.movement_type=="sale"))
     retailer_a = login(demo, "retailer-a")
     supplier_a = login(demo, "supplier-a")
     supplier_b = login(demo, "supplier-b")

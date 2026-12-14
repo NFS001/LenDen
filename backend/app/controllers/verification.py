@@ -70,7 +70,7 @@ def admin(account: Account) -> Business:
 
 
 def applicant(account: Account) -> Business:
-    if account.role == "admin":
+    if account.role not in {"retailer", "supplier"}:
         raise HTTPException(403, "A retailer or supplier account is required.")
     return account
 
@@ -687,7 +687,7 @@ def list_queue(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    query = select(Business).where(Business.role != "admin", Business.registration_mode == registration_mode())
+    query = select(Business).where(Business.role.in_(["retailer", "supplier"]), Business.registration_mode == registration_mode())
     if status:
         query = query.where(Business.verification_status == status)
     rows = session.scalars(
@@ -719,7 +719,7 @@ def download_document(
         .where(
             VerificationDocument.id == document_id,
             VerificationDocument.business_id == business_id,
-            Business.role != "admin",
+            Business.role.in_(["retailer", "supplier"]),
             Business.registration_mode == registration_mode(),
         )
     )
@@ -747,7 +747,7 @@ def decide_application(
 ):
     business = session.scalar(
         select(Business)
-        .where(Business.id == business_id, Business.role != "admin", Business.registration_mode == registration_mode())
+        .where(Business.id == business_id, Business.role.in_(["retailer", "supplier"]), Business.registration_mode == registration_mode())
         .with_for_update()
     )
     if business is None:
@@ -819,7 +819,7 @@ def decide_identity_update(
 ):
     business = session.scalar(
         select(Business)
-        .where(Business.id == business_id, Business.role != "admin", Business.registration_mode == registration_mode())
+        .where(Business.id == business_id, Business.role.in_(["retailer", "supplier"]), Business.registration_mode == registration_mode())
         .with_for_update()
     )
     if business is None or not business.pending_identity_update:

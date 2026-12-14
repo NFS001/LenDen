@@ -1,6 +1,6 @@
 # LenDen
 
-**LenDen** is a multi-supplier B2B grocery procurement and stock intelligence platform for independent retailers in Bangladesh. This repository covers **Module 1** (Onboarding, Store Inventory, Catalogue, Procurement, Supplier Products/Promotions) and **Module 2** (Order Fulfilment, Route Planning, Driver Accounts and Dispatch & Proof of Delivery, Complaints, and Returns).
+**LenDen** is a multi-supplier B2B grocery procurement and stock intelligence platform for independent retailers in Bangladesh. This repository covers **Module 1** (Onboarding, Store Inventory, Catalogue, Procurement, Supplier Products/Promotions) and **Module 2** (Order Fulfilment, Route Planning, Driver Accounts and Dispatch & Proof of Delivery, Complaints, and Returns). **Module 3** adds simulated payments, the credit ledger, sales analytics and invoicing.
 
 ## Run the isolated demo
 
@@ -30,9 +30,9 @@ LenDen/
 │   │   ├── core/                # Database connection & JWT/Argon2 auth dependencies
 │   │   ├── models/              # SQLAlchemy ORM models
 │   │   ├── views/               # Pydantic request & response schemas
-│   │   ├── controllers/         # FastAPI route handlers (Features 1–10)
+│   │   ├── controllers/         # FastAPI route handlers (Features 1–14)
 │   │   └── services/            # Domain & business logic
-│   ├── migrations/              # Unified Alembic migrations (head: profile_photos_0015)
+│   ├── migrations/              # Unified Alembic migrations (head: ledger_0007)
 │   ├── scripts/                 # Seed & local test runner scripts
 │   ├── tests/                   # Pytest integration suite
 │   ├── alembic.ini
@@ -44,7 +44,7 @@ LenDen/
 │   ├── src/
 │   │   ├── api.ts               # Typed API client (/api proxy)
 │   │   ├── App.tsx              # Role-based navigation & verification lock
-│   │   └── components/          # UI tabs for Features 1–10
+│   │   └── components/          # UI tabs for Features 1–14
 │   └── vite.config.ts
 ├── compose.yaml                 # Docker Compose configuration
 ├── INTEGRATION_NOTES.md
@@ -150,3 +150,12 @@ Each test creates an isolated temporary schema, runs Alembic migrations + seeds,
 Refresh backend dependencies from `backend/requirements.txt` and run `python -m alembic upgrade head` from the backend environment. Docker users should rebuild the API image. Existing accounts use initials until they choose a photo. Click the avatar to manage it.
 
 Verified suppliers can open Incoming Orders, My Products, Complaints and Returns directly. Retailers also have separate Complaints and Returns pages. Search or filter first, then select **Export CSV** to download the visible results. See [the specification](spec.md#account-photos-and-daily-workspaces) for permissions and photo limits.
+
+### Module 3 walkthrough
+
+Reinstall backend requirements (including ReportLab) and run `python -m alembic upgrade head` from backend, or rebuild the demo API. Start from main or an empty database. Standalone Module 3 development databases may have a different migration history.
+
+1. As a retailer, place an order, open My Orders, expand it and select **Ledger & payments**. Simulate an advance before dispatch.
+2. Accept the order as supplier and assign a driver. As admin, use **Inspections** to create a distinct agent and assign the order ID. The driver records proof as usual.
+3. Sign in with the agent email and password to submit witnessed counts. As retailer, confirm in **Credit ledger**. Complete delivery releases the simulated advance. Pay the simulated balance there.
+4. Use **Invoices & payments** for official records. Simulated amounts are excluded. See [spec.md](spec.md#module-3--integrated-features) for credit, analytics privacy, corrections and limitations.

@@ -768,3 +768,72 @@ test('complaint search and CSV respect the current selection',async ({page})=>{
   await page.goBack();
   await expect(page.getByRole('heading',{name:'Complaints',exact:true})).toBeVisible();
 });
+
+test('simulated advance through witnessed delivery and invoice',async ({page,request})=>{
+  test.setTimeout(70000);
+  async function headers(email:string){
+    const response=await request.post('/api/auth/login',{data:{email,password}});
+    return {Authorization:'Bearer '+(await response.json()).access_token};
+  }
+  const retailer=await headers('retailer-a@demo.lenden.invalid');
+  const supplier=await headers('supplier-a@demo.lenden.invalid');
+  const admin=await headers('admin@example.com');
+  const product=(await (await request.get('/api/catalogue/products?search=DEMO-LIME',{headers:retailer})).json()).items[0];
+  const order=(await (await request.post('/api/retailer/orders',{headers:retailer,data:{
+    request_id:crypto.randomUUID(),items:[{product_id:product.id,quantity:2}]}})).json())[0];
+  const day=new Date(Date.now()+86400000*9).toISOString().slice(0,10);
+  await login(page,'Retailer');
+  await button(page,'Credit ledger').click();
+  await page.getByLabel('Select order').selectOption(String(order.id));
+  await page.getByLabel('Advance (BDT)').fill('50');
+  await button(page,'Simulate payment').click();
+  await expect(page.locator('.fin-demo')).toContainText('Held');
+  await expect(await request.post('/api/supplier/orders/'+order.id+'/fulfilment',{headers:supplier,
+    data:{expected_delivery:day,items:[{item_id:order.items[0].id,confirmed_packs:2}]}})).toBeOK();
+  await expect(await request.post('/api/supplier/delivery-plans',{headers:supplier,data:{
+    driver_id:1,capacity_packs:2,area:'Dhaka',delivery_date:day,stops:[{order_id:order.id}]}})).toBeOK();
+  const email='agent'+Date.now()+'@example.com';
+  const create=await request.post('/api/admin/inspection-agents',{headers:admin,data:{email,password,name:'Test agent'}});
+  await expect(create).toBeOK();
+  await expect(await request.put('/api/admin/orders/'+order.id+'/inspection-agent',{headers:admin,data:{agent_id:(await create.json()).id}})).toBeOK();
+  const driver={Authorization:'Bearer '+(await (await request.post('/api/driver/login',{data:{phone:'01700000001',password}})).json()).access_token};
+  const base='/api/driver/orders/'+order.id+'/delivery/';
+  for(const stage of ['on_route','arrived'])await expect(await request.put(base+'status',{headers:driver,data:{stage}})).toBeOK();
+  await expect(await request.put(base+'proof',{headers:driver,data:{recipient:'Test shop',quantities:[{line_id:order.items[0].id,product_id:product.id,units:24}]}})).toBeOK();
+  await button(page,'Sign out').click();
+  await page.locator('#auth-email').fill(email);
+  await page.locator('#auth-password').fill(password);
+  await page.locator('form button[type=submit]').click();
+  await page.getByLabel('Select order').selectOption(String(order.id));
+  await page.getByLabel('Evidence').fill('Counted at shop');
+  await page.getByLabel('I witnessed this delivery').check();
+  await button(page,'Submit inspection').click();
+  await expect(page.getByText(/Inspection recorded/)).toBeVisible();
+  await button(page,'Sign out').click();
+  await login(page,'Retailer');
+  await button(page,'Credit ledger').click();
+  await page.getByLabel('Select order').selectOption(String(order.id));
+  await page.getByLabel('Evidence').fill('All goods received');
+  await button(page,'Confirm receipt and issue invoice').click();
+  await expect(page.locator('.fin-demo')).toContainText('Released');
+  await page.getByLabel('Balance payment (BDT)').fill('190');
+  await button(page,'Simulate payment').click();
+  await expect(page.locator('.fin-demo')).toContainText('৳0.00');
+  await button(page,'Invoices & payments').click();
+  await expect(page.locator('.module-three')).toContainText('INV-');
+  await button(page,'Analytics privacy').click();
+  await expect(page.locator('.module-three')).toBeVisible();
+});
+
+test('supplier sees aggregate demand map and finance navigation',async ({page})=>{
+  await page.route('**/supplier/analytics/heatmap*',route=>route.fulfill({json:{min_shops_threshold:2,areas:[
+    {area:'Mirpur',suppressed:false,intensity:1,distinct_shop_count:3,total_units_sold:26,movement_count:4},
+    {area:'Uttara',suppressed:true}
+  ]}}));
+  await login(page,'Supplier');
+  await button(page,'Sales heatmap').click();
+  await expect(page.locator('figure .leaflet-interactive')).toHaveCount(1);
+  await expect(page.getByRole('combobox',{name:'Brand',exact:true})).toBeVisible();
+  await button(page,'Credit ledger').click();
+  await expect(page.getByLabel('Select order')).toBeVisible();
+});

@@ -14,6 +14,7 @@ from app.models.core import (
     Product,
 )
 from app.models.delivery import DeliveryProof
+from app.models import ledger
 from app.models.invoicing import Invoice, InvoiceAdjustment, InvoiceItem, PaymentRecord
 from app.models.inventory import Base as InventoryBase, StockBalance, StockItem, StockMovement
 from app.models.returns import DeliveryReceipt, ReturnCase

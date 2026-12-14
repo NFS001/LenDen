@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiRequest } from '../api';
+import { allPages } from './workspaceTools';
 import type { InvoiceStatus, InvoiceView, PaymentRecordSummary } from '../api';
 import {
   applyInvoiceAdjustment,
@@ -57,7 +57,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
   const [selected, setSelected] = useState<InvoiceView | null>(null);
   const [deliveredOrders, setDeliveredOrders] = useState<any[]>([]);
-  const [dueDate, setDueDate] = useState('');
+
   const [unmatched, setUnmatched] = useState<PaymentRecordSummary[]>([]);
   const [selectedPayments, setSelectedPayments] = useState<number[]>([]);
   const [returnCaseId, setReturnCaseId] = useState('');
@@ -68,8 +68,14 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   async function loadInvoices(nextStatus = status) {
     setErr(null);
     try {
-      const page = await fetchInvoices(token, role, nextStatus);
-      setInvoices(page.items);
+      const page = await fetchInvoices(token, role, nextStatus,1,100);
+      const rows = [...page.items];
+      for(let n=2; rows.length<page.total; n++){
+        const more = await fetchInvoices(token,role,nextStatus,n,100);
+        if(!more.items.length)break;
+        rows.push(...more.items);
+      }
+      setInvoices(rows);
     } catch (e: any) {
       setErr(e.message);
     }
@@ -78,9 +84,9 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   async function loadOrders() {
     try {
       const prefix = role === 'retailer' ? '/retailer' : '/supplier';
-      const page = await apiRequest<any>(`${prefix}/orders?page_size=50`, { token });
+      const rows = await allPages(prefix+"/orders",token);
       setDeliveredOrders(
-        (page.items || []).filter((o: any) => o.delivery_stage === 'delivered_in_inspection')
+        rows.filter((o: any) => o.delivery_stage === 'delivered_in_inspection')
       );
     } catch {
       setDeliveredOrders([]);
@@ -116,10 +122,10 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
 
   async function createInvoice(orderId: number) {
     await run(async () => {
-      const invoice = await generateInvoice(token, role, orderId, dueDate || undefined);
+      const invoice = await generateInvoice(token, role, orderId);
       setMsg(`Invoice ${invoice.invoice_number} is ready for order #${orderId}.`);
       setSelected(invoice);
-      setDueDate('');
+
       await loadInvoices();
     });
   }
@@ -183,10 +189,10 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="module-three space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-slate-900">
-          Feature 14: Invoices & Payment Reconciliation
+          Invoices & Payment Reconciliation
         </h2>
         <button
           onClick={() => {
@@ -212,21 +218,11 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         <div>
           <h3 className="font-medium text-slate-800">Generate invoice from a delivered order</h3>
           <p className="text-xs text-slate-500">
-            Only orders that reached delivery inspection with confirmed receipts can be invoiced.
+            An invoice is issued automatically after the agent and retailer confirm inspection. The balance is due 14 days later.
             Generating twice returns the same immutable invoice.
           </p>
         </div>
-        <div className="flex flex-wrap items-end gap-2 text-xs">
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-600">Due date (optional)</span>
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="px-2 py-1.5 border border-slate-300 rounded-lg"
-            />
-          </label>
-        </div>
+
         {deliveredOrders.length === 0 ? (
           <p className="text-sm text-slate-500">
             No delivered order is waiting for an invoice.

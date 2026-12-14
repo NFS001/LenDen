@@ -114,6 +114,7 @@ def render_invoice_pdf(invoice, items, adjustments, verified_payments) -> bytes:
             ["Offer discount", money(invoice.discount_amount)],
             ["Subtotal", money(invoice.subtotal_amount)],
             ["Return adjustments", money(invoice.adjustment_total)],
+            ["Receipt quantity corrections", money(invoice.net_total + invoice.adjustment_total - invoice.subtotal_amount)],
             ["Net total", money(invoice.net_total)],
             ["Verified paid", money(invoice.paid_amount)],
             [

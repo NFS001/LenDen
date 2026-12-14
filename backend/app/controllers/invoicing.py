@@ -35,13 +35,15 @@ def pdf_response(content: bytes, filename: str) -> Response:
 
 @router.post("/supplier/orders/{order_id}/invoice", response_model=InvoiceView, status_code=201)
 def supplier_invoice(order_id: PathID, data: InvoiceGenerateRequest, session: Database, supplier: Supplier):
-    invoice = service.generate_invoice(session, supplier, order_id, data.due_date)
+    invoice = service.generate_invoice(session, supplier, order_id)
+    session.commit()
     return service.invoice_view(invoice)
 
 
 @router.post("/retailer/orders/{order_id}/invoice", response_model=InvoiceView, status_code=201)
 def retailer_invoice(order_id: PathID, data: InvoiceGenerateRequest, session: Database, retailer: Retailer):
-    invoice = service.generate_invoice(session, retailer, order_id, data.due_date)
+    invoice = service.generate_invoice(session, retailer, order_id)
+    session.commit()
     return service.invoice_view(invoice)
 
 

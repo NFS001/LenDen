@@ -12,7 +12,6 @@ PaymentId = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 class InvoiceGenerateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    due_date: date | None = None
 
 
 class InvoiceAdjustmentCreate(BaseModel):
@@ -100,6 +99,7 @@ class InvoiceView(BaseModel):
     discount_amount: Decimal
     subtotal_amount: Decimal
     adjustment_total: Decimal
+    quantity_correction_total: Decimal
     net_total: Decimal
     paid_amount: Decimal
     balance_due: Decimal

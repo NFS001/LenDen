@@ -893,5 +893,11 @@
   "Sort by": "সাজান",
   "{} shown · CSV includes these results": "{}টি দেখানো হচ্ছে · এগুলোই CSV ফাইলে থাকবে",
   "Name A–Z": "নাম ক–হ",
-  "handed_over": "হস্তান্তরিত"
+  "handed_over": "হস্তান্তরিত",
+  "Inspections": "পরিদর্শন",
+  "Credit ledger": "বাকির হিসাব",
+  "Sales heatmap": "এলাকাভিত্তিক বিক্রি",
+  "Analytics privacy": "তথ্যের গোপনীয়তা",
+  "Invoices & payments": "চালান ও পেমেন্ট",
+  "Ledger & payments": "বাকির হিসাব ও পেমেন্ট"
 }

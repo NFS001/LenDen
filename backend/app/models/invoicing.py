@@ -21,6 +21,7 @@ from app.models.core import Base, MONEY, PERCENT
 class Invoice(Base):
     __tablename__ = "invoices"
     __table_args__ = (
+        UniqueConstraint("supplier_order_id"),
         CheckConstraint("currency = 'BDT'", name="ck_invoices_currency"),
         CheckConstraint(
             "gross_amount >= 0 AND discount_amount >= 0 AND subtotal_amount >= 0 "
@@ -36,7 +37,7 @@ class Invoice(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     invoice_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     supplier_order_id: Mapped[int] = mapped_column(
-        ForeignKey("orders.id"), unique=True, nullable=False, index=True
+        ForeignKey("orders.id"), nullable=False, index=True
     )
     retailer_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), nullable=False, index=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), nullable=False, index=True)
