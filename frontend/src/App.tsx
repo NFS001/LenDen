@@ -1,3 +1,6 @@
+import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
+import { InvoicesPaymentsTab } from './components/InvoicesPaymentsTab';
+import { Map, ReceiptText } from 'lucide-react';
 import { DriverReviews } from './components/Fleet';
 import { useEffect, useState } from 'react';
 import { apiRequest, parseJwtPayload } from './api';
@@ -24,11 +27,11 @@ type TabKey =
   | 'products'
   | 'delivery'
   | 'complaints'
-  | 'returns';
+  | 'analytics' | 'invoices' | 'returns';
 
-const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','verification'];
+const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','analytics','invoices','verification'];
 
-const supplierPages: TabKey[] = ['incoming','products','delivery','complaints','returns','verification'];
+const supplierPages: TabKey[] = ['incoming','products','delivery','complaints','returns','analytics','invoices','verification'];
 function workspacePage(role:string): TabKey {
   const pages=role==='supplier'?supplierPages:retailerPages;
   return pages.find(key=>key===window.location.hash.slice(1)) ?? pages[0];
@@ -232,6 +235,8 @@ export function App() {
     { key: 'delivery', label: role === 'driver' ? 'My delivery route' : 'Deliveries', roles: ['retailer', 'supplier', 'driver'] },
     { key: 'drivers', label: 'Driver applications', roles: ['admin'] },
     { key: 'complaints', label: 'Complaints', roles: ['retailer', 'supplier', 'admin'] },
+    { key: 'invoices', label: 'Invoices & payments', roles: ['supplier','retailer'] },
+    { key: 'analytics', label: role==='supplier'?'Sales heatmap':'Analytics privacy', roles: ['supplier','retailer'] },
     { key: 'returns', label: 'Returns', roles: ['retailer', 'supplier'] },
     { key: 'verification', label: role === 'admin' ? 'Review applications' : 'Business verification', roles: ['retailer', 'supplier', 'admin'] },
   ];
@@ -300,7 +305,7 @@ export function App() {
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
+                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
                 {t(item.label)}
                 {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
               </button>
@@ -326,6 +331,8 @@ export function App() {
             {!isLockedUnverified && tab === 'delivery' && (
               <DeliveryRoutingTab shopId={shopId} token={token} role={role} />
             )}
+            {!isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}
+            {!isLockedUnverified && tab==='invoices' && <InvoicesPaymentsTab token={token} role={role} />}
             {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (
               <ComplaintsReturnsTab key={tab} section={tab} token={token} role={role} />
             )}

@@ -11,3 +11,4 @@ argon2-cffi==25.1.0
 python-multipart==0.0.34
 email-validator==2.4.0
 Pillow==13.0.0
+reportlab>=4.2.0,<5.0.0
