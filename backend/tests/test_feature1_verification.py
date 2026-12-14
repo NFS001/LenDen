@@ -872,17 +872,15 @@ def test_supplier_rep_without_pricing_blocked_from_financial_return_approvals(de
         "/supplier/delivery-plans",
         headers=rep_h,
         json={
-            "driver_reference": "Driver 1",
+            "driver_id": 1,
             "delivery_date": order["expected_delivery"],
             "area": "Dhaka",
             "capacity_packs": 2,
-            "start_lat": 23.81,
-            "start_lng": 90.4,
             "stops": [{"order_id": order["id"], "latitude": 23.79, "longitude": 90.4}],
         },
     ).json()
-    access = client.post(f"/supplier/delivery-plans/{plan['id']}/driver-access", headers=rep_h).json()
-    drv = {"Authorization": "Bearer " + access["access_token"]}
+    from test_workflows import driver_login
+    drv = driver_login(demo)
     line = order["items"][0]["id"]
     client.put(f"/driver/orders/{order['id']}/delivery/status", headers=drv, json={"stage": "on_route"})
     client.put(f"/driver/orders/{order['id']}/delivery/status", headers=drv, json={"stage": "arrived"})
@@ -921,6 +919,9 @@ def test_registration_location_by_role(demo, role):
         assert client.post("/auth/register", json=dict(data, location=invalid)).status_code == 422
     assert client.post("/auth/register", json=dict(data, invite_code="STAFF")).status_code == 422
     response = client.post("/auth/register", json=data)
+    if role=="supplier":
+        assert response.status_code==422
+        return
     assert response.status_code == 201, response.text
     with Session(engine) as db:
         shop = db.get(Business, response.json()["id"])

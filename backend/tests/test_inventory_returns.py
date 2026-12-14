@@ -52,6 +52,12 @@ def test_return_lifecycle(demo, delivery, remedy, damaged, expected):
     case = client.post("/retailer/returns", headers=retailer, json=data)
     assert case.status_code == 201, case.text
     key = case.json()["id"]
+    path = "/retailer/returnable-receipts"
+    options = client.get(path, headers=retailer).json()
+    option = next(row for row in options if row["receipt_id"] == receipt["receipt_id"])
+    assert option["remaining"] == 12 and option["order_id"] == order_id
+    assert option["product_name"] == case.json()["product_name"]
+    assert all(row["receipt_id"] != receipt["receipt_id"] for row in client.get(path, headers=foreign).json())
     assert client.post("/retailer/returns", headers=retailer, json=data).json()["id"] == key
     if damaged:
         assert client.post("/retailer/returns", headers=retailer, json=dict(data, request_id=str(uuid4()))).status_code == 409

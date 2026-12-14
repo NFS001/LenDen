@@ -1,8 +1,10 @@
+import { DriverReviews } from './components/Fleet';
 import { useEffect, useState } from 'react';
 import { apiRequest, parseJwtPayload } from './api';
-import { Store, ClipboardList, ShoppingCart, ShoppingBasket, PackageOpen, Truck, ShieldCheck, Boxes, MessagesSquare, Languages, LogOut } from 'lucide-react';
+import { RotateCcw, ClipboardList, ShoppingCart, ShoppingBasket, PackageOpen, Truck, ShieldCheck, Boxes, MessagesSquare, Languages, LogOut } from 'lucide-react';
 import { useLocale } from './locale';
-import { shopCode } from './components/shopCode';
+import { AccountBadge } from './components/ProfilePhoto';
+import './components/workspace.css';
 import { AuthPanel } from './components/AuthPanel';
 import { VerificationTab } from './components/VerificationTab';
 import { CatalogueOrdersTab } from './components/CatalogueOrdersTab';
@@ -12,19 +14,24 @@ import { DeliveryRoutingTab } from './components/DeliveryRoutingTab';
 import { ComplaintsReturnsTab } from './components/ComplaintsReturnsTab';
 
 type TabKey =
+  | 'drivers'
   | 'verification'
   | 'catalogue'
   | 'orders'
   | 'cart'
   | 'inventory'
-  | 'supplier'
+  | 'incoming'
+  | 'products'
   | 'delivery'
-  | 'complaints_returns';
+  | 'complaints'
+  | 'returns';
 
-const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints_returns','verification'];
+const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','verification'];
 
-function retailerPage(): TabKey {
-  return retailerPages.find(key => key === window.location.hash.slice(1)) ?? 'catalogue';
+const supplierPages: TabKey[] = ['incoming','products','delivery','complaints','returns','verification'];
+function workspacePage(role:string): TabKey {
+  const pages=role==='supplier'?supplierPages:retailerPages;
+  return pages.find(key=>key===window.location.hash.slice(1)) ?? pages[0];
 }
 
 function LenDenMark() {
@@ -147,10 +154,8 @@ export function App() {
         setIsVerified(Boolean(s.verified));
         if (!s.verified) {
           setTab('verification');
-        } else if (role === 'supplier') {
-          setTab('supplier');
-        } else if (role === 'retailer') {
-          setTab(retailerPage());
+        } else if (role === 'supplier' || role === 'retailer') {
+          setTab(workspacePage(role));
         }
       })
       .catch(() => {
@@ -162,14 +167,14 @@ export function App() {
   }, [role, token]);
 
   useEffect(() => {
-    if (role !== 'retailer' || !isVerified) return;
-    const syncPage = () => setTab(retailerPage());
+    if ((role !== 'retailer' && role !== 'supplier') || !isVerified) return;
+    const syncPage = () => setTab(workspacePage(role));
     window.addEventListener('hashchange', syncPage);
     return () => window.removeEventListener('hashchange', syncPage);
   }, [role, isVerified]);
 
   function navigate(key: TabKey) {
-    if (role === 'retailer' && isVerified && key !== tab) {
+    if ((role === 'retailer' || role === 'supplier') && isVerified && key !== tab) {
       window.history.pushState(null, '', '#' + key);
     }
     setTab(key);
@@ -193,12 +198,12 @@ export function App() {
     setDriverMode(false);
   }
 
-  function handleDriverToken(driverToken: string) {
+  function handleDriverToken(driverToken: string, name: string) {
     localStorage.setItem('lenden_token', driverToken);
-    localStorage.setItem('lenden_email', 'Driver Assignment');
+    localStorage.setItem('lenden_email', name);
     localStorage.setItem('lenden_driver_mode', 'true');
     setToken(driverToken);
-    setEmail('Driver Assignment');
+    setEmail(name);
     setDriverMode(true);
     setTab('delivery');
   }
@@ -222,9 +227,12 @@ export function App() {
     { key: 'cart', label: 'My Cart', roles: ['retailer'] },
     { key: 'orders', label: 'My Orders', roles: ['retailer'] },
     { key: 'inventory', label: 'Stock & receipts', roles: ['retailer'] },
-    { key: 'supplier', label: 'Products & fulfilment', roles: ['supplier'] },
+    { key: 'incoming', label: 'Incoming Orders', roles: ['supplier'] },
+    { key: 'products', label: 'My Products', roles: ['supplier'] },
     { key: 'delivery', label: role === 'driver' ? 'My delivery route' : 'Deliveries', roles: ['retailer', 'supplier', 'driver'] },
-    { key: 'complaints_returns', label: 'Complaints & returns', roles: ['retailer', 'supplier', 'admin'] },
+    { key: 'drivers', label: 'Driver applications', roles: ['admin'] },
+    { key: 'complaints', label: 'Complaints', roles: ['retailer', 'supplier', 'admin'] },
+    { key: 'returns', label: 'Returns', roles: ['retailer', 'supplier'] },
     { key: 'verification', label: role === 'admin' ? 'Review applications' : 'Business verification', roles: ['retailer', 'supplier', 'admin'] },
   ];
 
@@ -232,7 +240,7 @@ export function App() {
   const isLockedUnverified = (role === 'retailer' || role === 'supplier') && isVerified === false;
   const visibleTabs = tabs.filter((t) => {
     if (!t.roles.includes(role)) return false;
-    if (isLockedUnverified && !['verification', 'catalogue', 'supplier'].includes(t.key)) return false;
+    if (isLockedUnverified && !['verification', 'catalogue', 'products'].includes(t.key)) return false;
     return true;
   });
 
@@ -278,8 +286,7 @@ export function App() {
       ) : (
         <div className="workspace-layout">
           <nav aria-label="Workspace" className="workspace-nav">
-            <div className="nav-account"><Store size={21}/><strong>{t(role)}</strong><small>{email}</small>
-              {role === 'retailer' && shopId && <small>{t('Shop ID')} · {shopCode(shopId)}</small>}</div>
+            <AccountBadge key={token} role={role} token={token} email={email} shopId={shopId}/>
             {visibleTabs.map((item) => (
               <button
                 key={item.key}
@@ -293,7 +300,7 @@ export function App() {
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, supplier: PackageOpen, delivery: Truck, verification: ShieldCheck, complaints_returns: MessagesSquare }[item.key]; return <Icon size={18}/>; })()}
+                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
                 {t(item.label)}
                 {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
               </button>
@@ -306,6 +313,7 @@ export function App() {
                 {t(role === 'retailer' ? 'Browse products while verification is pending. Approval unlocks ordering.' : 'Prepare product drafts while verification is pending. Approval unlocks publishing.')}
               </div>
             )}
+            {tab === 'drivers' && role === 'admin' && <DriverReviews token={token}/>}
             {tab === 'verification' && (
               <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
             )}
@@ -314,12 +322,12 @@ export function App() {
                 view={tab} navigate={navigate} onPackCount={setPackCount} />
             )}
             {!isLockedUnverified && tab === 'inventory' && <InventoryTab token={token} />}
-            {tab === 'supplier' && <SupplierTab token={token} draftOnly={isLockedUnverified} />}
+            {role==='supplier' && (tab==='products'||(!isLockedUnverified && tab==='incoming')) && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
             {!isLockedUnverified && tab === 'delivery' && (
-              <DeliveryRoutingTab shopId={shopId} token={token} role={role} onUseDriverToken={handleDriverToken} />
+              <DeliveryRoutingTab shopId={shopId} token={token} role={role} />
             )}
-            {!isLockedUnverified && tab === 'complaints_returns' && (
-              <ComplaintsReturnsTab token={token} role={role} />
+            {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (
+              <ComplaintsReturnsTab key={tab} section={tab} token={token} role={role} />
             )}
           </main>
         </div>

@@ -100,7 +100,7 @@ export function DeliveryReceipts({token, refresh, revision}: {
           <ClipboardCheck size={16}/>{saving===key ? t('Saving…') : t('Add to stock')}
         </button>
         {count && !valid && <small role="alert">{t('Enter a whole number from 1 to {}.',row.limit)}</small>}
-        {valid && Number(count)<row.limit && <small role="status">{t('Short by {} {}. Report missing goods in Complaints & returns.',row.limit-Number(count),unit)}</small>}
+        {valid && Number(count)<row.limit && <small role="status">{t('Short by {} {}. Report missing goods in Complaints.',row.limit-Number(count),unit)}</small>}
       </form>;
     })}
     {rows && <div className="receipt-history">

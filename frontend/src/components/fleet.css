@@ -1,0 +1,89 @@
+.fleet { color:var(--forest); font-size:14px; min-width:0; overflow-wrap:anywhere }
+.fleet.dispatch { padding:clamp(14px,2vw,22px); background:#f3f6ec; border:1px solid #d5dfcc; border-radius:18px }
+.fleet :is(h3,summary,button),.fleet-title,.fleet-invite,.fleet-person,.fleet-vehicle,.fleet-load { display:flex; align-items:center; gap:9px }
+.fleet-title,.fleet-person { flex-wrap:wrap; justify-content:space-between }
+.fleet h3 { font-size:19px; font-weight:650; letter-spacing:-.025em }
+.fleet :is(summary,button) { cursor:pointer; font-weight:600; min-height:42px }
+.fleet summary { padding-block:6px }
+.fleet summary::after {content:'+'; margin-left:auto; font-size:19px}
+.fleet details[open]>summary::after,.driver-join[open]>summary::after {content:'−'}
+.fleet button { background:#fffef9; color:var(--forest); border:1px solid #cbd7c8; padding:8px 14px; border-radius:10px; justify-content:center; font-size:13px }
+.fleet button.fleet-primary {background:var(--forest); color:white; border-color:var(--forest)}
+.fleet button:hover:enabled {background:#e0ecdd}
+.fleet button.fleet-primary:hover:enabled {background:#103a2a}
+.fleet button:disabled {opacity:.48;cursor:default}
+.fleet p { font-size:13px; color:#51645a; margin-block:4px; line-height:1.5 }
+.fleet p[role=alert] { color:#982e15 }
+.fleet :is(small,.fleet-title span) { font-size:12px; color:#526656 }
+.fleet-routes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:12px; margin-block:14px }
+.fleet-routes article { background:#fffefa; padding:16px; border:1px solid #d8dfd3; border-radius:14px; display:grid; gap:10px; align-content:start; min-width:0 }
+.fleet-routes ol {list-style:decimal; padding-left:20px; max-height:150px; overflow:auto }
+.fleet-routes li {padding:2px 0 2px 3px}
+.fleet-routes li::marker {color:#63866a;font-weight:bold}
+.fleet-vehicle {border-top:1px solid #e5e8de; padding-top:10px}
+.fleet-vehicle p {margin:0}
+.fleet-load {font-size:13px; margin-bottom:4px; flex-wrap:wrap }
+.fleet-load progress {flex:1; min-width:60px; height:10px; accent-color:var(--forest)}
+.fleet-person,.fleet details,.driver-join { border-top:1px solid #d5dfcc; padding-top:8px; margin-top:12px }
+.fleet-invite {align-items:end; flex-wrap:wrap}
+.fleet-invite label {flex:1; min-width:140px}
+.fleet-code,.fleet-empty { background:#fff4d8; border-radius:10px; padding:12px; margin:12px 0 }
+.fleet label { display:grid; gap:5px; font-size:13px; min-width:0; font-weight:550 }
+.fleet :is(input,select) { display:block; width:100%; padding:9px; min-height:43px; border:1px solid #c9d5c5; border-radius:9px; color:var(--forest); background:#fff; min-width:0; font-size:14px }
+.fleet input::file-selector-button { margin-right:10px; font-weight:600; cursor:pointer }
+.fleet-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fleet-fields :is(p,.field-wide) {grid-column:1/-1}
+.fleet form .fleet-title { margin-top:12px }
+#route-editor > div {min-width:0}
+@media(max-width:600px){
+  .fleet-fields,#route-editor form.grid {grid-template-columns:minmax(0,1fr)}
+  .fleet :is(input,select) {font-size:16px}
+  .fleet-invite button {width:100%}
+  #route-editor > div {padding:13px}
+}
+
+.route-body {display:grid;gap:10px;min-width:0}
+.suggestion-map .pin-map {height:184px}
+.suggestion-map .pin-frame {margin:0 0 3px}
+.suggestion-map .route-dot {display:grid;place-items:center;background:#174d39;color:white;border-radius:15px;border:2px solid white;box-shadow:0 1px 4px #18392270;font-weight:bold}
+.fleet-load progress::-webkit-progress-bar {background:#e5ecdf;border-radius:5px}
+.fleet-load progress::-webkit-progress-value {background:#1d694a;border-radius:5px}
+.fleet-load progress {appearance:none;border:0;border-radius:5px;height:7px}
+@media(min-width:850px){
+  .fleet-routes article.route-card:only-child {grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px}
+  .route-card:only-child .suggestion-map {order:2}
+}
+
+.planner-tabs,.driver-notices {display:flex;flex-wrap:wrap;gap:8px}
+.planner-tabs {margin-bottom:18px;border-bottom:1px solid #d5dfcc;padding-bottom:14px}
+.planner-tabs button[aria-pressed=true],.plan-list button[aria-pressed=true] {background:var(--forest);color:white}
+.planner-tabs .manual-route {margin-left:auto}
+.route-review,.assigned-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.assigned-grid {grid-template-columns:minmax(200px,1fr) minmax(0,2fr)}
+.plan-list {display:grid;align-content:start;gap:8px;max-height:520px;overflow:auto}
+.plan-list button {display:grid;gap:4px;text-align:left;justify-content:start}
+.plan-list span {font-weight:400}
+.plan-detail,.route-review form {padding:16px;background:#fffefa;border-radius:14px;border:1px solid #d8dfd3;min-width:0}
+.fleet .route-review input[type=checkbox] {min-height:16px;width:16px;accent-color:var(--forest)}
+.fleet .route-review label.flex {display:flex;flex-wrap:wrap}
+.fleet .route-review .shop-search {max-width:100%}
+.fleet .plan-detail .service-secondary {padding:6px 10px}
+.fleet .route-feedback,.driver-notices button {padding:12px;background:#e2efde;border-radius:10px;color:#174d39;font-weight:600}
+.driver-notices:empty {display:none}
+.driver-notices button {background:#fff0cd;color:#734716;border:1px solid #e5cd96;text-align:left}
+.driver-map .route-dot,.plan-detail .route-dot {font-size:13px}
+@media(max-width:850px){
+ .assigned-grid,.route-review {grid-template-columns:minmax(0,1fr)}
+ .plan-list {max-height:155px}
+ .planner-tabs button {flex:1;padding-inline:6px;font-size:12px}
+ .planner-tabs .manual-route {flex-basis:100%}
+ .plan-detail {padding:10px}
+ .plan-detail .flex {flex-wrap:wrap;gap:6px}
+ .plan-detail select {flex-basis:100%}
+}
+
+.driver-load {display:grid;gap:6px;font-size:13px;margin:12px 0;padding-block:10px;border-block:1px solid #dce4d9}
+.driver-load li {display:flex;justify-content:space-between;gap:8px;color:#214d38}
+.driver-load strong {white-space:nowrap}
+.driver-actions a {display:inline-flex;align-items:center;min-height:42px;background:var(--forest);color:white;padding:9px 12px;border-radius:9px;font-weight:600}
+.driver-map small {color:#496052}

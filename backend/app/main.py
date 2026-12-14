@@ -14,6 +14,7 @@ from app.services.identity import expire_receipts
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.controllers.profile import router as profile_router
 from app.controllers.auth import router as auth_router
 from app.controllers.catalogue import router as catalogue_router
 from app.controllers.complaints import (
@@ -21,6 +22,7 @@ from app.controllers.complaints import (
     retailer_complaints_router,
     supplier_complaints_router,
 )
+from app.controllers.fleet import router as fleet_router
 from app.controllers.delivery import router as delivery_router
 from app.controllers.inventory import router as inventory_router
 from app.controllers.orders import retailer_router, supplier_router
@@ -59,6 +61,7 @@ async def lifespan(app):
 
 app = FastAPI(title="LenDen", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
+app.include_router(profile_router)
 app.include_router(registration_router)
 app.include_router(verification_router)
 app.include_router(admin_router)
@@ -73,6 +76,7 @@ app.include_router(decision_router)
 app.include_router(supplier_catalogue_router)
 app.include_router(location_router)
 app.include_router(routing_router)
+app.include_router(fleet_router)
 app.include_router(delivery_router)
 
 

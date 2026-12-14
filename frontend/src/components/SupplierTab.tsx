@@ -1,3 +1,6 @@
+import { Worklist } from './Worklist';
+import { allPages, matches } from './workspaceTools';
+import { shopCode } from './shopCode';
 import { StockUnitSelect } from './StockAmount';
 import { useLocale } from '../locale';
 import { useEffect, useState } from 'react';
@@ -7,6 +10,7 @@ import { apiRequest } from '../api';
 interface Props {
   token: string;
   draftOnly?: boolean;
+  section:'incoming'|'products';
 }
 
 const EMPTY_PROD = {
@@ -25,12 +29,17 @@ const EMPTY_PROD = {
   active: true,
 };
 
-export function SupplierTab({ token, draftOnly = false }: Props) {
+export function SupplierTab({ token, section, draftOnly = false }: Props) {
   const { lang, t } = useLocale();
   const [products, setProducts] = useState<any[]>([]);
   const [brands, setBrands] = useState<{ id: number; name: string }[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
-  const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const incoming=section==='incoming';
+  const [query,setQuery]=useState('');
+  const [sort,setSort]=useState('new');
+  const [stock,setStock]=useState('');
+  const [category,setCategory]=useState('');
+  const [ready,setReady]=useState(false);
   const [orderGroup, setOrderGroup] = useState('pending');
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
 
@@ -65,16 +74,14 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
   async function loadAll() {
     setErr(null);
     try {
-      const q = orderGroup ? `?group=${orderGroup}&page_size=50` : '?page_size=50';
-      const [prods, ords, brds, pending] = await Promise.all([
-        apiRequest<any>('/supplier/products?page_size=50', { token }),
-        draftOnly ? Promise.resolve({ items: [] }) : apiRequest<any>(`/supplier/orders${q}`, { token }),
-        apiRequest<{ id: number; name: string }[]>('/supplier/brands', { token }).catch(() => []),
-        draftOnly || orderGroup === 'pending' ? null : apiRequest<{total:number}>('/supplier/orders?group=pending&page_size=1', { token }),
+      const [prods,ords,brds]=await Promise.all([
+        allPages('/supplier/products',token),
+        incoming && !draftOnly ? allPages('/supplier/orders',token) : [],
+        incoming ? [] : apiRequest<{id:number;name:string}[]>('/supplier/brands',{token}),
       ]);
-      setProducts(Array.isArray(prods) ? prods : prods.items || []);
-      setOrders(ords.items || []);
-      setPendingCount(pending?.total ?? ords.total ?? 0);
+      setProducts(prods);
+      setOrders(ords);
+      setReady(true);
       if (Array.isArray(brds) && brds.length > 0) {
         setBrands(brds);
       }
@@ -85,12 +92,12 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
 
   useEffect(() => {
     loadAll();
-  }, [token, orderGroup]);
+  }, [token, incoming, draftOnly]);
 
   useEffect(() => {
-    if (draftOnly) return;
+    if (draftOnly || !incoming) return;
     apiRequest('/supplier/order-policy', {token}).then(setPolicy).catch(error => setErr(error.message));
-  }, [draftOnly, token]);
+  }, [draftOnly, token, incoming]);
 
   async function savePolicy() {
     try {
@@ -235,9 +242,11 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
     try {
       const o = await apiRequest<any>(`/supplier/orders/${id}`, { token });
       setSelectedOrder(o);
+      setExpectedDelivery(o.expected_delivery || new Date(Date.now()+86400000).toISOString().slice(0,10));
+      requestAnimationFrame(()=>document.getElementById('order-detail')?.scrollIntoView({block:'nearest'}));
       const map: Record<number, { confirmed_packs: number; rep_product_id: string; rep_qty: string }> = {};
       (o.items || []).forEach((it: any) => {
-        map[it.id] = { confirmed_packs: it.quantity, rep_product_id: '', rep_qty: '' };
+        map[it.id] = { confirmed_packs: o.status==='pending'?it.quantity:it.confirmed_packs, rep_product_id: '', rep_qty: '' };
       });
       setFulfilLines(map);
     } catch (e: any) {
@@ -285,14 +294,57 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
     }
   }
 
+  const pendingCount=orders.filter(o=>o.status==='pending').length;
+  const visibleOrders=orders.filter(o=>(!orderGroup || o.group===orderGroup) &&
+    matches(query,'#'+o.id,shopCode(o.retailer_id),o.retailer_name,o.retailer_area,o.status,
+      o.items.map((i:any)=>i.product_name).join(' ')))
+    .sort((a,b)=>sort==='value'?Number(b.requested_total)-Number(a.requested_total):
+      sort==='date'?(a.expected_delivery||'9999').localeCompare(b.expected_delivery||'9999'):
+      sort==='old'?a.id-b.id:b.id-a.id);
+  const brand=(p:any)=>brands.find(b=>b.id===p.brand_id)?.name || '';
+  const liveOffer=(p:any)=>p.offers?.some((o:any)=>Date.parse(o.expires_at)>Date.now());
+  const stockMatch=(p:any,key:string)=>key==='sold'?p.available_packs===0:key==='low'?
+    p.available_packs>0 && p.available_packs<p.minimum_packs:key==='inactive'?!p.active:key==='offers'?liveOffer(p):true;
+  const visibleProducts=products.filter(p=>stockMatch(p,stock) && (!category || p.category===category) &&
+    matches(query,p.name,p.name_bn,p.sku,p.category,p.service_area,brand(p)))
+    .sort((a,b)=>sort==='stock'?a.available_packs-b.available_packs:sort==='price'?
+      Number(a.price_per_pack)-Number(b.price_per_pack):sort==='name'?a.name.localeCompare(b.name):b.id-a.id);
+  const total=visibleOrders.reduce((sum,o)=>sum+Number(o.requested_total),0);
+  function fillAvailable(){
+    const next={...fulfilLines};
+    for(const item of selectedOrder.items){
+      const product=products.find(p=>p.id===item.product_id);
+      next[item.id]={confirmed_packs:Math.min(item.quantity,product?.available_packs??0),rep_product_id:'',rep_qty:''};
+    }
+    setFulfilLines(next);
+  }
   return (
-    <div className="space-y-6">
-      <h2 className="text-lg font-semibold text-slate-900">{t("Products & fulfilment")}</h2>
-
+    <div className="desk space-y-4">
+      {incoming ? <Worklist title="Incoming Orders" hint="Search order, shop or product" query={query}
+        search={value=>{setQuery(value);setSelectedOrder(null);}} refresh={loadAll}
+        filter={orderGroup} choose={value=>{setOrderGroup(value);setSelectedOrder(null);}}
+        filters={['','pending','processing','delivered','closed'].map(key=>[key,key||'All',orders.filter(o=>!key||o.group===key).length])}
+        sort={sort} order={setSort} sorts={[['new','Newest first'],['old','Oldest first'],['value','Highest value'],['date','Delivery date']]}
+        rows={visibleOrders.map(o=>({Order:o.id,Shop:shopCode(o.retailer_id),Retailer:o.retailer_name,Area:o.retailer_area,
+          Status:o.status,Placed:o.created_at,Delivery:o.expected_delivery,Stage:o.delivery_stage,Requested_BDT:o.requested_total,
+          Confirmed_BDT:o.confirmed_total,Products:o.items.map((i:any)=>i.product_name+' × '+i.quantity).join(' | ')}))}/>
+        : <Worklist title="My Products" hint="Search product, SKU or brand" query={query} search={setQuery} refresh={loadAll}
+          filter={stock} choose={setStock} sort={sort} order={setSort}
+          filters={Object.entries({'':'All',low:'Below minimum',sold:'Out of stock',offers:'Live offers',inactive:'Inactive'}).map(([key,label])=>
+            [key,label,products.filter(p=>stockMatch(p,key)).length])}
+          sorts={[['new','Newest first'],['name','Name A–Z'],['stock','Lowest stock'],['price','Lowest price']]}
+          rows={visibleProducts.map(p=>({SKU:p.sku,Product:p.name,Bangla:p.name_bn,Brand:brand(p),Category:p.category,Pack:p.pack_label,
+            Price_BDT:p.price_per_pack,Stock_packs:p.available_packs,Minimum_packs:p.minimum_packs,Area:p.service_area,
+            Active:p.active,Live_offer:Boolean(liveOffer(p))}))}>
+          <select aria-label={t('Category')} value={category} onChange={e=>setCategory(e.target.value)}>
+            <option value="">{t('All categories')}</option>
+            {[...new Set(products.map(p=>p.category))].sort().map(c=><option key={c} value={c}>{t(c)}</option>)}
+          </select>
+        </Worklist>}
       {err && <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
-      {!draftOnly && policy && <details className="bg-white p-4 rounded-xl border text-sm">
+      {incoming && !draftOnly && policy && <details className="bg-white p-4 rounded-xl border text-sm">
         <summary className="cursor-pointer font-semibold">
           {t('Pending order policy')}
           <span className="policy-summary">
@@ -305,34 +357,23 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
           <button className="language" onClick={savePolicy}>{t('Save policy')}</button>
         </div>
       </details>}
-      <div className={draftOnly ? "" : "grid lg:grid-cols-2 items-start gap-6"}>
+      <div>
         {/* Supplier Orders & Fulfilment */}
-        {!draftOnly && <div className="incoming-orders bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+        {incoming && !draftOnly && <div className="incoming-orders bg-white p-5 rounded-xl border border-slate-200 space-y-4">
           <div className="flex flex-wrap gap-2 items-center">
-            <h3 className="font-semibold">{t("Incoming Orders")}</h3>
+            <strong>{t('Requested value')} · ৳{total.toLocaleString('en-BD',{maximumFractionDigits:2})}</strong>
             {!!pendingCount && <span className="waiting-chip">{t('{} pending',pendingCount)}</span>}
-            <select
-              value={orderGroup}
-              aria-label={t("Incoming Orders")}
-              onChange={(e) => {setSelectedOrder(null); setOrderGroup(e.target.value);}}
-              className="ml-auto px-2 py-1 border border-slate-300 rounded text-xs"
-            >
-              <option value="">{t("All")}</option>
-              <option value="pending">{t("pending")}</option>
-              <option value="processing">{t("processing")}</option>
-              <option value="delivered">{t("delivered")}</option>
-              <option value="closed">{t("closed")}</option>
-            </select>
           </div>
 
-          <div className="space-y-2 max-h-56 overflow-auto">
-            {pendingCount !== null && !orders.length && <p className="queue-empty">{t(orderGroup === 'pending' ? 'No pending orders' : 'No orders in this group')}</p>}
-            {orders.map((o) => (
+          <div className="space-y-2 max-h-96 overflow-auto">
+            {ready && !visibleOrders.length && <p className="queue-empty">{t(query ? 'No matching orders' : orderGroup === 'pending' ? 'No pending orders' : 'No orders in this group')}</p>}
+            {visibleOrders.map((o) => (
               <button key={o.id} type="button" onClick={() => openOrder(o.id)}
                 aria-expanded={selectedOrder?.id === o.id}
                 className="order-review-row">
                 <span>
-                  <strong>{t("Order #")}{o.id}</strong> {t("• Retailer #")}{o.retailer_id}
+                  <strong>{t("Order #")}{o.id}</strong> · {o.retailer_name || shopCode(o.retailer_id)} <small>{shopCode(o.retailer_id)}</small>
+                  <span className="block">{o.items.map((i:any)=>i.product_name).join(", ")} · {o.expected_delivery || o.created_at?.slice(0,10)}</span>
                   <span className="block text-slate-500">{t("Requested: ৳")}{o.requested_total} {t("| Confirmed: ৳")}{o.confirmed_total}</span>
                 </span>
                 {o.status === 'pending' ? <span className="review-action">{t('Review order')}</span>
@@ -342,11 +383,12 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
           </div>
 
           {selectedOrder && (
-            <form onSubmit={submitFulfilment} className="pt-3 border-t border-slate-200 space-y-3">
+            <form id="order-detail" onSubmit={submitFulfilment} className="pt-3 border-t border-slate-200 space-y-3">
               <div className="flex justify-between items-center">
                 <span className="text-sm font-semibold"> {t("Order #")}{selectedOrder.id} ({t(selectedOrder.status)})
                 </span>
-                <input
+                {selectedOrder.status==='pending' && <button type="button" className="desk-secondary" onClick={fillAvailable}>{t('Fill from available stock')}</button>}
+                <input disabled={selectedOrder.status!=='pending'} aria-label={t('Delivery date')}
                   type="date"
                   value={expectedDelivery}
                   onChange={(e) => setExpectedDelivery(e.target.value)}
@@ -360,12 +402,14 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
                   return (
                     <div key={it.id} className="p-2 bg-slate-50 rounded border border-slate-200 text-xs space-y-1.5">
                       <div className="font-medium"> {t("Line #")}{it.id}: {it.product_name} {t("(Req:")} {it.quantity} {t("packs)")} </div>
+                      {selectedOrder.status==='pending'? <><p>{t('Available packs')} · {products.find(p=>p.id===it.product_id)?.available_packs??0}</p>
                       <div className="grid grid-cols-3 gap-2">
                         <div>
                           <label className="block text-[11px] text-slate-500">{t("Confirmed Packs")}</label>
                           <input
                             type="number"
                             min={0}
+                            max={it.quantity} required aria-label={t("Confirmed Packs")+" "+it.product_name}
                             value={fl.confirmed_packs}
                             onChange={(e) =>
                               setFulfilLines({
@@ -413,7 +457,7 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
                             className="w-full px-2 py-1 border rounded"
                           />
                         </div>
-                      </div>
+                      </div></> : <p>{t('Confirmed Packs')} · {it.confirmed_packs} · {t(selectedOrder.delivery_stage)}</p>}
                     </div>
                   );
                 })}
@@ -429,68 +473,8 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
           )}
         </div>}
 
-        {/* Supplier Products */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-          <h3 className="font-medium text-slate-800">{t("My Products (")}{products.length})</h3>
-          <div className="space-y-2 max-h-64 overflow-auto">
-            {products.map((p) => {
-              const isEditing = editingProductId === p.id && catalogPanel === 'product';
-              const isPromoTarget = promoProductId === String(p.id) && catalogPanel === 'promo';
-              return (
-                <div
-                  key={p.id}
-                  className={`p-3 rounded-xl border flex justify-between items-center gap-3 text-xs transition ${
-                    isEditing
-                      ? 'border-emerald-600 bg-emerald-50/50'
-                      : isPromoTarget
-                        ? 'border-amber-500 bg-amber-50/50'
-                        : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="supplier-product">
-                        {p.image_path && <img src={p.image_path} alt="" loading="lazy" />}
-                        <strong>{lang === "bn" ? p.name_bn || p.name : p.name}</strong>
-                      </span>
-                      <span className="text-slate-500 font-mono">({p.sku})</span>
-                      {!p.active && <span className="text-red-600 font-medium">{t("[Inactive]")}</span>}
-                    </div>
-                    <div className="text-slate-500">
-                      ৳{p.price_per_pack} • {p.pack_label} {t("• Stock:")} {p.available_packs} {t("packs • Min:")} {p.minimum_packs} • {p.service_area}
-                    </div>
-                    <form key={p.available_packs} className="flex flex-wrap gap-2 mt-2" onSubmit={e=>{
-                      e.preventDefault();
-                      void changeStock(p.id, Number(new FormData(e.currentTarget).get('packs')));
-                    }}>
-                      <input name="packs" type="number" aria-label={t('Available Packs') + ' ' + p.sku} required min={0} defaultValue={p.available_packs} className="w-20 border rounded px-2"/>
-                      <button type="submit" className="underline">{t('Update stock')}</button>
-                    </form>
-                  </div>
-                  <div className="flex gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => startEditProduct(p)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-medium"
-                    >
-                      <Pencil size={12} />
-                      {t("Edit")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => startPromoForProduct(p)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-medium"
-                    >
-                      <Tag size={12} />
-                      {t("Promo")}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="pt-2 border-t border-slate-100 flex gap-2 text-xs">
+        {!incoming && <div className="product-panel bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+          <div className="flex gap-2 flex-wrap text-sm">
             <button
               type="button"
               aria-expanded={catalogPanel === 'product'} onClick={() => setCatalogPanel(catalogPanel === 'product' ? null : 'product')}
@@ -503,7 +487,7 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
               <PackagePlus size={14} />
               {editingProductId ? t("Edit Product #{}", editingProductId) : t("Create Product")}
             </button>
-            <button
+            {!draftOnly && <button
               type="button"
               aria-expanded={catalogPanel === 'promo'} onClick={() => setCatalogPanel(catalogPanel === 'promo' ? null : 'promo')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold ${
@@ -514,7 +498,7 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
             >
               <Tag size={14} />
               {t("Add Promotion")}
-            </button>
+            </button>}
           </div>
 
           {catalogPanel === 'product' && (
@@ -676,7 +660,72 @@ export function SupplierTab({ token, draftOnly = false }: Props) {
               </button>
             </form>
           )}
-        </div>
+          <div className="product-list">
+            {ready && !visibleProducts.length && <p className="queue-empty">{t("No matching products")}</p>}
+            {visibleProducts.map((p) => {
+              const isEditing = editingProductId === p.id && catalogPanel === 'product';
+              const isPromoTarget = promoProductId === String(p.id) && catalogPanel === 'promo';
+              return (
+                <div
+                  key={p.id}
+                  className={`product-row p-3 rounded-xl border flex justify-between items-center gap-3 text-xs transition ${
+                    isEditing
+                      ? 'border-emerald-600 bg-emerald-50/50'
+                      : isPromoTarget
+                        ? 'border-amber-500 bg-amber-50/50'
+                        : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="supplier-product">
+                        {p.image_path && <img src={p.image_path} alt="" loading="lazy" />}
+                        <strong>{lang === "bn" ? p.name_bn || p.name : p.name}</strong>
+                      </span>
+                      <span className="text-slate-500 font-mono">({p.sku})</span>
+                      {liveOffer(p) && <span className="desk-tag">{t('Live offer')}</span>}
+                      {p.available_packs<p.minimum_packs && <span className="waiting-chip">{t(p.available_packs?'Below minimum':'Out of stock')}</span>}
+                      {!p.active && <span className="text-red-600 font-medium">{t("[Inactive]")}</span>}
+                    </div>
+                    <div className="text-slate-500">
+                      ৳{p.price_per_pack} • {p.pack_label} {t("• Stock:")} {p.available_packs} {t("packs • Min:")} {p.minimum_packs} • {p.service_area}
+                    </div>
+                    <form key={p.available_packs} className="flex flex-wrap gap-2 mt-2" onSubmit={e=>{
+                      e.preventDefault();
+                      void changeStock(p.id, Number(new FormData(e.currentTarget).get('packs')));
+                    }}>
+                      <input name="packs" type="number" aria-label={t('Available Packs') + ' ' + p.sku} required min={0} defaultValue={p.available_packs} className="w-20 border rounded px-2"/>
+                      <button type="submit" className="underline">{t('Update stock')}</button>
+                    </form>
+                  </div>
+                  <div className="flex gap-1.5 flex-wrap">
+                    <button type="button" className="desk-secondary" onClick={()=>{
+                      startEditProduct(p);setEditingProductId(null);setProdForm(prev=>({...prev,sku:'',available_packs:'0',active:false}));
+                    }}>{t('Duplicate')}</button>
+                    <button
+                      type="button"
+                      onClick={() => startEditProduct(p)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-medium"
+                    >
+                      <Pencil size={12} />
+                      {t("Edit")}
+                    </button>
+                    {!draftOnly && <button
+                      type="button"
+                      onClick={() => startPromoForProduct(p)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-medium"
+                    >
+                      <Tag size={12} />
+                      {t("Promo")}
+                    </button>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+        </div>}
+
 
 
       </div>

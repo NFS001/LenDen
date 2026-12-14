@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.core import Base, OrderItem
+from app.models.core import Base, OrderItem, Product
 from app.models.inventory import StockBalance, StockMovement
 
 
@@ -21,6 +21,7 @@ class DeliveryReceipt(Base):
     pack_size: Mapped[int]
     units: Mapped[int]
     line: Mapped[OrderItem] = relationship()
+    product: Mapped[Product] = relationship()
 
 
 class ReturnCase(Base):
@@ -39,6 +40,10 @@ class ReturnCase(Base):
     decision_reason: Mapped[str | None]
     reference: Mapped[str | None]
     receipt: Mapped[DeliveryReceipt] = relationship()
+
+    @property
+    def product_name(self):
+        return self.receipt.product.name
 
     @property
     def product_id(self):

@@ -1,6 +1,7 @@
+import { FleetPanel, type Fleet, type Driver } from './Fleet';
 import { shopCode } from './shopCode';
 import { useLocale } from '../locale';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Package, Truck, MapPin, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { LocationPicker, PinMap, SavedPin, type Pin } from './LocationMap';
 import { apiRequest } from '../api';
@@ -9,7 +10,7 @@ interface Props {
   shopId?: number;
   token: string;
   role: string;
-  onUseDriverToken?: (driverToken: string) => void;
+
 }
 
 interface StopConfig {
@@ -28,30 +29,33 @@ const DUMMY_TRACKING = {
   },
 };
 
-export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Props) {
+export function DeliveryRoutingTab({ shopId, token, role }: Props) {
   const { t } = useLocale();
   // Supplier delivery planning (F7)
   const [plans, setPlans] = useState<any[]>([]);
   const [eligibleOrders, setEligibleOrders] = useState<any[]>([]);
   const [stopConfigs, setStopConfigs] = useState<Record<number, StopConfig>>({});
   const [selectedPlan, setSelectedPlan] = useState<any>(null);
-  const [issuedOtp, setIssuedOtp] = useState<{
-    plan_id: number;
-    driver_reference: string;
-    otp: string;
-    expires_at: string;
-  } | null>(null);
+  const [screen,setScreen]=useState<'ready'|'edit'|'assigned'>('ready');
+  const [busy,setBusy]=useState(false);
+  const [optimizing,setOptimizing]=useState(false);
+  const [feedback,setFeedback]=useState('');
+  const [routes,setRoutes]=useState<{id:number;date:string;area:string;count:number;unread:boolean}[]>();
+  const currentRoute=useRef<number | undefined>(undefined);
+  const generation=useRef(0);
+  const invalidateRequest=()=>{generation.current++;};
   const [newDriverRef, setNewDriverRef] = useState('');
 
-  const [driverRef, setDriverRef] = useState('DRV-DHAKA-01');
+  const [fleet,setFleet] = useState<Fleet>({today:'',drivers:[],routes:[]});
+  const [driverId,setDriverId] = useState<number>();
   const [deliveryDate, setDeliveryDate] = useState('');
   const [area, setArea] = useState('Dhaka');
-  const [capacityPacks, setCapacityPacks] = useState('100');
+  const [loadLimit, setCapacityPacks] = useState<string>();
   const [origin, setOrigin] = useState<Pin|null>(null);
   const [editingPin, setEditingPin] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
   const [shopSearch, setShopSearch] = useState('');
-  const pinPath = role === 'supplier' ? '/supplier/depot' : '/retailer/shop-entrance';
+  const pinPath = '/retailer/shop-entrance';
 
   // Driver state (F8)
   const [driverData, setDriverData] = useState<any>(null);
@@ -70,7 +74,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (role !== 'supplier' && role !== 'retailer') return;
+    if (role !== 'retailer') return;
     let active = true;
     apiRequest<Pin>(pinPath, {token}).then(pin => {
       if (active) setOrigin(current=>current ?? pin);
@@ -87,19 +91,19 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
       setOrigin(pin);
       setEditingPin(false);
       setErr(null);
-      setMsg(t(role==='supplier'?'Depot saved.':'Shop entrance saved.'));
+      setMsg(t('Shop entrance saved.'));
     } catch (error) {setErr(error instanceof Error ? error.message : t('Could not save.'));}
     finally {setSavingPin(false);}
   }
 
   const pinPanel = <div className="pin-panel col-span-2">
     <div className="pin-head">
-      <strong><MapPin size={18}/>{t(role==='supplier'?'Supplier depot':'Shop entrance')}</strong>
+      <strong><MapPin size={18}/>{t('Shop entrance')}</strong>
       {!editingPin && <button type="button" onClick={()=>setEditingPin(true)}>{t(origin?'Edit pin':'Set on map')}</button>}
     </div>
     {role==='retailer' && shopId && <p>{t('Shop ID')} · <strong>{shopCode(shopId)}</strong></p>}
     {editingPin ? <fieldset disabled={savingPin}>
-      <LocationPicker value={origin} kind={role==='supplier'?'depot':'shop'} onConfirm={savePin} onCancel={()=>setEditingPin(false)}/>
+      <LocationPicker value={origin} onConfirm={savePin} onCancel={()=>setEditingPin(false)}/>
     </fieldset> : origin ? <SavedPin pin={origin}/> : <p>{t('Confirm the entrance before dispatch.')}</p>}
   </div>;
 
@@ -107,13 +111,16 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
     if (role !== 'supplier') return;
     setErr(null);
     try {
-      const [planRes, eligibleRes, ordsRes] = await Promise.all([
+      const [planRes, eligibleRes, ordsRes, fleetRes] = await Promise.all([
         apiRequest<any>('/supplier/delivery-plans?page_size=50', { token }),
         apiRequest<any[]>('/supplier/delivery-plans/eligible-orders', { token }),
         apiRequest<any>('/supplier/orders?page_size=50', { token }).catch(() => ({ items: [] })),
+        apiRequest<Fleet>('/supplier/delivery-plans/suggestions',{token}),
       ]);
+      setFleet(fleetRes);
       const planList = Array.isArray(planRes) ? planRes : planRes.items || [];
       setPlans(planList);
+      setSelectedPlan((prev:any)=>planList.find((p:any)=>p.id===prev?.id) ?? planList[0] ?? null);
       const elig = Array.isArray(eligibleRes) ? eligibleRes : [];
       setEligibleOrders(elig);
       setStopConfigs((prev) => {
@@ -128,7 +135,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
       });
       setOrders(ordsRes.items || []);
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -140,21 +147,46 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
     } catch {}
   }
 
-  async function loadDriverDeliveries() {
-    if (role !== 'driver') return;
-    setErr(null);
-    try {
-      const res = await apiRequest<any>('/driver/deliveries', { token });
-      setDriverData(res);
-    } catch (e: any) {
+  async function loadDriverDeliveries(){
+    if(role!=='driver')return;
+    const request=++generation.current;
+    try{
+      const list=await apiRequest<NonNullable<typeof routes>>('/driver/routes',{token});
+      if(request!==generation.current)return;
+      setRoutes(list);
+      const next=list.find(r=>r.id===currentRoute.current) ?? list.find(r=>r.unread) ?? list[0];
+      if(!next){setDriverData(null);currentRoute.current=undefined;return;}
+      if(currentRoute.current!==next.id){setProofOrderId(null);setDriverData(null);}
+      currentRoute.current=next.id;
+      const detail=await apiRequest('/driver/routes/'+next.id,{token});
+      if(request===generation.current)setDriverData((old:any)=>JSON.stringify(old)===JSON.stringify(detail)?old:detail);
+    }catch(e:any){
+      if(request!==generation.current)return;
       setErr(e.message);
+      if([401,403,404].includes(e.status)){setDriverData(null);setRoutes([]);}
     }
+  }
+
+  async function viewNotice(id:number){
+    try {
+      await apiRequest('/driver/routes/'+id+'/seen',{token,method:'POST'});
+      currentRoute.current=id;
+      setProofOrderId(null);
+      setDriverData(null);
+      await loadDriverDeliveries();
+    }catch(e:any){setErr(e.message);}
   }
 
   useEffect(() => {
     if (role === 'supplier') loadSupplierData();
     if (role === 'retailer') loadRetailerOrders();
-    if (role === 'driver') loadDriverDeliveries();
+    if (role === 'driver') {
+      void loadDriverDeliveries();
+      const timer=window.setInterval(()=>{if(!document.hidden)void loadDriverDeliveries();},5000);
+      const refresh=()=>{if(!document.hidden)void loadDriverDeliveries();};
+      document.addEventListener('visibilitychange',refresh);
+      return ()=>{invalidateRequest();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+    }
   }, [role, token]);
 
   function selectGroup(groupArea: string, groupDate: string, groupOrders: any[]) {
@@ -174,11 +206,22 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
     });
   }
 
+  function assigned(res:any){
+    setScreen('assigned');
+    setSelectedPlan(res);
+    setFeedback(t(res.notification==='sms_failed'?'Route saved in the driver’s account. SMS failed.':
+      res.notification==='sent'?'Route assigned. The driver was notified by SMS.':'Route assigned. The driver has a new in-app notice.'));
+    setNewDriverRef('');
+    void loadSupplierData();
+    document.getElementById('route-editor')?.scrollIntoView({block:'start'});
+  }
+
   async function createPlan(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
     setMsg(null);
-    if (routeProblem) return;
+    if (routeProblem || !selectedDriver || busy) return;
+    setBusy(true);
     try {
       const stops = chosen.map((o) => {
         const cfg = stopConfigs[o.order_id];
@@ -192,7 +235,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
         method: 'POST',
         token,
         body: JSON.stringify({
-          driver_reference: driverRef,
+          driver_id:selectedDriver.id,
           delivery_date: deliveryDate,
           area,
           capacity_packs: Number(capacityPacks),
@@ -200,30 +243,29 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
           stops,
         }),
       });
-      setSelectedPlan(res);
-      setNewDriverRef(res.driver_reference || '');
-      setIssuedOtp(null);
-      setMsg(t("Created & optimized Delivery Plan #{} with {} stop(s).", res.id, res.stops?.length || 0));
-      loadSupplierData();
-    } catch (e: any) {
-      setErr(e.message);
-    }
+      assigned(res);
+      setDriverId(undefined);
+      setCapacityPacks(undefined);
+    }catch(e:any){setErr(t(e.message));}finally{setBusy(false);}
   }
 
   async function openPlan(id: number) {
     setErr(null);
-    setIssuedOtp(null);
+    setFeedback('');
     try {
       const res = await apiRequest<any>(`/supplier/delivery-plans/${id}`, { token });
       setSelectedPlan(res);
-      setNewDriverRef(res.driver_reference || '');
+      setNewDriverRef('');
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
   async function optimizePlan() {
-    if (!selectedPlan) return;
+    if (!selectedPlan || busy) return;
+    setBusy(true);
+    setOptimizing(true);
+    setFeedback('');
     setErr(null);
     setMsg(null);
     try {
@@ -232,16 +274,17 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
         token,
       });
       setSelectedPlan(res);
-      setMsg(t("Plan #{} re-optimized by priority and shortest route.", selectedPlan.id));
-    } catch (e: any) {
-      setErr(e.message);
-    }
+      const changed=res.stops.some((stop:any,i:number)=>stop.order_id!==selectedPlan.stops[i]?.order_id);
+      setFeedback(t(changed?'Stop order updated. The driver’s route has been refreshed.':
+        'Already optimized. No better stop order was found.'));
+    }catch(e:any){setFeedback(t(e.message));}finally{setBusy(false);setOptimizing(false);}
   }
 
   async function moveStop(index: number, direction: -1 | 1) {
-    if (!selectedPlan?.stops) return;
+    if (!selectedPlan?.stops || busy) return;
     const target = index + direction;
     if (target < 0 || target >= selectedPlan.stops.length) return;
+    setBusy(true);
     const reordered = [...selectedPlan.stops];
     const [item] = reordered.splice(index, 1);
     reordered.splice(target, 0, item);
@@ -254,59 +297,26 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
         body: JSON.stringify({ order_ids: reordered.map((s: any) => s.order_id) }),
       });
       setSelectedPlan(res);
-      setMsg(t("Updated stop order for Plan #{}.", selectedPlan.id));
+      setFeedback(t("Updated stop order for Plan #{}.", selectedPlan.id));
     } catch (e: any) {
-      setErr(e.message);
-    }
+      setFeedback(t(e.message));
+    } finally {setBusy(false);}
   }
 
   async function updateDriver() {
-    if (!selectedPlan) return;
+    const replacement=fleet.drivers.find(d=>d.id===Number(newDriverRef));
+    if (!selectedPlan || !replacement || busy) return;
+    setBusy(true);
     setErr(null);
     setMsg(null);
     try {
       const res = await apiRequest<any>(`/supplier/delivery-plans/${selectedPlan.id}/driver`, {
         method: 'PUT',
         token,
-        body: JSON.stringify({ driver_reference: newDriverRef }),
+        body: JSON.stringify({ driver_id:replacement.id }),
       });
-      setSelectedPlan(res);
-      setIssuedOtp(null);
-      setMsg(t("Driver updated to {}. Issue a new Driver ID/OTP for this driver.", newDriverRef));
-      loadSupplierData();
-    } catch (e: any) {
-      setErr(e.message);
-    }
-  }
-
-  async function generateDriverOtp() {
-    if (!selectedPlan) return;
-    setErr(null);
-    setMsg(null);
-    try {
-      const res = await apiRequest<any>(`/supplier/delivery-plans/${selectedPlan.id}/driver-otp`, {
-        method: 'POST',
-        token,
-      });
-      setIssuedOtp(res);
-      setMsg(t("Issued Driver Login ID #{} with OTP {}.", res.plan_id, res.otp));
-    } catch (e: any) {
-      setErr(e.message);
-    }
-  }
-
-  async function switchIntoDriverPortal() {
-    if (!issuedOtp || !onUseDriverToken) return;
-    setErr(null);
-    try {
-      const loginRes = await apiRequest<{ access_token: string }>('/driver/login', {
-        method: 'POST',
-        body: JSON.stringify({ plan_id: issuedOtp.plan_id, otp: issuedOtp.otp }),
-      });
-      onUseDriverToken(loginRes.access_token);
-    } catch (e: any) {
-      setErr(e.message);
-    }
+      assigned(res);
+    }catch(e:any){setFeedback(t(e.message));}finally{setBusy(false);}
   }
 
   async function updateDriverStatus(orderId: number, stage: 'on_route' | 'arrived') {
@@ -321,7 +331,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
       setMsg(t("Order #{} updated to {}.", orderId, stage.replace('_', ' ')));
       loadDriverDeliveries();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -354,7 +364,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
       setMsg(t("Delivery completed and proof recorded for Order #{}.", stop.order_id));
       loadDriverDeliveries();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -372,7 +382,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
       setTrackData(res);
     } catch (e: any) {
       setTrackData(null);
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -388,9 +398,9 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
         body: JSON.stringify({ description: issueText.trim() }),
       });
       setIssueText('');
-      setMsg(t("Reported delivery discrepancy (Complaint #{}). View under F9–F10 Complaints & Returns.", res.complaint_id || res.id));
+      setMsg(t("Reported delivery discrepancy (Complaint #{}). View in Complaints.", res.complaint_id || res.id));
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -413,11 +423,18 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
 
   const chosen = eligibleOrders.filter(o => stopConfigs[o.order_id]?.selected);
   const selectedPacksTotal = chosen.reduce((sum, o) => sum + Number(o.packs), 0);
+  const free = (d:Driver,date:string) => d.status==='approved' && d.available && d.expires>=fleet.today
+    && (!date || (date>=fleet.today && d.expires>=date && !d.booked.includes(date)));
+  const available=fleet.drivers.filter(d=>free(d,deliveryDate)).sort((a,b)=>a.capacity-b.capacity);
+  const selectedDriver=driverId ? available.find(d=>d.id===driverId) : available.find(d=>d.capacity>=selectedPacksTotal);
+  const capacityPacks=loadLimit ?? String(selectedDriver?.capacity ?? '');
   const routeProblem = !chosen.length ? t('Select at least one order.')
+    : query && chosen.some(o=>!visibleOrders.includes(o)) ? t('Show all orders to review the entire route.')
     : chosen.some(o=>o.latitude == null || o.longitude == null) ? t('Shop entrance not confirmed. Ask the retailer to save it.')
-    : editingPin || !origin ? t('Confirm the depot before dispatch.')
     : chosen.some(o => o.expected_delivery !== deliveryDate) ? t('All selected orders must match the delivery date.')
     : chosen.some(o => o.area.trim().toLowerCase() !== area.trim().toLowerCase()) ? t('All selected orders must match the delivery area.')
+    : !selectedDriver ? t('Choose an available driver for this date.')
+    : Number(capacityPacks)>selectedDriver.capacity ? t('Vehicle capacity exceeded.')
     : selectedPacksTotal > Number(capacityPacks) ? t('Selected packs exceed vehicle capacity.')
     : '';
 
@@ -436,7 +453,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
   return (
     <div className="service-workspace space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-slate-900">{t("Delivery workspace")}</h2>
+        <h2 className="text-lg font-semibold text-slate-900">{t(role==="driver"?"My delivery route":role==="supplier"?"Delivery planner":"Delivery workspace")}</h2>
         <button
           onClick={
             role === 'supplier'
@@ -452,15 +469,29 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
       {err && <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
-      {role === 'supplier' && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          {/* Left: Step 1 -> Step 2 (Assign Accepted Orders to Route Plan) */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-            <div>
-              <h3 className="font-medium text-slate-800">{t("1. Assign Accepted Orders to Driver Route")}</h3>
-              <p className="text-xs text-slate-500"> {t("Accept orders in Products & fulfilment first, then group orders by area & date below.")} </p>
-            </div>
-
+      {role === 'supplier' && <section className="fleet dispatch scroll-mt-24" id="route-editor">
+        <div className="planner-tabs">
+          <button aria-pressed={screen!=='assigned'} onClick={()=>{setScreen('ready');setErr(null);setFeedback('');}}>
+            {t('Ready to assign')} · {eligibleOrders.length}</button>
+          <button aria-pressed={screen==='assigned'} onClick={()=>{setScreen('assigned');setFeedback('');setErr(null);}}>
+            {t('Assigned routes')} · {plans.length}</button>
+          {screen==='ready' && <button className="manual-route" onClick={()=>{
+            setScreen('edit');setShopSearch('');setStopConfigs(prev=>Object.fromEntries(Object.entries(prev).map(([id,c])=>[id,{...c,selected:false,priority:false}])));
+            setDriverId(undefined);setCapacityPacks(undefined);setDeliveryDate('');setErr(null);
+          }}>{t('Choose orders manually')}</button>}
+        </div>
+        {screen==='ready' && <FleetPanel fleet={fleet} token={token} orders={eligibleOrders} refresh={loadSupplierData} showRoutes
+          onUse={(route,driver)=>{
+            setShopSearch('');
+            setDriverId(driver.id);
+            setCapacityPacks(String(driver.capacity));
+            selectGroup(route.area,route.date,eligibleOrders.filter(o=>route.order_ids.includes(o.order_id)));
+            setScreen('edit');setErr(null);setMsg(null);
+            document.getElementById('route-editor')?.scrollIntoView({block:'start'});
+          }}/>}
+        {screen==='edit' && <div className="route-review">
+          <div className="space-y-4 min-w-0">
+            <h3>{t('Review orders')}</h3>
             <label className="shop-search">
               {t('Shop ID')}
               <input placeholder={t('Enter shop ID, e.g. LD-R-0001')} value={shopSearch} onChange={e=>setShopSearch(e.target.value)}/>
@@ -480,7 +511,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
             </p>}
             {!query && eligibleOrders.length === 0 ? (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600"> {t("No unscheduled accepted orders awaiting dispatch. Fulfil a pending order in")}{' '}
-                <strong>{t("Products & fulfilment")}</strong> {t("to assign it here.")} </div>
+                <strong>{t("Incoming Orders")}</strong> {t("to assign it here.")} </div>
             ) : (
               <div className="space-y-3 max-h-64 overflow-auto">
                 {Object.values(groupedEligible).map((grp) => (
@@ -548,14 +579,24 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
               </div>
             )}
 
-            <form onSubmit={createPlan} className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
+          </div>
+          <form onSubmit={createPlan} className="grid grid-cols-2 gap-3 content-start min-w-0">
+              <h3 className="col-span-2">{t('Assign driver')}</h3>
               <div>
-                <label className="block text-[11px] text-slate-500 mb-0.5">{t("Driver Name / Ref")}</label>
-                <input required value={driverRef} onChange={(e) => setDriverRef(e.target.value)} className="w-full px-2 py-1.5 border rounded" />
+                <label className="block">{t('Driver & vehicle')}
+                  <select className="w-full min-w-0" required value={selectedDriver?.id ?? ''} onChange={e=>{
+                    const driver=available.find(d=>d.id===Number(e.target.value));
+                    setDriverId(driver?.id);
+                    if(driver)setCapacityPacks(String(driver.capacity));
+                  }}>
+                    <option value="" disabled>{t('Choose driver')}</option>
+                    {available.map(d=><option key={d.id} value={d.id}>{d.name} · {t(d.vehicle)} · {d.capacity} {t('packs')}</option>)}
+                  </select>
+                </label>
               </div>
               <div>
                 <label className="block text-[11px] text-slate-500 mb-0.5">{t("Vehicle Capacity (packs)")}</label>
-                <input required type="number" min={1} aria-label={t("Vehicle Capacity (packs)")} value={capacityPacks} onChange={(e) => setCapacityPacks(e.target.value)} className="w-full px-2 py-1.5 border rounded" />
+                <input required type="number" min={1} max={selectedDriver?.capacity} aria-label={t("Vehicle Capacity (packs)")} value={capacityPacks} onChange={(e) => {setDriverId(selectedDriver?.id);setCapacityPacks(e.target.value);}} className="w-full px-2 py-1.5 border rounded" />
               </div>
               <div>
                 <label className="block text-[11px] text-slate-500 mb-0.5">{t("Delivery Area")}</label>
@@ -565,11 +606,10 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
                 <label className="block text-[11px] text-slate-500 mb-0.5">{t("Delivery Date")}</label>
                 <input required type="date" aria-label={t("Delivery Date")} value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className="w-full px-2 py-1.5 border rounded" />
               </div>
-              {pinPanel}
               <div className="col-span-2 flex flex-wrap items-center gap-3">
-                <button type="submit" disabled={!!routeProblem} aria-describedby="route-selection"
-                  className="py-2 px-4 bg-emerald-700 text-white rounded-lg font-semibold disabled:opacity-50">
-                  {t("Create & Optimize Route Plan")}
+                <button type="submit" disabled={busy || !!routeProblem} aria-describedby="route-selection"
+                  className="fleet-primary">
+                  {t("Assign & notify driver")}
                 </button>
                 <div id="route-selection" role="status">
                   {chosen.length > 0 && <strong>{t('{} of {} packs selected',selectedPacksTotal,capacityPacks || 0)}</strong>}
@@ -577,68 +617,34 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
                 </div>
               </div>
             </form>
+        </div>}
+        {screen==='assigned' && <div className="assigned-grid">
+          <div className="plan-list">
+            {!plans.length && <p>{t('No delivery plans created yet.')}</p>}
+            {plans.map(p=><button key={p.id} aria-pressed={selectedPlan?.id===p.id} disabled={busy} onClick={()=>openPlan(p.id)}>
+              <strong>{p.area} · {p.delivery_date}</strong>
+              <span>{p.driver_reference} · {t('{} stops',p.stops.length)}</span>
+            </button>)}
           </div>
-
-          {/* Right: Existing Plans, Route Adjustment & Driver ID/OTP */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-            <h3 className="font-medium text-slate-800">{t("2. Delivery Plans & Driver ID/OTP (")}{plans.length})</h3>
-            <div className="space-y-2 max-h-44 overflow-auto">
-              {plans.map((p) => (
-                <div
-                  key={p.id}
-                  onClick={() => openPlan(p.id)}
-                  className={`p-2.5 rounded border cursor-pointer flex justify-between text-xs ${
-                    selectedPlan?.id === p.id
-                      ? 'border-emerald-500 bg-emerald-50/50'
-                      : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <span>
-                    <span className="font-semibold">{t("Plan #")}{p.id}</span> • {p.area} • {p.delivery_date} ({p.stops?.length || 0} {t("stops)")} </span>
-                  <span className="text-slate-600">{t("Driver:")} {p.driver_reference}</span>
-                </div>
-              ))}
-              {plans.length === 0 && <p className="text-xs text-slate-400">{t("No delivery plans created yet.")}</p>}
+          {selectedPlan ? <div className="plan-detail space-y-3">
+            <h3>{selectedPlan.driver_reference} · {selectedPlan.area}</h3>
+            <PinMap pin={null} route={selectedPlan.stops}/>
+            <div className="fleet-title">
+              <small>{selectedPlan.stops.length===1?t('Shop entrance'):t('Between shops · {} km straight-line',selectedPlan.estimated_km)}</small>
+              {selectedPlan.stops.length>1 ?
+                <button disabled={busy} onClick={optimizePlan} className="fleet-primary">{t(optimizing?'Optimizing…':'Auto-Optimize Route')}</button>
+                : <p>{t('One shop stop. No reordering needed.')}</p>}
             </div>
-
-            {selectedPlan ? (
-              <div className="pt-3 border-t border-slate-200 space-y-3 text-xs">
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={optimizePlan} className="service-secondary"> {t("Auto-Optimize Route")} </button>
-                  <button onClick={generateDriverOtp} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium"> {t("Issue Driver ID & OTP")} </button>
-                </div>
-
-                {issuedOtp && (
-                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg space-y-2">
-                    <div className="font-semibold text-amber-900"> {t("Driver Login Credentials (Valid 24h)")} </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="bg-white p-2 rounded border border-amber-200">
-                        <div className="text-[11px] text-slate-500">{t("Delivery Plan ID")}</div>
-                        <div className="text-sm font-bold font-mono text-slate-900">{issuedOtp.plan_id}</div>
-                      </div>
-                      <div className="bg-white p-2 rounded border border-amber-200">
-                        <div className="text-[11px] text-slate-500">{t("One-Time Code (OTP)")}</div>
-                        <div className="text-sm font-bold font-mono text-emerald-700">{issuedOtp.otp}</div>
-                      </div>
-                    </div>
-                    {onUseDriverToken && (
-                      <button
-                        type="button"
-                        onClick={switchIntoDriverPortal}
-                        className="w-full py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded font-medium"
-                      > {t("Login as Driver with ID #")}{issuedOtp.plan_id} {t("& OTP")} </button>
-                    )}
-                  </div>
-                )}
-
+            {feedback && <p role="status" className="route-feedback">{feedback}</p>}
                 <div className="flex gap-2">
-                  <input
-                    value={newDriverRef}
-                    onChange={(e) => setNewDriverRef(e.target.value)}
-                    placeholder={t("Driver Reference")}
-                    className="flex-1 px-2 py-1.5 border rounded"
-                  />
-                  <button onClick={updateDriver} className="service-secondary"> {t("Reassign Driver")} </button>
+                  <select className="flex-1 min-w-0" aria-label={t('Replacement driver')} value={newDriverRef}
+                    onChange={e=>setNewDriverRef(e.target.value)}>
+                    <option value="">{t('Replacement driver')}</option>
+                    {fleet.drivers.filter(d=>free(d,selectedPlan.delivery_date) && d.id!==selectedPlan.driver_id &&
+                      d.capacity>=selectedPlan.stops.reduce((total:number,s:{packs:number})=>total+s.packs,0))
+                      .map(d=><option key={d.id} value={d.id}>{d.name} · {t(d.vehicle)} · {d.capacity}</option>)}
+                  </select>
+                  <button disabled={busy || !newDriverRef} onClick={updateDriver} className="service-secondary"> {t("Reassign Driver")} </button>
                 </div>
 
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
@@ -650,21 +656,21 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
                     {(selectedPlan.stops || []).map((s: any, idx: number) => (
                       <div key={s.order_id} className="flex justify-between items-center p-2 bg-white rounded border border-slate-200">
                         <div>
-                          <span className="font-semibold">#{s.sequence}{t(": Order #")}{s.order_id}</span>
+                          <strong>{s.sequence}. {s.retailer_name} · #{s.order_id}</strong>
                           <span className="text-slate-500 ml-2">
-                            {s.packs} {t("packs")} {s.priority ? t("• Priority") : ''} • ({s.latitude}, {s.longitude})
+                            {s.packs} {t("packs")} {s.priority ? t("• Priority") : ''}
                           </span>
                         </div>
                         <div className="flex gap-1">
                           <button
                             type="button"
-                            disabled={idx === 0}
+                            disabled={busy || idx === 0}
                             onClick={() => moveStop(idx, -1)}
                             className="service-secondary"
                           > {t("Up")} </button>
                           <button
                             type="button"
-                            disabled={idx === selectedPlan.stops.length - 1}
+                            disabled={busy || idx === selectedPlan.stops.length - 1}
                             onClick={() => moveStop(idx, 1)}
                             className="service-secondary"
                           > {t("Down")} </button>
@@ -673,16 +679,21 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
                     ))}
                   </div>
                 </div>
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500">{t("Select a delivery plan above to adjust sequence or issue Driver ID/OTP.")}</p>
-            )}
-          </div>
-        </div>
-      )}
+          </div> : plans.length>0 && <p>{t('Select a route to review the map, reorder stops or change the driver.')}</p>}
+        </div>}
+      </section>}
 
       {role === 'driver' && (
         <div className="space-y-4">
+          <div aria-live="polite" className="driver-notices">
+            {routes?.filter(r=>r.unread).map(r=><button key={r.id} onClick={()=>viewNotice(r.id)}>
+              {t('New route')} · {r.area} · {r.date} · {t('{} stops',r.count)} — {t('View route')}
+            </button>)}
+          </div>
+          {routes && routes.length>1 && <label className="block">{t('My routes')}
+            <select value={driverData?.plan_id ?? ''} onChange={e=>viewNotice(Number(e.target.value))}>
+              {routes.map(r=><option key={r.id} value={r.id}>{r.date} · {r.area} · {t('{} stops',r.count)}</option>)}
+            </select></label>}
           {driverData ? (
             <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
               <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-3">
@@ -693,6 +704,10 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
                 </div>
               </div>
 
+              <div className="driver-map">
+                <PinMap pin={null} route={driverData.stops}/>
+                <small>{t('Shop stops · Straight-line estimate')}</small>
+              </div>
               <div className="space-y-3">
                 {(driverData.stops || []).map((s: any) => (
                   <div key={s.order_id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
@@ -708,7 +723,12 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <ul className="driver-load">
+                      {s.allocated_items.map((item:any)=><li key={item.line_id+'-'+item.product_id}>
+                        <span>{item.product_name} · {item.pack_label}</span><strong>{item.allocated_units} {t('units')}</strong>
+                      </li>)}
+                    </ul>
+                    <div className="flex flex-wrap gap-2 driver-actions">
                       <a href={`https://www.google.com/maps/dir/?api=1&destination=${s.latitude},${s.longitude}&travelmode=driving`} target="_blank" rel="noreferrer">{t("Navigate to shop entrance")}</a>
                       {s.delivery_stage === 'not_dispatched' && (
                         <button
@@ -789,7 +809,7 @@ export function DeliveryRoutingTab({ shopId, token, role, onUseDriverToken }: Pr
               </div>
             </div>
           ) : (
-            <p className="text-sm text-slate-500">{t("Loading assigned deliveries...")}</p>
+            <p className="text-sm text-slate-500">{t(routes?.length===0?"No routes yet. New assignments will appear here.":"Loading assigned deliveries...")}</p>
           )}
         </div>
       )}

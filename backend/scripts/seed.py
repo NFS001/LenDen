@@ -12,6 +12,7 @@ from app.core.auth import password_hasher
 from app.core.db import get_engine
 from app.services.fulfilment import fulfil_order
 from app.models.core import Brand, Business, Offer, Order, Product, ReorderRecommendation
+from app.models.routing import FleetDriver
 from app.models.inventory import StockBalance, StockMovement
 from app.services.orders import create_orders
 from app.views.common import Fulfilment, OrderCreate
@@ -24,6 +25,22 @@ def demo_record(session, model, lookup, **values):
         session.add(record)
         session.flush()
     return record
+
+
+def seed_fleet(session):
+    for alias, name, vehicle, capacity, number in [
+        ("supplier-a", "Rafiq Hasan", "Mini pickup", 40, 1),
+        ("supplier-a", "Sadia Akter", "Covered van", 100, 2),
+        ("supplier-b", "Imran Ali", "Pickup", 80, 3),
+    ]:
+        supplier = session.scalar(select(Business).filter_by(email=f"{alias}@demo.lenden.invalid",
+                                  registration_mode="demo", role="supplier"))
+        if supplier:
+            now = datetime.now(timezone.utc)
+            demo_record(session, FleetDriver, {"supplier_id": supplier.id, "phone": f"+880170000000{number}"},
+                        password_hash=supplier.password_hash, name=name, vehicle=vehicle, capacity=capacity, plate=f"DEMO-{number:04}",
+                        licence=f"SAMPLE-{number}", expires=now.date()+timedelta(days=730),
+                        invited_at=now, is_sample=True, status="approved")
 
 
 def seed_demo(session, password, *, reset_by=None):
@@ -44,8 +61,6 @@ def seed_demo(session, password, *, reset_by=None):
             name=name, role=role, password_hash=hashed, verified=True, verification_status="approved", registration_mode="demo",
             entrance_lat=23.79 if role == "retailer" else None,
             entrance_lng=90.40 if role == "retailer" else None,
-            depot_lat=23.81 if role == "supplier" else None,
-            depot_lng=90.40 if role == "supplier" else None,
             allows_pending_edits=flexible, allows_pending_cancellations=flexible,
         )
         if record.role != role:
@@ -56,6 +71,7 @@ def seed_demo(session, password, *, reset_by=None):
             record.trade_license_no = "TL-DEMO-" + alias.upper()
         accounts[alias] = record
 
+    seed_fleet(session)
     drinks = demo_record(session, Brand, {"name": "LenDen Demo River Pop"}, verified=True)
     pantry = demo_record(session, Brand, {"name": "LenDen Demo Harvest"}, verified=True)
     products = {}

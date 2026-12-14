@@ -330,3 +330,9 @@ def test_delivery_integration_and_seed_repeatability(demo):
     filtered = client.get(RETAILER, headers=retailer, params={"group": "delivered"}).json()
     assert filtered["total"] == 1
     assert product(demo, "DEMO-LIME").available_packs == stock
+
+
+def driver_login(demo, number=1):
+    response = demo[0].post("/driver/login", json={"phone": f"0170000000{number}", "password": demo[2]})
+    assert response.status_code == 200, response.text
+    return {"Authorization": "Bearer " + response.json()["access_token"]}

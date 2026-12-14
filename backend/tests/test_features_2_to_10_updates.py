@@ -126,7 +126,7 @@ def test_feature4_5_order_policy_stock_patch_and_promo_crud(demo):
     assert client.delete(f"/supplier/products/{lime.id}/promotions/{offer_id}", headers=sup_a).status_code == 204
 
 
-def test_feature7_8_10_depot_driver_attribution_and_settlement_validation(demo):
+def test_feature7_8_10_shop_driver_attribution_and_settlement_validation(demo):
     client, engine, _ = demo
     sup = login(demo, "supplier-a")
     buyer = login(demo, "retailer-a")
@@ -140,25 +140,20 @@ def test_feature7_8_10_depot_driver_attribution_and_settlement_validation(demo):
     assert client.get("/supplier/depot", headers=sup).status_code == 404
     assert client.get("/retailer/shop-entrance", headers=buyer).status_code == 200
 
-    # Creating a plan without start_lat/start_lng fails until supplier depot is confirmed
+    # A confirmed shop entrance is sufficient.
     plan_payload = {
-        "driver_reference": "Kamrul-01",
+        "driver_id": 1,
         "delivery_date": order["expected_delivery"],
         "area": "Dhaka",
         "capacity_packs": 2,
         "stops": [{"order_id": order["id"]}],
     }
-    assert client.post("/supplier/delivery-plans", headers=sup, json=plan_payload).status_code == 409
-
-    assert client.put("/supplier/depot", headers=sup, json={"latitude": 23.82, "longitude": 90.41}).status_code == 200
-    assert client.get("/supplier/depot", headers=sup).json() == {"latitude": 23.82, "longitude": 90.41}
-
     plan = client.post("/supplier/delivery-plans", headers=sup, json=plan_payload)
     assert plan.status_code == 201, plan.text
-    assert (plan.json()["start_lat"], plan.json()["start_lng"]) == (23.82, 90.41)
+    assert plan.json()["stops"][0]["latitude"] == 23.79
 
-    access = client.post(f"/supplier/delivery-plans/{plan.json()['id']}/driver-access", headers=sup).json()
-    drv = {"Authorization": "Bearer " + access["access_token"]}
+    from test_workflows import driver_login
+    drv = driver_login(demo)
     line = order["items"][0]
     client.put(f"/driver/orders/{order['id']}/delivery/status", headers=drv, json={"stage": "on_route"})
     client.put(f"/driver/orders/{order['id']}/delivery/status", headers=drv, json={"stage": "arrived"})
@@ -169,7 +164,7 @@ def test_feature7_8_10_depot_driver_attribution_and_settlement_validation(demo):
     )
 
     history = client.get(f"/retailer/orders/{order['id']}", headers=buyer).json()["history"]
-    assert any(h["event"] == "on_route" and h["actor_name"] == "Driver: Kamrul-01" for h in history)
+    assert any(h["event"] == "on_route" and h["actor_name"] == "Driver: Rafiq Hasan" for h in history)
 
     pending = client.get("/inventory/deliveries", headers=buyer).json()
     assert len(pending) == 1 and pending[0]["limit"] == 24

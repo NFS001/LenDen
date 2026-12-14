@@ -45,8 +45,8 @@ def test_delivery_plan_capacity_ownership_and_adjustment(demo):
     assert fulfil(demo, owner, second, 1).status_code == 200
     stops = [dict(order_id=first["id"], latitude=23.01, longitude=90),
              dict(order_id=second["id"], latitude=23.1, longitude=90, priority=True)]
-    fields = dict(driver_reference="driver-demo", delivery_date=first["expected_delivery"], area="Dhaka",
-                  capacity_packs=3, start_lat=23, start_lng=90, stops=stops)
+    fields = dict(driver_id=1, delivery_date=first["expected_delivery"], area="Dhaka",
+                  capacity_packs=3, stops=stops)
     path = "/supplier/delivery-plans"
     assert client.post(path, headers=outsider, json=fields).status_code == 404
     assert client.post(path, headers=owner, json=dict(fields, capacity_packs=2)).status_code == 422
@@ -63,6 +63,6 @@ def test_delivery_plan_capacity_ownership_and_adjustment(demo):
     order_ids = [first["id"], second["id"]]
     changed = client.put(url + "/sequence", headers=owner, json={"order_ids": order_ids}).json()
     assert [stop["order_id"] for stop in changed["stops"]] == order_ids
-    assert client.put(url + "/driver", headers=owner, json={"driver_reference":"driver-two"}).json()["driver_reference"] == "driver-two"
+    assert client.put(url + "/driver", headers=owner, json={"driver_id":2}).json()["driver_reference"] == "Sadia Akter"
     optimized = client.post(url + "/optimize", headers=owner).json()
     assert [stop["order_id"] for stop in optimized["stops"]] == list(reversed(order_ids))

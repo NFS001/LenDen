@@ -16,7 +16,7 @@ function coords(pin: Pin) {
   return pin.latitude.toFixed(6) + ', ' + pin.longitude.toFixed(6);
 }
 
-export function PinMap({pin, onPick}: {pin: Pin | null; onPick?: (pin: Pin) => void}) {
+export function PinMap({pin, onPick, route}: {route?:Pin[]; pin: Pin | null; onPick?: (pin: Pin) => void}) {
   const {t} = useLocale();
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
@@ -50,6 +50,33 @@ export function PinMap({pin, onPick}: {pin: Pin | null; onPick?: (pin: Pin) => v
   useEffect(()=>{
     const m=map.current, point=marker.current;
     if (!ready || !m || !point) return;
+    if (route?.length) {
+      let active=true;
+      let remove=()=>{};
+      void import('leaflet').then(L=>{
+        if(!active)return;
+        const points=route.map(p=>L.latLng(p.latitude,p.longitude));
+        const layer=L.layerGroup().addTo(m);
+        remove=()=>{m.removeLayer(layer);};
+        m.fitBounds(L.latLngBounds(points),{padding:[35,35],maxZoom:17,animate:false});
+        L.polyline(points,{color:'#14563d',dashArray:'6 5',weight:3}).addTo(layer);
+        const labels=new Map<string,string[]>();
+        points.forEach((p,i)=>{
+          const key=p.lat+','+p.lng;
+          const group=labels.get(key) ?? [];
+          group.push(String(i+1));
+          labels.set(key,group);
+        });
+        labels.forEach((group,key)=>{
+          const [lat,lng]=key.split(',').map(Number);
+          const label=group.length>3?group[0]+' +'+(group.length-1):group.join(' · ');
+          L.marker([lat,lng],{keyboard:false,icon:L.divIcon({
+            className:'route-dot',html:label,iconSize:[Math.max(26,label.length*7+12),26]
+          })}).addTo(layer);
+        });
+      });
+      return ()=>{active=false;remove();};
+    }
     if (pin) {
       point.setLatLng([pin.latitude,pin.longitude]).addTo(m);
       m.setView(point.getLatLng(),Math.max(m.getZoom() || 0,17),{animate:false});
@@ -57,7 +84,7 @@ export function PinMap({pin, onPick}: {pin: Pin | null; onPick?: (pin: Pin) => v
       point.remove();
       m.setView([23.79,90.405],12,{animate:false});
     }
-  },[ready,pin]);
+  },[ready,pin,route]);
 
   useEffect(()=>{
     const m=map.current, point=marker.current;
@@ -75,8 +102,8 @@ export function PinMap({pin, onPick}: {pin: Pin | null; onPick?: (pin: Pin) => v
   </div>;
 }
 
-export function LocationPicker({kind, value, onConfirm, onCancel}: {
-  kind:'shop'|'depot'; value:Pin|null; onConfirm:(pin:Pin)=>void; onCancel?:()=>void;
+export function LocationPicker({value, onConfirm, onCancel}: {
+  value:Pin|null; onConfirm:(pin:Pin)=>void; onCancel?:()=>void;
 }) {
   const {t}=useLocale();
   const [draft,setDraft]=useState(value);
@@ -145,7 +172,7 @@ export function LocationPicker({kind, value, onConfirm, onCancel}: {
     {draft && <a className="pin-coords" href={mapUrl(draft)} target="_blank" rel="noreferrer">{coords(draft)} <ExternalLink size={14}/></a>}
     <div className="pin-actions">
       <button type="button" className="pin-confirm" disabled={!draft || pending || !!query.trim()}
-        onClick={()=>draft && onConfirm(draft)}><Check size={16}/>{t(kind==='shop'?'Confirm shop entrance':'Confirm depot')}</button>
+        onClick={()=>draft && onConfirm(draft)}><Check size={16}/>{t('Confirm shop entrance')}</button>
       {onCancel && <button type="button" aria-label={t('Cancel')} onClick={onCancel}><X size={17}/></button>}
     </div>
     <small>{t('Public place searches use OpenStreetMap. Keep private details out of search.')}</small>

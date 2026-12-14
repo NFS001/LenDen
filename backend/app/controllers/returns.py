@@ -74,6 +74,20 @@ def receipts(order_id: PathID, session: Database, retailer: Retailer):
                  item_id=r.item_id, pack_size=r.pack_size) for r in rows]
 
 
+@router.get("/retailer/returnable-receipts")
+def returnable_receipts(session: Database, retailer: Retailer):
+    used = select(func.coalesce(func.sum(ReturnCase.quantity), 0)).where(
+        ReturnCase.receipt_id == DeliveryReceipt.id, ReturnCase.status != "rejected").scalar_subquery()
+    rows = session.execute(select(DeliveryReceipt, Order.id, Product.name, used)
+        .join(OrderItem, DeliveryReceipt.line_id == OrderItem.id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .join(Product, Product.id == DeliveryReceipt.product_id)
+        .where(Order.retailer_id == retailer.id).order_by(DeliveryReceipt.id.desc()))
+    return [dict(receipt_id=r.id, order_id=oid, line_id=r.line_id, units=r.units,
+                 remaining=r.units-count, product_name=name)
+            for r, oid, name, count in rows if r.units > count]
+
+
 @router.post("/retailer/returns", status_code=201, response_model=ReturnView)
 def open_return(data: ReturnInput, session: Database, retailer: Retailer):
     receipt = required(session.scalar(select(DeliveryReceipt).join(OrderItem).join(Order).where(

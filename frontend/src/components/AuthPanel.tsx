@@ -1,3 +1,6 @@
+import { PhotoField } from './ProfilePhoto';
+import { encodePhoto } from './workspaceTools';
+import { DriverRegistration } from './Fleet';
 import { useLocale } from '../locale';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { LocationPicker, SavedPin, type Pin } from './LocationMap';
@@ -19,16 +22,17 @@ const demoAccounts = [
 interface AuthPanelProps {
   registrationMode: string;
   onLogin: (token: string, email: string) => void;
-  onDriverToken: (token: string) => void;
+  onDriverToken: (token: string, name:string) => void;
 }
 
 export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPanelProps) {
   const { t } = useLocale();
+  const [photo,setPhoto]=useState<File|null>(null);
   const [mode, setMode] = useState<'login' | 'register' | 'driver'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [driverPlanId, setDriverPlanId] = useState('');
-  const [driverOtp, setDriverOtp] = useState('');
+  const [driverPhone, setDriverPhone] = useState('');
+  const [driverPassword, setDriverPassword] = useState('');
   const [error, setError] = useState<{message: string; field?: string} | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -66,7 +70,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
   function reportError(err: unknown) {
     if (err instanceof ApiError && err.status === 401) {
       setError({message: t(mode === 'driver'
-        ? 'Check the plan ID or ask your supplier for a new code.'
+        ? 'Check your phone and password. Your account needs approval and a valid licence.'
         : 'Check your email and password and try again.')});
     } else if (err instanceof ApiError && err.status < 500) {
       const message = err.message.replace(/body\.([a-z_]+): /g, (_, key: string) => key.replace(/_/g, ' ') + ': ');
@@ -79,10 +83,11 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
   }
 
   function switchMode(next: typeof mode) {
+    setPhoto(null);
     setMode(next);
     setError(null);
     setSuccess(null);
-    setDriverOtp('');
+    setDriverPassword('');
   }
 
   function chooseAccount(address: string | null) {
@@ -149,6 +154,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
     setLoading(true);
     try {
       const payload: Record<string, any> = { ...reg };
+      if(photo)payload.profile_photo=await encodePhoto(photo);
       if (repLinkMode === 'none' && pin) payload.location = pin;
       if (!payload.tin) delete payload.tin;
       if (repLinkMode !== 'invite' || !payload.invite_code) delete payload.invite_code;
@@ -163,6 +169,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
       setSavedEmail(null);
       setEmail(reg.email);
       setPassword(reg.password);
+      setPhoto(null);
       setReg({...reg, password:''});
       setMode('login');
     } catch (err) {
@@ -177,14 +184,14 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
     setError(null);
     setLoading(true);
     try {
-      const res = await apiRequest<{ access_token: string }>('/driver/login', {
+      const res = await apiRequest<{ access_token: string; name:string }>('/driver/login', {
         method: 'POST',
         body: JSON.stringify({
-          plan_id: Number(driverPlanId),
-          otp: driverOtp.trim(),
+          phone: driverPhone,
+          password: driverPassword,
         }),
       });
-      onDriverToken(res.access_token);
+      onDriverToken(res.access_token,res.name);
     } catch (err) {
       reportError(err);
     } finally {
@@ -413,15 +420,16 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
             />
           </div>
-          {repLinkMode === 'none' && (
+          <PhotoField file={photo} onChange={setPhoto}/>
+          {repLinkMode === 'none' && reg.account_type === 'retailer' && (
             <div className="pin-panel col-span-2">
               <div className="pin-head">
-                <strong><MapPin size={18}/>{t(reg.account_type === 'retailer' ? 'Shop entrance' : 'Supplier depot')}</strong>
+                <strong><MapPin size={18}/>{t('Shop entrance')}</strong>
                 {!editingPin && <button type="button" onClick={()=>setEditingPin(true)}>
                   {t(pin ? 'Edit pin' : 'Set on map')}
                 </button>}
               </div>
-              {editingPin ? <LocationPicker kind={reg.account_type === 'retailer' ? 'shop' : 'depot'} value={pin}
+              {editingPin ? <LocationPicker value={pin}
                 onConfirm={point=>{setPin(point);setEditingPin(false);}} onCancel={()=>setEditingPin(false)}/>
                 : pin ? <SavedPin pin={pin}/> : <p>{t('Optional now. Confirm before dispatch.')}</p>}
             </div>
@@ -436,36 +444,18 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
         </form>
       )}
 
-      {mode === 'driver' && (
+      {mode === 'driver' && <>
         <form aria-describedby={error ? "auth-error" : undefined} onSubmit={handleDriverSubmit} className="space-y-4">
-          <p className="text-xs text-slate-600"> {t("Enter the Delivery Plan ID and 6-digit OTP issued by your supplier under Deliveries.")} </p>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="auth-plan_id" className="block text-sm font-medium text-slate-700 mb-1">{t("Delivery Plan ID")}</label>
-              <input {...fieldProps('plan_id')}
-                type="text" inputMode="numeric" pattern="0*[1-9][0-9]*"
-                title={t("Enter a positive plan ID")}
-                required
-                value={driverPlanId}
-                onChange={(e) => setDriverPlanId(normalizeDigits(e.target.value.trim()))}
-                placeholder={t("e.g. 3")}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="auth-otp" className="block text-sm font-medium text-slate-700 mb-1">{t("6-Digit OTP")}</label>
-              <input {...fieldProps('otp')}
-                required
-                inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
-                title={t("Enter the six-digit code")}
-                maxLength={6}
-                value={driverOtp}
-                onChange={(e) => setDriverOtp(normalizeDigits(e.target.value.trim()))}
-                placeholder={t("e.g. 482910")}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
-              />
-            </div>
-          </div>
+          <p className="text-sm text-slate-600">{t('Sign in to see your assigned shops and delivery route.')}</p>
+          <label className="block text-sm">{t('Driver phone')}
+            <input {...fieldProps('phone')} required type="tel" autoComplete="username" value={driverPhone}
+              onChange={e=>setDriverPhone(normalizeDigits(e.target.value))} placeholder="01XXXXXXXXX"
+              className="block w-full mt-1 px-3 py-2 border rounded-lg"/>
+          </label>
+          <label className="block text-sm">{t('Password')}
+            <input {...fieldProps('password')} required type="password" autoComplete="current-password" value={driverPassword}
+              onChange={e=>setDriverPassword(e.target.value)} className="block w-full mt-1 px-3 py-2 border rounded-lg"/>
+          </label>
           <button
             type="submit"
             disabled={loading}
@@ -474,7 +464,8 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
             {loading ? t("Signing in...") : t("Sign In as Driver")}
           </button>
         </form>
-      )}
+        <DriverRegistration/>
+      </>}
     </div>
   );
 }

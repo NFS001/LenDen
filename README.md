@@ -1,6 +1,6 @@
 # LenDen
 
-**LenDen** is a multi-supplier B2B grocery procurement and stock intelligence platform for independent retailers in Bangladesh. This repository covers **Module 1** (Onboarding, Store Inventory, Catalogue, Procurement, Supplier Products/Promotions) and **Module 2** (Order Fulfilment, Route Planning, Driver ID/OTP Dispatch & Proof of Delivery, Complaints, and Returns).
+**LenDen** is a multi-supplier B2B grocery procurement and stock intelligence platform for independent retailers in Bangladesh. This repository covers **Module 1** (Onboarding, Store Inventory, Catalogue, Procurement, Supplier Products/Promotions) and **Module 2** (Order Fulfilment, Route Planning, Driver Accounts and Dispatch & Proof of Delivery, Complaints, and Returns).
 
 ## Run the isolated demo
 
@@ -32,7 +32,7 @@ LenDen/
 │   │   ├── views/               # Pydantic request & response schemas
 │   │   ├── controllers/         # FastAPI route handlers (Features 1–10)
 │   │   └── services/            # Domain & business logic
-│   ├── migrations/              # Unified Alembic migrations (head: delivery_proof_0004)
+│   ├── migrations/              # Unified Alembic migrations (head: profile_photos_0015)
 │   ├── scripts/                 # Seed & local test runner scripts
 │   ├── tests/                   # Pytest integration suite
 │   ├── alembic.ini
@@ -61,8 +61,8 @@ LenDen/
 | M1 — F4 | Cart & recommendation ordering, pending edits/cancellations & replacement decisions | Retailer |
 | M1 — F5 | Supplier product creation/editing & conditional percentage promotions | Supplier |
 | M2 — F6 | Order fulfilment, confirmed pack allocation & replacement proposals | Supplier |
-| M2 — F7 | Area/date order grouping, route optimization, sequence adjustment & vehicle capacity | Supplier |
-| M2 — F8 | Driver ID + 6-digit OTP login, delivery stage updates, proof of delivery & tracking | Supplier, Driver, Retailer |
+| M2 — F7 | Nearby order suggestions, driver registration, licence review, vehicle capacity and route adjustment | Supplier, Driver, Admin |
+| M2 — F8 | Driver phone and password login, delivery stage updates, proof of delivery & tracking | Supplier, Driver, Retailer |
 | M2 — F9 | Complaint submission, supplier replies & admin escalation/resolution | Retailer, Supplier, Admin |
 | M2 — F10 | Return/replacement requests, supplier approval, handover & settlement | Retailer, Supplier |
 
@@ -140,5 +140,13 @@ Each test creates an isolated temporary schema, runs Alembic migrations + seeds,
 - Checkout applies the best active percentage promotion meeting `minimum_packs`, rounding unit prices to two decimals before multiplication and snapshotting product details onto order items.
 - Stock allocation occurs when the supplier confirms packs (or when the retailer approves a proposed replacement), protected by PostgreSQL row locks and recorded in `stock_allocations`.
 - Unverified retailer and supplier accounts are blocked from operational endpoints until phone verification, required documents, and verification approval are completed.
-- **Delivery workflow:** Suppliers accept orders (F6) → group eligible orders by area & date into a delivery plan (F7) → issue a 24-hour **Delivery Plan ID + 6-digit OTP** → drivers sign in via `/driver/login`, update `on_route` → `arrived`, and submit proof of delivery (F8).
+- **Driver registration** — In Supplier → Deliveries → Drivers & vehicles, invite a driver by phone. The driver uses the private invitation under Driver login → Register as a driver to set a password and submit licence and vehicle information. Production sends the invitation by SMS. Demo shows it to the supplier. Admin → Driver applications provides private document review.
+- **Delivery workflow** — Review nearby shops under Ready to assign or choose orders manually. Confirm the driver, date and load, then select Assign & notify driver. Assigned routes provides a map, manual ordering, automatic optimization and reassignment. Drivers sign in using phone and password. Their account shows assigned shops, directions, loads and delivery proof. Production also attempts SMS notification.
+- **Existing installations** — Run `python -m alembic upgrade head` before starting the new API. Reinvite registered drivers who need first passwords. Demo driver phones are `01700000001`, `01700000002` and `01700000003` with the configured demo password. See [Feature 7](spec.md#feature-7-driver-registration-and-route-suggestions).
 - **Integration hooks:** Delivery proof calls `record_delivery_stage` in `app/services/fulfilment.py` with a locked order loaded via `owned_order(..., lock=True)` in `app/services/orders.py`.
+
+### Sidebar and profile photos
+
+Refresh backend dependencies from `backend/requirements.txt` and run `python -m alembic upgrade head` from the backend environment. Docker users should rebuild the API image. Existing accounts use initials until they choose a photo. Click the avatar to manage it.
+
+Verified suppliers can open Incoming Orders, My Products, Complaints and Returns directly. Retailers also have separate Complaints and Returns pages. Search or filter first, then select **Export CSV** to download the visible results. See [the specification](spec.md#account-photos-and-daily-workspaces) for permissions and photo limits.

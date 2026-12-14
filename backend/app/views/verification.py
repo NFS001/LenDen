@@ -39,6 +39,7 @@ class RegistrationPin(RequestModel):
 
 
 class Register(RequestModel):
+    profile_photo: str | None = None
     location: RegistrationPin | None = None
     invite_code: Annotated[str | None, Field(min_length=4, max_length=64)] = None
     represents_phone: Annotated[str | None, Field(min_length=5, max_length=20)] = None

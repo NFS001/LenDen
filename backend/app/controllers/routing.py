@@ -1,3 +1,7 @@
+from datetime import datetime, timezone
+
+from app.core.environment import registration_mode
+from app.services.verification import send_sms
 from fastapi import APIRouter, HTTPException, Query
 
 from app.services.places import find_places
@@ -7,6 +11,7 @@ from app.core.auth import Database, Retailer, Supplier
 from app.models.core import Business, Order, OrderItem, Product, StockAllocation
 from app.models.routing import DeliveryPlan, DeliveryStop
 from app.services.catalogue import PageNumber, PageSize, PathID
+from app.services.fleet import fleet_snapshot, reserve
 from app.services.routing import optimize, result
 from app.views.routing import DriverInput, EntrancePin, PlanInput, PlanResult, SequenceInput
 
@@ -36,19 +41,29 @@ def save_entrance(data: EntrancePin, session: Database, retailer: Retailer):
     return data
 
 
-@location_router.get("/supplier/depot", response_model=EntrancePin)
-def get_depot(supplier: Supplier):
-    if supplier.depot_lat is None or supplier.depot_lng is None:
-        raise HTTPException(404, "Supplier depot location has not been set.")
-    return EntrancePin(latitude=supplier.depot_lat, longitude=supplier.depot_lng)
+def describe(session, plan):
+    response = result(plan)
+    names = dict(session.execute(select(Order.id, Business.name).join(
+        Business, Business.id == Order.retailer_id).where(Order.id.in_([stop.order_id for stop in plan.stops]))).all())
+    for stop in response.stops:
+        stop.retailer_name = names.get(stop.order_id)
+    return response
 
 
-@location_router.put("/supplier/depot", response_model=EntrancePin)
-def save_depot(data: EntrancePin, session: Database, supplier: Supplier):
-    supplier.depot_lat = data.latitude
-    supplier.depot_lng = data.longitude
+def publish(session, plan, driver):
+    # The driver's unread route is committed before attempting external notification.
+    plan.assigned_at = datetime.now(timezone.utc)
+    plan.seen_at = None
     session.commit()
-    return data
+    response = describe(session, plan)
+    response.notification = "in_app"
+    if registration_mode() == "production":
+        try:
+            send_sms(driver.phone, f"LenDen route assigned for {plan.delivery_date}. Sign in to see your stops.")
+            response.notification = "sent"
+        except (HTTPException, OSError, RuntimeError):
+            response.notification = "sms_failed"
+    return response
 
 
 def owned_plan(session, supplier, plan_id, lock=False):
@@ -61,9 +76,9 @@ def owned_plan(session, supplier, plan_id, lock=False):
 
 @router.get("", response_model=list[PlanResult])
 def list_plans(session: Database, supplier: Supplier, page: PageNumber = 1, page_size: PageSize = 20):
-    plans = session.scalars(select(DeliveryPlan).filter_by(supplier_id=supplier.id).order_by(DeliveryPlan.id)
+    plans = session.scalars(select(DeliveryPlan).filter_by(supplier_id=supplier.id).order_by(DeliveryPlan.id.desc())
                             .offset((page - 1) * page_size).limit(page_size))
-    return [result(plan) for plan in plans]
+    return [describe(session, plan) for plan in plans]
 
 
 @router.get("/eligible-orders")
@@ -118,9 +133,14 @@ def eligible_orders(session: Database, supplier: Supplier):
     return result_rows
 
 
+@router.get("/suggestions")
+def suggestions(session: Database, supplier: Supplier):
+    return fleet_snapshot(session, supplier, eligible_orders(session, supplier))
+
+
 @router.get("/{plan_id}", response_model=PlanResult)
 def read_plan(plan_id: PathID, session: Database, supplier: Supplier):
-    return result(owned_plan(session, supplier, plan_id))
+    return describe(session, owned_plan(session, supplier, plan_id))
 
 
 @router.post("", response_model=PlanResult, status_code=201)
@@ -163,20 +183,12 @@ def create_plan(data: PlanInput, session: Database, supplier: Supplier):
     if sum(capacity.values()) > data.capacity_packs:
         raise HTTPException(422, "Orders exceed vehicle capacity")
 
-    start_lat = data.start_lat if data.start_lat is not None else supplier.depot_lat
-    start_lng = data.start_lng if data.start_lng is not None else supplier.depot_lng
-    if start_lat is None or start_lng is None:
-        raise HTTPException(409, "Confirm the supplier depot location or provide start coordinates.")
-
-    plan_fields = data.model_dump(exclude={"stops"})
-    plan_fields["start_lat"] = start_lat
-    plan_fields["start_lng"] = start_lng
-    plan = DeliveryPlan(supplier_id=supplier.id, **plan_fields)
+    driver = reserve(session, supplier.id, data.driver_id, data.delivery_date, data.capacity_packs)
+    plan = DeliveryPlan(supplier_id=supplier.id, driver_reference=driver.name, **data.model_dump(exclude={"stops"}))
     plan.stops = [DeliveryStop(**stop.model_dump(), packs=capacity[stop.order_id]) for stop in data.stops]
     optimize(plan)
     session.add(plan)
-    session.commit()
-    return result(plan)
+    return publish(session, plan, driver)
 
 
 @router.post("/{plan_id}/optimize", response_model=PlanResult)
@@ -184,7 +196,7 @@ def optimize_plan(plan_id: PathID, session: Database, supplier: Supplier):
     plan = owned_plan(session, supplier, plan_id, lock=True)
     optimize(plan)
     session.commit()
-    return result(plan)
+    return describe(session, plan)
 
 
 @router.put("/{plan_id}/sequence", response_model=PlanResult)
@@ -196,16 +208,20 @@ def set_sequence(plan_id: PathID, data: SequenceInput, session: Database, suppli
     plan.routing_method = "manual"
     for stop in plan.stops:
         stop.sequence = positions[stop.order_id]
+        if stop.sequence == 1:
+            plan.start_lat, plan.start_lng = stop.latitude, stop.longitude
     session.commit()
-    return result(plan)
+    return describe(session, plan)
 
 
 @router.put("/{plan_id}/driver", response_model=PlanResult)
 def assign_driver(plan_id: PathID, data: DriverInput, session: Database, supplier: Supplier):
     plan = owned_plan(session, supplier, plan_id, lock=True)
-    if plan.driver_reference != data.driver_reference:
-        plan.driver_reference = data.driver_reference
-        plan.driver_token_hash = None
-        plan.driver_token_expiry = None
-    session.commit()
-    return result(plan)
+    if plan.driver_id == data.driver_id:
+        raise HTTPException(409, "Choose a different driver.")
+    driver = reserve(session, supplier.id, data.driver_id, plan.delivery_date,
+                     sum(stop.packs for stop in plan.stops), plan.id)
+    plan.driver_id = driver.id
+    plan.capacity_packs = driver.capacity
+    plan.driver_reference = driver.name
+    return publish(session, plan, driver)

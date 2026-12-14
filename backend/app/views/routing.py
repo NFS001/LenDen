@@ -23,18 +23,15 @@ class StopInput(BaseModel):
 
 
 class PlanFields(BaseModel):
+    driver_id: Positive | None = None
     model_config = ConfigDict(extra="forbid")
-    driver_reference: Annotated[str, label(100)]
     delivery_date: date
     area: Annotated[str, label(140)]
     capacity_packs: Positive
-    start_lat: Latitude
-    start_lng: Longitude
 
 
 class PlanInput(PlanFields):
-    start_lat: Latitude | None = None
-    start_lng: Longitude | None = None
+    driver_id: Positive
     stops: list[StopInput] = Field(min_length=1, max_length=100)
 
 
@@ -43,7 +40,7 @@ class SequenceInput(BaseModel):
 
 
 class DriverInput(BaseModel):
-    driver_reference: Annotated[str, label(100)]
+    driver_id: Positive
 
 
 class StopResult(StopInput):
@@ -53,9 +50,13 @@ class StopResult(StopInput):
     id: int
     packs: int
     sequence: int
+    retailer_name: str | None = None
 
 
 class PlanResult(PlanFields):
+    driver_reference: str
+    notification: str | None = None
+    estimated_km: float = 0
     routing_method: str
     model_config = ConfigDict(from_attributes=True)
     id: int

@@ -27,6 +27,7 @@ class Business(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(254), unique=True)
+    profile_photo: Mapped[bytes | None] = mapped_column(deferred=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16))
     verified: Mapped[bool] = mapped_column(Boolean, default=False)

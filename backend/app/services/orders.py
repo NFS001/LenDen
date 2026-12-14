@@ -33,7 +33,10 @@ def order_view(order):
     session = object_session(order)
     supplier = session.get(Business, order.supplier_id) if session else None
     can_change_pending = order.status == "pending" and supplier is not None and supplier.verified
+    retailer = session.get(Business, order.retailer_id) if session else None
     return OrderView(
+        retailer_name=retailer.name if retailer else None,
+        retailer_area=retailer.area if retailer else None,
         id=order.id, retailer_id=order.retailer_id, supplier_id=order.supplier_id,
         status=order.status, group=group, delivery_stage=order.delivery_stage,
         expected_delivery=order.expected_delivery, created_at=order.created_at,

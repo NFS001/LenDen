@@ -47,17 +47,17 @@ test('mobile retailer checks out across suppliers and checks verified status', a
   await expect(button(page,'Open selfie camera')).toHaveCount(0);
 });
 
-test('supplier can manage policy, inventory and depot', async ({page}) => {
+test('supplier can manage policy, inventory and shop routes', async ({page}) => {
   await login(page,'Supplier');
   await page.getByText('Pending order policy').click();
   const saved = page.waitForResponse(r => r.url().endsWith('/supplier/order-policy') && r.request().method() === 'PUT');
   await button(page,'Save policy').click();
   expect((await saved).ok()).toBeTruthy();
+  await button(page,'My Products').click();
   await expect(button(page,'Update stock').first()).toBeVisible();
   await button(page,'Deliveries').click();
-  await button(page,'Edit pin').click();
-  await button(page,'Confirm depot').click();
-  await expect(page.getByText('Depot saved.')).toBeVisible();
+  await expect(page.getByText('Suggested routes')).toBeVisible();
+  await expect(page.getByText('Supplier depot')).toHaveCount(0);
 });
 
 test('admin restores demo balances and offers', async ({page}) => {
@@ -67,26 +67,23 @@ test('admin restores demo balances and offers', async ({page}) => {
   await expect(page.locator('.demo-strip')).toContainText('Demo stock and offers restored.');
 });
 
-test('driver uses assignment OTP and sees entrance directions', async ({page,request}) => {
+test('driver signs in with phone and sees a route to the shop', async ({page,request}) => {
   const auth = await request.post('/api/auth/login',{data:{email:'supplier-b@demo.lenden.invalid',password}});
   const headers = {Authorization:'Bearer ' + (await auth.json()).access_token};
   const path = '/api/supplier/delivery-plans';
   const plans = await (await request.get(path,{headers})).json();
-  let plan = plans.find((p: any) => p.driver_reference === 'Demo route driver');
-  if (!plan) {
+  if (!plans.length) {
     const order = await (await request.get('/api/supplier/orders/2',{headers})).json();
     const res = await request.post(path,{headers,data:{area:'Dhaka',capacity_packs:10,
-      driver_reference:'Demo route driver',delivery_date:order.expected_delivery,stops:[{order_id:2}]}});
+      driver_id:3,delivery_date:order.expected_delivery,stops:[{order_id:2}]}});
     await expect(res).toBeOK();
-    plan = await res.json();
   }
-  const otp = await request.post(path+'/'+plan.id+'/driver-otp',{headers});
-  await expect(otp).toBeOK();
   await button(page,'Driver login').click();
-  await page.locator('form input').first().fill(String(plan.id));
-  await page.locator('form input').last().fill((await otp.json()).otp);
+  await page.locator('#auth-phone').fill('01700000003');
+  await page.locator('#auth-password').fill(password);
   await button(page,'Sign In as Driver').click();
   await expect(page.getByRole('link',{name:'Navigate to shop entrance'})).toBeVisible();
+  await expect(page.locator('.driver-map .route-dot')).toHaveText('1');
 });
 
 test('new retailer can resume after outage and retry uncertain demo camera input', async ({page, request}) => {
@@ -106,7 +103,7 @@ test('new retailer can resume after outage and retry uncertain demo camera input
     }`
   }));
   const sample = await page.locator('.demo-strip').screenshot();
-  await page.locator('input[accept*="image/jpeg"]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:sample});
+  await page.locator('input[accept*="image/jpeg"]:not([aria-label="Profile photo"])').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:sample});
   const outcomes: string[] = [];
   page.on('request', req => { if(req.url().includes('/identity/demo/')) outcomes.push(req.url().split('/').pop()!); });
   await button(page,'Open selfie camera').click();
@@ -208,13 +205,14 @@ async function setupCamera(page: Page, request: APIRequestContext) {
 test('bundled face model rejects a sample without a face', async ({page,request}) => {
   await setupCamera(page,request);
   const buffer = await page.locator('.demo-strip').screenshot();
-  await page.locator('input[accept*="image/jpeg"]').setInputFiles({name:'empty.png',mimeType:'image/png',buffer});
+  await page.locator('input[accept*="image/jpeg"]:not([aria-label="Profile photo"])').setInputFiles({name:'empty.png',mimeType:'image/png',buffer});
   await button(page,'Open selfie camera').click();
   await expect(page.getByText('Choose a clear crop showing one NID portrait.',{exact:true})).toBeVisible({timeout:15000});
 });
 
 test('supplier creates, edits and removes an offer', async ({page}) => {
   await login(page,'Supplier');
+  await button(page,'My Products').click();
   await button(page,'Promo').first().click();
   const form = page.locator('#supplier-promo-form');
   const code = 'P'+Date.now().toString().slice(-8);
@@ -242,7 +240,7 @@ test('approved proprietor stages renewal evidence while trading stays available'
   const upload = button(page,'Upload renewal documents');
   await expect(upload).toBeVisible();
   const buffer = await page.locator('.demo-strip').screenshot();
-  await page.locator('input[type=file]').setInputFiles({name:'demo.png',mimeType:'image/png',buffer});
+  await page.locator('input[type=file]:not([aria-label="Profile photo"])').setInputFiles({name:'demo.png',mimeType:'image/png',buffer});
   await upload.click();
   await expect(page.getByText('Renewal documents submitted.')).toBeVisible();
   await expect(button(page,'Stock & receipts')).toBeVisible();
@@ -389,32 +387,37 @@ test('retailer sees pack pricing, aligned stock and matching delivery stages', a
 test('supplier reviews incoming work and checks route date and capacity', async ({page}) => {
   await login(page,'Supplier');
   await expect(page.locator('.incoming-orders .waiting-chip')).toHaveText(/^[1-9]\d* pending$/);
+  await button(page,'My Products').click();
   await expect(page.locator('#supplier-product-form')).toHaveCount(0);
   await button(page,'Create Product').click();
   await expect(page.locator('#supplier-product-form')).toBeVisible();
+  await button(page,'Incoming Orders').click();
   await page.locator('.order-review-row').filter({hasText:'Review order'}).first().click();
   await expect(page.locator('.incoming-orders form')).toBeVisible();
+  await button(page,'Fill from available stock').click();
+  const deliveryDay=new Date(Date.now()+86400000).toISOString().slice(0,10);
   await page.route('**/supplier/delivery-plans/eligible-orders', route => route.fulfill({
-    json:[{order_id:44,area:'Dhaka',expected_delivery:'2026-12-15',packs:2,retailer_name:'Test shop',retailer_id:12,retailer_address:'Test road',latitude:23.75,longitude:90.4}]
+    json:[{order_id:44,area:'Dhaka',expected_delivery:deliveryDay,packs:2,retailer_name:'Test shop',retailer_id:12,retailer_address:'Test road',latitude:23.75,longitude:90.4}]
   }));
   await button(page,'Deliveries').click();
+  await button(page,'Choose orders manually').click();
   const lookup = page.getByPlaceholder('Enter shop ID, e.g. LD-R-0001');
   await lookup.fill('99999');
   await expect(page.getByText('No eligible orders for this shop ID.')).toBeVisible();
   await lookup.fill('LD-R-0012');
   await expect(page.locator('.shop-result')).toContainText('Test shop');
   await expect(page.locator('.shop-result .pin-coords')).toHaveAttribute('href',/23.75%2C90.4/);
-  const create = button(page,'Create & Optimize Route Plan');
+  const create = button(page,'Assign & notify driver');
   await expect(create).toBeDisabled();
   await expect(page.getByText('Select at least one order.')).toBeVisible();
   await button(page,'Select Group').click();
-  await expect(page.getByText('2 of 100 packs selected')).toBeVisible();
+  await expect(page.getByText(/2 of \d+ packs selected/)).toBeVisible();
   const date = page.getByLabel('Delivery Date',{exact:true});
-  await expect(date).toHaveValue('2026-12-15');
+  await expect(date).toHaveValue(deliveryDay);
   await expect(create).toBeEnabled();
-  await date.fill('2026-12-14');
+  await date.fill('2000-01-01');
   await expect(create).toBeDisabled();
-  await date.fill('2026-12-15');
+  await date.fill(deliveryDay);
   await page.getByLabel('Vehicle Capacity (packs)').fill('1');
   await expect(create).toBeDisabled();
   await button(page,'Business verification').click();
@@ -427,8 +430,9 @@ test('supplier reviews one return at a time', async ({page}) => {
   await page.route('**/supplier/returns', route => route.fulfill({
     json:[1,2].map(id=>({id,order_id:id,receipt_id:id,quantity:1,status:'pending',requested_remedy:'replacement'}))
   }));
-  await button(page,'Complaints & returns').click();
+  await button(page,'Complaints').click();
   await expect(page.getByPlaceholder('Enter complaint ID')).toHaveValue('');
+  await button(page,'Returns').click();
   const reason = page.getByPlaceholder('Decision reason',{exact:true});
   await expect(reason).toHaveCount(0);
   await button(page,'Review return').first().click();
@@ -526,12 +530,12 @@ test('driver form accepts Bangla numerals, preserves leading zeros and restores 
   const driver = page.locator('.auth-links button').last();
   await driver.press('Enter');
   await expect(page.locator('.auth-title h2')).toBeFocused();
-  await page.getByLabel('ডেলিভারি প্ল্যান আইডি').fill('৩');
-  await page.getByLabel('ছয় সংখ্যার ওটিপি').fill('০৪৮২৯১');
+  await page.locator('#auth-phone').fill('০১৭০০০০০০০৩');
+  await page.locator('#auth-password').fill('sample-password');
   const request = page.waitForRequest('**/driver/login');
   await page.locator('form button[type=submit]').click();
-  expect((await request).postDataJSON()).toEqual({plan_id:3,otp:'048291'});
-  await expect(page.getByRole('alert')).toContainText('নতুন কোড');
+  expect((await request).postDataJSON()).toEqual({phone:'01700000003',password:'sample-password'});
+  await expect(page.getByRole('alert')).toBeVisible();
   await page.locator('.auth-back').press('Enter');
   await expect(driver).toBeFocused();
 });
@@ -619,4 +623,148 @@ test('NID picker rejects corrupt PDF and crops a second page locally', async ({p
   await button(page,'Use cropped portrait').click();
   await expect(page.getByAltText('NID portrait preview')).toBeVisible();
   await expect(button(page,'Open selfie camera')).toBeEnabled();
+});
+
+test('driver registers by invitation, admin reviews and supplier applies an editable suggestion', async ({page,request,browser})=>{
+  const headersFor=async (alias:string)=>{
+    const auth=await request.post('/api/auth/login',{data:{email:alias+'@demo.lenden.invalid',password}});
+    return {Authorization:'Bearer '+(await auth.json()).access_token};
+  };
+  const supplier=await headersFor('supplier-a');
+  const day=new Date(Date.now()+86400000*2).toISOString().slice(0,10);
+  for(const alias of ['retailer-a','retailer-b']){
+    const headers=await headersFor(alias);
+    const catalogue=await request.get('/api/catalogue/products?search=DEMO-LIME',{headers});
+    const product=(await catalogue.json()).items.find((item:{sku:string})=>item.sku==='DEMO-LIME');
+    const create=await request.post('/api/retailer/orders',{headers,data:{
+      request_id:crypto.randomUUID(),items:[{product_id:product.id,quantity:2}],
+    }});
+    await expect(create).toBeOK();
+    const [order]=await create.json();
+    const accept=await request.post('/api/supplier/orders/'+order.id+'/fulfilment',{headers:supplier,
+      data:{expected_delivery:day,items:[{item_id:order.items[0].id,confirmed_packs:2}]}});
+    await expect(accept).toBeOK();
+  }
+  await page.setViewportSize({width:390,height:844});
+  await login(page,'Supplier');
+  await button(page,'Deliveries').click();
+  await page.locator('.dispatch summary').click();
+  const id=String(Date.now()).slice(-8);
+  await page.getByLabel('Driver phone').fill('017'+id);
+  await button(page,'Invite driver').click();
+  const invite=await page.locator('.fleet-code code').innerText();
+
+  await button(page,'Sign out').click();
+  await button(page,'Driver login').click();
+  await page.locator('.driver-join summary').click();
+  for(const [key,value] of Object.entries({invite,password,name:'Driver '+id,licence:'LIC'+id,
+    expires:'2036-12-31',plate:'REG'+id,capacity:'12'})){
+    await page.locator('.driver-join input[name='+key+']').fill(value);
+  }
+  await page.locator('.driver-join input[aria-label="Profile photo"]').setInputFiles({name:'avatar.png',
+    mimeType:'image/png',buffer:await page.locator('.demo-badge').screenshot()});
+  await page.locator('.driver-join input[name=licence_file]').setInputFiles({name:'licence.png',
+    mimeType:'image/png',buffer:await page.locator('.demo-badge').screenshot()});
+  await button(page,'Submit for driver review').click();
+  await expect(page.locator('.driver-join')).toContainText('Application submitted');
+  await button(page,'Back to sign in').click();
+  await login(page,'Admin');
+  await button(page,'Driver applications').click();
+  const card=page.locator('.fleet article').filter({hasText:'Driver '+id});
+  await expect(card.getByText('Approve driver')).toBeDisabled();
+  const download=page.waitForEvent('download');
+  await card.getByText('Download licence').click();
+  expect((await download).suggestedFilename()).toMatch(/png$/);
+  await card.getByText('Approve driver').click();
+  await expect(card).toHaveCount(0);
+  await button(page,'Sign out').click();
+  await login(page,'Supplier');
+  await button(page,'Deliveries').click();
+  const suggestion=page.locator('.fleet article').filter({hasText:'Driver '+id}).filter({hasText:day}).first();
+  await expect(suggestion).toContainText('LenDen Demo Market');
+  await expect(suggestion).toContainText('LenDen Demo Corner Shop');
+  await suggestion.getByText('Use suggestion').click();
+  await expect(page.getByLabel('Vehicle Capacity (packs)')).toHaveValue('12');
+  await expect(button(page,'Assign & notify driver')).toBeEnabled();
+  expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
+  const driver=await browser.newPage({viewport:{width:390,height:844}});
+  try {
+    await driver.goto('http://127.0.0.1:5194');
+    await button(driver,'Switch to English').click();
+    await button(driver,'Driver login').click();
+    await driver.locator('#auth-phone').fill('017'+id);
+    await driver.locator('#auth-password').fill(password);
+    await button(driver,'Sign In as Driver').click();
+    await expect(driver.locator('.avatar img')).toBeVisible();
+    await expect(driver.getByText('No routes yet. New assignments will appear here.')).toBeVisible();
+    await button(page,'Assign & notify driver').click();
+    await expect(page.locator('.route-feedback')).toContainText('new in-app notice');
+    await expect(driver.locator('.driver-notices')).toContainText('New route',{timeout:12000});
+    await expect(driver.locator('.driver-load')).toHaveCount(2);
+    await expect(driver.locator('.driver-map .route-dot').first()).toBeVisible();
+    expect(await driver.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
+    await expect(driver.getByRole('link',{name:'Navigate to shop entrance'})).toHaveCount(2);
+    await driver.locator('.driver-notices button').click();
+    await expect(driver.locator('.driver-notices button')).toHaveCount(0);
+    await button(page,'Down').first().click();
+    await expect(page.locator('.route-feedback')).toContainText('Updated stop order');
+    await button(page,'Auto-Optimize Route').click();
+    await expect(page.locator('.route-feedback')).toContainText('Stop order updated');
+    await button(page,'Auto-Optimize Route').click();
+    await expect(page.locator('.route-feedback')).toContainText('Already optimized');
+    await expect(page.getByText('Issue Driver ID & OTP')).toHaveCount(0);
+    await page.getByLabel('Replacement driver').selectOption({index:1});
+    await button(page,'Reassign Driver').click();
+    await expect(driver.locator('.avatar img')).toBeVisible();
+    await expect(driver.getByText('No routes yet. New assignments will appear here.')).toBeVisible({timeout:12000});
+  } finally { await driver.close(); }
+});
+
+test('supplier can filter products, export the selection and manage their picture', async ({page})=>{
+  await login(page,'Supplier');
+  await button(page,'My Products').click();
+  const search=page.getByRole('searchbox');
+  await search.fill('not-a-real-sku');
+  await expect(button(page,'Export CSV')).toBeDisabled();
+  await search.clear();
+  await expect(button(page,'Duplicate').first()).toBeVisible();
+  const download=page.waitForEvent('download');
+  await button(page,'Export CSV').click();
+  expect((await download).suggestedFilename()).toContain('my-products');
+  await button(page,'Duplicate').first().click();
+  await expect(page.locator('#supplier-product-form')).toBeVisible();
+  const picture=await page.locator('.avatar').screenshot();
+  await button(page,'Edit profile photo').click();
+  await page.locator('dialog input[type=file]').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:picture});
+  await button(page,'Save changes').click();
+  await expect(page.locator('.avatar img')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.avatar img')).toBeVisible();
+  await button(page,'Edit profile photo').click();
+  await button(page,'Remove photo').click();
+  await button(page,'Save changes').click();
+  await expect(page.locator('dialog')).not.toBeVisible();
+  await expect(page.locator('.avatar img')).toHaveCount(0);
+});
+
+
+test('complaint search and CSV respect the current selection',async ({page})=>{
+  await login(page,'Supplier');
+  await page.route('**/supplier/complaints', route=>route.fulfill({json:[
+    {complaint_id:71,order_id:22,status:'open',description:'=Missing tea',replies:[],decisions:[]},
+    {complaint_id:72,order_id:23,status:'resolved',description:'Damaged rice',replies:[],decisions:[]}
+  ]}));
+  await button(page,'Complaints').click();
+  await expect(page.locator('.case-row')).toHaveCount(2);
+  await page.getByRole('searchbox').fill('tea');
+  await expect(page.locator('.case-row')).toHaveCount(1);
+  const download=page.waitForEvent('download');
+  await button(page,'Export CSV').click();
+  const csv=await (await import('node:fs/promises')).readFile(await (await download).path(),'utf8');
+  expect(csv).toContain("'=Missing tea");
+  expect(csv).not.toContain('Damaged rice');
+  await button(page,'Returns').click();
+  await expect(page.getByRole('searchbox')).toHaveValue('');
+  await page.goBack();
+  await expect(page.getByRole('heading',{name:'Complaints',exact:true})).toBeVisible();
 });

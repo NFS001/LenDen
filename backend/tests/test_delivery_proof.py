@@ -1,3 +1,4 @@
+from test_workflows import driver_login
 from test_workflows import fulfil, login, place
 
 
@@ -13,25 +14,20 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     order = allocated.json()
     another_order = place(demo, buyer, "DEMO-LIME", 2)
     plan = client.post("/supplier/delivery-plans", headers=supplier, json={
-        "driver_reference": "Driver 1", "delivery_date": order["expected_delivery"], "area": "Dhaka",
-        "capacity_packs": 2, "start_lat": 23, "start_lng": 90,
+        "driver_id": 1, "delivery_date": order["expected_delivery"], "area": "Dhaka",
+        "capacity_packs": 2,
         "stops": [{"order_id": order["id"], "latitude": 23.1, "longitude": 90.1}],
     })
     assert plan.status_code == 201, plan.text
     plan_path = f"/supplier/delivery-plans/{plan.json()['id']}"
     assert client.post(plan_path + "/driver-access", headers=other_supplier).status_code == 404
 
-    def driver_token():
-        issued = client.post(plan_path + "/driver-access", headers=supplier)
-        assert issued.status_code == 200, issued.text
-        return {"Authorization": "Bearer " + issued.json()["access_token"]}
-
-    revoked = driver_token()
-    assert client.put(plan_path + "/driver", headers=supplier,
-                      json={"driver_reference": "Driver 2"}).status_code == 200
-    assert client.get("/driver/delivery-plan", headers=revoked).status_code == 401
-    driver = driver_token()
-    assert client.get("/driver/delivery-plan", headers=driver).json()["stops"][0]["order_id"] == order["id"]
+    revoked = driver_login(demo)
+    assert client.put(plan_path + "/driver", headers=supplier, json={"driver_id": 2}).status_code == 200
+    url = f"/driver/routes/{plan.json()['id']}"
+    assert client.get(url, headers=revoked).status_code == 404
+    driver = driver_login(demo, 2)
+    assert client.get(url, headers=driver).json()["stops"][0]["order_id"] == order["id"]
     assert client.put(f"/driver/orders/{another_order['id']}/delivery/status", headers=driver,
                       json={"stage": "on_route"}).status_code == 404
     base = f"/driver/orders/{order['id']}/delivery"
@@ -64,7 +60,7 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     assert complaint.status_code == 201, complaint.text
 
 
-def test_driver_otp_login_and_eligible_orders_flow(demo):
+def test_driver_account_login_and_eligible_orders_flow(demo):
     client = demo[0]
     buyer = login(demo, "retailer-a")
     supplier = login(demo, "supplier-a")
@@ -75,8 +71,8 @@ def test_driver_otp_login_and_eligible_orders_flow(demo):
     assert any(item["order_id"] == order["id"] for item in eligible.json())
 
     plan = client.post("/supplier/delivery-plans", headers=supplier, json={
-        "driver_reference": "Driver OTP 1", "delivery_date": order["expected_delivery"], "area": "Dhaka",
-        "capacity_packs": 2, "start_lat": 23.81, "start_lng": 90.41,
+        "driver_id": 1, "delivery_date": order["expected_delivery"], "area": "Dhaka",
+        "capacity_packs": 2,
         "stops": [{"order_id": order["id"], "latitude": 23.79, "longitude": 90.40}],
     }).json()
 
@@ -84,19 +80,12 @@ def test_driver_otp_login_and_eligible_orders_flow(demo):
     eligible_after = client.get("/supplier/delivery-plans/eligible-orders", headers=supplier).json()
     assert all(item["order_id"] != order["id"] for item in eligible_after)
 
-    issued = client.post(f"/supplier/delivery-plans/{plan['id']}/driver-otp", headers=supplier)
-    assert issued.status_code == 200
-    otp = issued.json()["otp"]
-    assert len(otp) == 6 and otp.isdigit()
-
-    wrong = "000000" if otp != "000000" else "999999"
-    assert client.post("/driver/login", json={"plan_id": plan["id"], "otp": wrong}).status_code == 401
-    token_res = client.post("/driver/login", json={"plan_id": plan["id"], "otp": otp})
-    assert token_res.status_code == 200
-    assert client.post("/driver/login", json={"plan_id": plan["id"], "otp": otp}).status_code == 401
-    driver_headers = {"Authorization": "Bearer " + token_res.json()["access_token"]}
-
-    deliveries = client.get("/driver/deliveries", headers=driver_headers)
+    driver_headers = driver_login(demo)
+    url = f"/driver/routes/{plan['id']}"
+    assert client.get("/driver/routes",headers=driver_headers).json()[0]["unread"]
+    assert client.post(url+"/seen",headers=driver_headers).status_code == 200
+    assert not client.get("/driver/routes",headers=driver_headers).json()[0]["unread"]
+    deliveries = client.get(url, headers=driver_headers)
     assert deliveries.status_code == 200
     stop = deliveries.json()["stops"][0]
     assert stop["order_id"] == order["id"]
@@ -114,7 +103,7 @@ def test_driver_otp_login_and_eligible_orders_flow(demo):
     assert proof_res.status_code == 200
     assert proof_res.json()["stage"] == "delivered_in_inspection"
 
-    # Reassigning the driver revokes the active OTP session.
     assert client.put(f"/supplier/delivery-plans/{plan['id']}/driver", headers=supplier,
-                      json={"driver_reference": "Driver OTP 2"}).status_code == 200
-    assert client.get("/driver/deliveries", headers=driver_headers).status_code == 401
+                      json={"driver_id": 2}).status_code == 200
+    assert client.get(url, headers=driver_headers).status_code == 404
+    assert client.get("/driver/routes",headers=driver_headers).json() == []

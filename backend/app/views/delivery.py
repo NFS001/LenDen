@@ -35,17 +35,10 @@ class DeliveryView(BaseModel):
     proof: ProofView | None
 
 
-class DriverOtpLogin(BaseModel):
+class DriverLogin(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    plan_id: Positive
-    otp: Annotated[str, Field(pattern=r"^\d{6}$")]
-
-
-class DriverOtpIssued(BaseModel):
-    plan_id: int
-    driver_reference: str
-    otp: str
-    expires_at: datetime
+    phone: str = Field(max_length=32)
+    password: str = Field(min_length=1, max_length=256)
 
 
 class DriverAllocatedLine(BaseModel):
@@ -79,6 +72,4 @@ class DriverAssignmentView(BaseModel):
     delivery_date: date
     area: str
     capacity_packs: int
-    start_lat: float
-    start_lng: float
     stops: list[DriverStopDetail]

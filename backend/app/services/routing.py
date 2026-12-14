@@ -19,7 +19,7 @@ def travel_times(plan):
     origin = os.getenv("OSRM_BASE_URL", "").rstrip("/")
     if not origin:
         return None
-    points = [(plan.start_lng, plan.start_lat)] + [(s.longitude, s.latitude) for s in plan.stops]
+    points = [(s.longitude, s.latitude) for s in plan.stops]
     coordinates = ";".join(f"{lng},{lat}" for lng, lat in points)
     try:
         with urlopen(f"{origin}/table/v1/driving/{coordinates}?annotations=duration", timeout=4) as response:
@@ -35,25 +35,41 @@ def travel_times(plan):
     return None
 
 
+def ordered(stops, matrix=None):
+    """Open path, with priority shops first. Try each valid start without a depot."""
+    if len(stops) < 2:
+        return stops
+    costs = matrix or [[distance(a.latitude, a.longitude, b) for b in stops] for a in stops]
+    keys = sorted(range(len(stops)), key=lambda i: (not stops[i].priority, stops[i].order_id))
+    def nearest(start):
+        route = [start]
+        todo = set(keys) - {start}
+        while todo:
+            i = min(todo, key=lambda j: (not stops[j].priority, costs[route[-1]][j], stops[j].order_id))
+            todo.remove(i)
+            route.append(i)
+        return route
+
+    # Include the current priority-preserving order so an optimization never worsens its cost.
+    def score(path):
+        return (sum(costs[i][j] for i,j in zip(path, path[1:])), [stops[i].order_id for i in path])
+    candidates = [sorted(range(len(stops)), key=lambda i: not stops[i].priority)]
+    candidates.extend(nearest(i) for i in keys if stops[i].priority == stops[keys[0]].priority)
+    return [stops[i] for i in min(candidates, key=score)]
+
+
 def optimize(plan):
-    remaining = list(plan.stops)
-    durations = travel_times(plan)
-    plan.routing_method = "road_times" if durations else "estimated_distance"
-    indices = {stop.order_id: idx for idx, stop in enumerate(remaining, start=1)}
-    previous = 0
-    lat, lng = plan.start_lat, plan.start_lng
-    for position in range(1, len(remaining) + 1):
-        def cost(item):
-            duration = durations[previous][indices[item.order_id]] if durations else distance(lat, lng, item)
-            return (not item.priority, duration, item.order_id)
-        stop = min(remaining, key=cost)
-        previous = indices[stop.order_id]
+    matrix = travel_times(plan) if len(plan.stops)>1 else None
+    plan.routing_method = "road_times" if matrix else "estimated_distance"
+    for position, stop in enumerate(ordered(plan.stops, matrix), 1):
         stop.sequence = position
-        remaining.remove(stop)
-        lat, lng = stop.latitude, stop.longitude
+        if position == 1:
+            plan.start_lat, plan.start_lng = stop.latitude, stop.longitude
 
 
 def result(plan):
     response = PlanResult.model_validate(plan)
     response.stops.sort(key=lambda stop: stop.sequence)
+    response.estimated_km = round(sum(distance(a.latitude, a.longitude, b)
+        for a,b in zip(response.stops, response.stops[1:])), 2)
     return response

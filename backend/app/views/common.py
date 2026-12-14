@@ -154,6 +154,8 @@ class HistoryView(FromDatabase):
 
 
 class OrderView(BaseModel):
+    retailer_name: str | None = None
+    retailer_area: str | None = None
     id: int
     retailer_id: int
     supplier_id: int

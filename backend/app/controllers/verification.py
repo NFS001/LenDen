@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.auth import Account, Database, password_hasher
 from app.core.environment import registration_mode
+from app.services.profile import thumbnail
 from app.models.core import Business
 from app.models.verification import IdentityReceipt, VerificationDocument, VerificationReview
 from app.services.adapters.storage import get_document_storage
@@ -259,6 +260,7 @@ def register(data: Register, session: Database):
     owner_id = _resolve_represented_owner(session, data, mode)
 
     business = Business(
+        profile_photo=thumbnail(data.profile_photo),
         represents_id=owner_id,
         name=data.business_name,
         email=email,
@@ -281,8 +283,7 @@ def register(data: Register, session: Database):
             business.entrance_lat = data.location.latitude
             business.entrance_lng = data.location.longitude
         else:
-            business.depot_lat = data.location.latitude
-            business.depot_lng = data.location.longitude
+            raise HTTPException(422, "Only retailers register a shop entrance.")
     session.add(business)
     try:
         session.commit()

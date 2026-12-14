@@ -37,6 +37,7 @@ class ReturnView(BaseModel):
     id: int
     receipt_id: int
     product_id: int
+    product_name: str
     line_id: int
     order_id: int
     quantity: int

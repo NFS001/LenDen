@@ -1,6 +1,8 @@
+import { Worklist } from './Worklist';
+import { allPages, matches } from './workspaceTools';
 import { useLocale } from '../locale';
 import { useEffect, useRef, useState } from 'react';
-import { MessageSquareWarning, RotateCcw, RefreshCw, Send, CheckCircle2, AlertTriangle, Search } from 'lucide-react';
+import { MessageSquareWarning, RotateCcw, Send, CheckCircle2, AlertTriangle, Search } from 'lucide-react';
 import { apiRequest } from '../api';
 
 function caseBadge(status: string) {
@@ -12,12 +14,18 @@ function caseBadge(status: string) {
 
 interface Props {
   token: string;
-  role: string;
+  role:string;
+  section:'complaints'|'returns';
 }
 
-export function ComplaintsReturnsTab({ token, role }: Props) {
+export function ComplaintsReturnsTab({ token, role, section }: Props) {
   const { t } = useLocale();
   // Complaints (F9)
+  const returns=section==='returns';
+  const [query,setQuery]=useState('');
+  const [filter,setFilter]=useState('');
+  const [remedy,setRemedy]=useState('');
+  const [sort,setSort]=useState('new');
   const [complaintsList, setComplaintsList] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [compOrderId, setCompOrderId] = useState('');
@@ -56,34 +64,23 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
             ? '/admin/complaints'
             : '/complaints';
 
-      const compReq = apiRequest<any[]>(compListPath, { token });
-      const retReq =
-        role === 'retailer' || role === 'supplier'
-          ? apiRequest<any[]>(role === 'supplier' ? '/supplier/returns' : '/retailer/returns', { token })
-          : Promise.resolve([]);
-      const ordReq =
-        role === 'retailer'
-          ? apiRequest<any>('/retailer/orders?page_size=50', { token }).catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] });
-
-      const [comps, rets, ords] = await Promise.all([compReq, retReq, ordReq]);
-      setCasesReady(true);
-      setComplaintsList(Array.isArray(comps) ? comps : []);
-      setReturnsList(Array.isArray(rets) ? rets : []);
-      const ordItems = ords.items || [];
-      setOrders(ordItems);
-
-      if (role === 'retailer' && ordItems.length > 0) {
-        const deliveredOrders = ordItems.filter((o: any) => o.status === 'delivered');
-        const allReceipts = await Promise.all(
-          deliveredOrders.map((o: any) =>
-            apiRequest<any[]>(`/retailer/orders/${o.id}/receipts`, { token })
-              .then((rows) => rows.map((r) => ({ ...r, order_id: o.id })))
-              .catch(() => [])
-          )
-        );
-        setReceiptOptions(allReceipts.flat());
+      if(returns){
+        const [cases,receipts]=await Promise.all([
+          apiRequest<any[]>(role==='supplier'?'/supplier/returns':'/retailer/returns',{token}),
+          role==='retailer'?apiRequest<any[]>('/retailer/returnable-receipts',{token}):[],
+        ]);
+        setReturnsList(cases);
+        setReceiptOptions(receipts);
+      }else{
+        const [cases,orders]=await Promise.all([
+          apiRequest<any[]>(compListPath,{token}),
+          role==='retailer'?allPages('/retailer/orders',token):[],
+        ]);
+        setComplaintsList(cases);
+        setComplaint((prev:any)=>prev?cases.find(c=>c.complaint_id===prev.complaint_id)??null:null);
+        setOrders(orders);
       }
+      setCasesReady(true);
     } catch (e: any) {
       setErr(e.message);
     }
@@ -91,7 +88,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
 
   useEffect(() => {
     loadAll();
-  }, [role, token]);
+  }, [role, token, returns]);
 
   async function openComplaint(e: React.FormEvent) {
     e.preventDefault();
@@ -105,7 +102,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
         token,
         body: JSON.stringify(body),
       });
-      setComplaint(res);
+      selectComplaint(res);
       setCompLookupId(String(res.complaint_id));
       setCompDesc('');
       setCompLineId('');
@@ -128,7 +125,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
             ? `/admin/complaints/${idToFetch}`
             : `/complaints/${idToFetch}`;
       const res = await apiRequest<any>(path, { token });
-      setComplaint(res);
+      selectComplaint(res);
       setCompLookupId(String(res.complaint_id));
     } catch (e: any) {
       setComplaint(null);
@@ -149,7 +146,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
       });
       setReplyText('');
       setMsg(t("Reply posted."));
-      fetchComplaint(String(complaint.complaint_id));
+      await loadAll();
     } catch (e: any) {
       setErr(e.message);
     }
@@ -217,7 +214,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
         body: JSON.stringify(body),
       });
       pendingReturn.current = { payload: '', id: '' };
-      setRetReason('');
+      setRetReason('');setRetReceiptId('');setRetQty('1');
       setRetDamageId('');
       setMsg(t("Return Case #{} submitted.", res.id));
       loadAll();
@@ -280,25 +277,58 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
 
   const selectedCompOrder = orders.find((o) => String(o.id) === compOrderId);
 
+  function selectComplaint(row:any){
+    setReplyText('');setDecisionReason('');setAdminResolution('');
+    setComplaint(row);setCompLookupId(String(row.complaint_id));
+    requestAnimationFrame(()=>document.getElementById('complaint-detail')?.scrollIntoView({block:'nearest'}));
+  }
+  function resetReview(){
+    setReviewId(null);setComplaint(null);setCompLookupId('');
+  }
+  const list=returns?returnsList:complaintsList;
+  const next=(row:any)=>{
+    if(returns){
+      if(row.status==='pending')return role==='supplier'?'Review return':'Awaiting supplier';
+      if(row.status==='approved')return role==='retailer'?'Record Handover':'Awaiting handover';
+      if(row.status==='handed_over')return role==='retailer'?'Record Settlement':'Awaiting settlement';
+      return row.status;
+    }
+    if(row.status==='escalated')return role==='admin'?'Resolve':'Awaiting admin';
+    if(row.status!=='open')return row.status;
+    if(row.replies?.length)return role==='retailer'?'Review reply':'Awaiting retailer';
+    return role==='supplier'?'Reply':'Awaiting supplier';
+  };
+  const action=(r:any)=>['Review return','Record Handover','Record Settlement','Resolve','Review reply','Reply'].includes(next(r));
+  const filterBy=(r:any,key:string)=>key==='action'?action(r):!key||r.status===key;
+  const keys=returns?['','action','pending','approved','handed_over','completed','rejected']:['','action','open','escalated','resolved'];
+  const visible=list.filter(r=>filterBy(r,filter) && (!remedy||(r.remedy||r.requested_remedy)===remedy) &&
+    matches(query,'#'+(r.id??r.complaint_id),'#'+r.order_id,r.description,r.reason,r.product_name,r.reference,
+      r.decision_reason,r.receipt_id,r.replies?.map((v:any)=>v.message).join(' ')))
+    .sort((a,b)=>sort==='action'?Number(action(b))-Number(action(a)):sort==='qty'?b.quantity-a.quantity:
+      sort==='replies'?b.replies.length-a.replies.length:((a.id??a.complaint_id)-(b.id??b.complaint_id))*(sort==='old'?1:-1));
+  const receipt=receiptOptions.find(r=>String(r.receipt_id)===retReceiptId);
   return (
-    <div className="service-workspace space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-slate-900">{t("Complaints & returns")}</h2>
-        <button
-          onClick={loadAll}
-          className="service-secondary"
-        >
-          <RefreshCw size={14} />
-          {t("Refresh")}
-        </button>
-      </div>
-
+    <div className="service-workspace desk space-y-4">
+      <Worklist title={returns?'Returns':'Complaints'} hint={returns?'Search case, order, receipt or product':'Search complaint, order or message'}
+        query={query} search={v=>{resetReview();setQuery(v);}} refresh={loadAll} filter={filter} choose={v=>{resetReview();setFilter(v);}}
+        filters={keys.map(key=>[key,key==='action'?'Needs action':key||'All',list.filter(r=>filterBy(r,key)).length])}
+        sort={sort} order={setSort} sorts={[['new','Newest first'],['old','Oldest first'],['action','Needs action first'],
+          returns?['qty','Highest quantity']:['replies','Most replies']]}
+        rows={visible.map(r=>returns?{Case:r.id,Order:r.order_id,Receipt:r.receipt_id,Product:r.product_name,
+          Quantity:r.quantity,Reason:r.reason,Requested:r.requested_remedy,Remedy:r.remedy,Status:r.status,
+          Decision:r.decision_reason,Settlement:r.reference,Next:next(r)}:
+          {Complaint:r.complaint_id,Order:r.order_id,Line:r.order_line_id,Opened:r.created_at,Description:r.description,
+          Replies:r.replies?.length,Latest_reply:r.replies?.at(-1)?.message,Status:r.status,Next:next(r)})}>
+        {returns && <select aria-label={t('Filter remedy')} value={remedy} onChange={e=>{resetReview();setRemedy(e.target.value);}}>
+          <option value="">{t('All remedies')}</option>
+          {['replacement','refund','credit_note'].map(v=><option key={v} value={v}>{t(v)}</option>)}
+        </select>}
+      </Worklist>
       {err && <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
-      <div className="grid lg:grid-cols-2 gap-6">
-        {/* Complaints */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+      <div>
+        {!returns && <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
           <div className="flex items-center gap-2.5">
             <span className="p-2 rounded-lg bg-amber-100 text-amber-800">
               <MessageSquareWarning size={17} />
@@ -309,7 +339,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
           </div>
 
           {role === 'retailer' && (
-            <form onSubmit={openComplaint} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+            <details className="case-new"><summary>{t('Open Complaint')}</summary><form onSubmit={openComplaint} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
               <div className="font-semibold text-slate-800">{t("Open Complaint")}</div>
               <div className="grid grid-cols-2 gap-2">
                 <select
@@ -351,19 +381,16 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                 <Send size={13} />
                 {t("Submit Complaint")}
               </button>
-            </form>
+            </form></details>
           )}
 
           {/* Clickable Complaint List */}
-          <div className="space-y-2 max-h-52 overflow-auto">
-            {complaintsList.map((c) => (
-              <div
+          <div className="space-y-2 max-h-96 overflow-auto">
+            {visible.map((c) => (
+              <button type="button"
                 key={c.complaint_id}
-                onClick={() => {
-                  setComplaint(c);
-                  setCompLookupId(String(c.complaint_id));
-                }}
-                className={`p-3 rounded-xl border cursor-pointer flex justify-between items-start gap-2 text-xs transition ${
+                onClick={() => selectComplaint(c)}
+                className={`case-row w-full text-left p-3 rounded-xl border cursor-pointer flex justify-between items-start gap-2 text-xs transition ${
                   complaint?.complaint_id === c.complaint_id
                     ? 'border-emerald-600 bg-emerald-50/50 ring-1 ring-emerald-500/30'
                     : 'border-slate-200 hover:bg-slate-50'
@@ -374,15 +401,16 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                     {t("Complaint #")}{c.complaint_id} <span className="text-slate-500 font-normal">{t("• Order #")}{c.order_id}</span>
                   </div>
                   <div className="text-slate-600 truncate">{c.description}</div>
+                  <small>{c.created_at?.slice(0,10)} · {t('{} replies',c.replies?.length??0)} · {t(next(c))}</small>
                 </div>
                 <span className={`px-2 py-0.5 rounded-full font-semibold whitespace-nowrap ${caseBadge(c.status)}`}>
                   {t(c.status)}
                 </span>
-              </div>
+              </button>
             ))}
-            {casesReady && complaintsList.length === 0 && (
+            {casesReady && visible.length === 0 && (
               <div className="queue-empty">
-                {t("No complaints found for this account.")}
+                {t(list.length?"No matching cases":"No complaints found for this account.")}
               </div>
             )}
           </div>
@@ -409,7 +437,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
           </form>
 
           {complaint && (
-            <div className="space-y-3 text-xs">
+            <div id="complaint-detail" className="space-y-3 text-xs">
               <div className="bg-slate-50 p-3 rounded border border-slate-200 space-y-2">
                 <div className="flex justify-between items-center">
                   <span className="font-semibold text-sm text-slate-900"> {t("Complaint #")}{complaint.complaint_id} {t("(Order #")}{complaint.order_id}
@@ -496,10 +524,9 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
               )}
             </div>
           )}
-        </div>
+        </div>}
 
-        {/* Returns */}
-        {role !== 'admin' && (
+        {returns && role !== 'admin' && (
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
             <div className="flex items-center gap-2.5">
               <span className="p-2 rounded-lg bg-sky-100 text-sky-800">
@@ -511,20 +538,21 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
             </div>
 
             {role === 'retailer' && (
-              <form onSubmit={createReturn} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <details className="case-new"><summary>{t('Create Return Request')}</summary><form onSubmit={createReturn} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="font-semibold text-slate-800">{t("Create Return Request")}</div>
                 {receiptOptions.length > 0 && (
                   <select
-                    value={retReceiptId}
-                    onChange={(e) => setRetReceiptId(e.target.value)}
+                    aria-label={t("Choose receipt")} value={retReceiptId}
+                    onChange={(e) => {setRetReceiptId(e.target.value);setRetQty("1");}}
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   >
                     <option value="">{t("Select a received delivery receipt...")}</option>
                     {receiptOptions.map((rc) => (
-                      <option key={rc.receipt_id} value={rc.receipt_id}> {t("Receipt #")}{rc.receipt_id} {t("• Order #")}{rc.order_id} {t("• Line #")}{rc.line_id} ({rc.units} {t("units received)")} </option>
+                      <option key={rc.receipt_id} value={rc.receipt_id}> {t("Receipt #")}{rc.receipt_id} {t("• Order #")}{rc.order_id} · {rc.product_name} · {t("{} remaining",rc.remaining)} </option>
                     ))}
                   </select>
                 )}
+                {receipt && <p className="desk-tag">{receipt.product_name} · {t('{} of {} units available to return',receipt.remaining,receipt.units)}</p>}
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Receipt ID")}</label>
@@ -544,7 +572,7 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                       type="number"
                       min={1}
                       placeholder={t("Qty (units)")}
-                      value={retQty}
+                      max={receipt?.remaining} value={retQty}
                       onChange={(e) => setRetQty(e.target.value)}
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                     />
@@ -582,16 +610,18 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                   <Send size={13} />
                   {t("Submit Return")}
                 </button>
-              </form>
+              </form></details>
             )}
 
-            <div className="space-y-2.5 max-h-80 overflow-auto">
-              {returnsList.map((r) => (
+            <div className="space-y-2.5  overflow-auto">
+              {visible.map((r) => (
                 <div key={r.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
                   <div className="flex justify-between items-center font-semibold text-slate-900">
                     <span> {t("Case #")}{r.id} <span className="text-slate-500 font-normal">{t("• Order #")}{r.order_id} {t("• Receipt #")}{r.receipt_id} {t("• Qty:")} {r.quantity} {t("units")}</span></span>
                     <span className={`px-2 py-0.5 rounded-full font-semibold ${caseBadge(r.status)}`}>{t(r.status)}</span>
                   </div>
+                  <strong>{r.product_name}</strong>
+                  <p className="case-next">{t('Next step')} · {t(next(r))}</p>
                   <div className="text-slate-600"> {t("Reason:")} {r.reason} {t("• Requested:")} <strong>{t(r.requested_remedy)}</strong> {r.status !== 'pending' && <>{t("• Remedy:")} <strong>{t(r.remedy)}</strong></>}
                   </div>
                   {r.decision_reason && (
@@ -665,9 +695,9 @@ export function ComplaintsReturnsTab({ token, role }: Props) {
                   )}
                 </div>
               ))}
-              {casesReady && returnsList.length === 0 && (
+              {casesReady && visible.length === 0 && (
                 <div className="queue-empty">
-                  {t("No return cases.")}
+                  {t(list.length?"No matching cases":"No return cases.")}
                 </div>
               )}
             </div>

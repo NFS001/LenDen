@@ -1,7 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from hashlib import sha256
-import secrets
-from secrets import token_urlsafe
+from argon2.exceptions import VerificationError, InvalidHashError
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -15,165 +13,119 @@ from app.core.auth import (
     Retailer,
     Supplier,
     bearer,
-    token_secret,
+    token_secret, password_hasher, dummy_hash,
     unauthorized,
 )
 from app.core.environment import registration_mode
 from app.models.core import Business, Order, OrderItem, StockAllocation
 from app.models.delivery import DeliveryProof
-from app.models.routing import DeliveryPlan, DeliveryStop
+from app.models.routing import DeliveryPlan, DeliveryStop, FleetDriver
+from app.services.fleet import today
+from app.services.verification import normalise_phone
 from app.services.catalogue import PathID
 from app.services.fulfilment import record_delivery_stage
 from app.services.orders import owned_order
-from app.services.routing import result
 from app.views.delivery import (
     DeliveryProgress,
     DeliveryView,
     DriverAllocatedLine,
     DriverAssignmentView,
-    DriverOtpIssued,
-    DriverOtpLogin,
+    DriverLogin,
     DriverStopDetail,
     ProofInput,
     ProofView,
 )
-from app.views.routing import PlanResult
 
 router = APIRouter(tags=["Delivery tracking and proof"])
 Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
 DRIVER_ACCESS_HOURS = 24
 
 
-def _otp_digest(plan_id: int, otp: str) -> str:
-    return sha256(f"otp:{plan_id}:{otp}".encode()).hexdigest()
-
-
-@router.post("/supplier/delivery-plans/{plan_id}/driver-access")
-def issue_driver_access(plan_id: PathID, response: Response, session: Database, supplier: Supplier):
-    plan = session.scalar(select(DeliveryPlan).filter_by(id=plan_id, supplier_id=supplier.id).with_for_update())
-    if plan is None:
-        raise HTTPException(404, "Delivery plan not found")
-    token = token_urlsafe(32)
-    plan.driver_token_hash = sha256(token.encode()).hexdigest()
-    plan.driver_token_expiry = datetime.now(timezone.utc) + timedelta(hours=DRIVER_ACCESS_HOURS)
-    session.commit()
-    response.headers["Cache-Control"] = "no-store"
-    return {"access_token": token, "token_type": "bearer", "expires_at": plan.driver_token_expiry}
-
-
-@router.post("/supplier/delivery-plans/{plan_id}/driver-otp", response_model=DriverOtpIssued)
-def issue_driver_otp(plan_id: PathID, response: Response, session: Database, supplier: Supplier):
-    plan = session.scalar(select(DeliveryPlan).filter_by(id=plan_id, supplier_id=supplier.id).with_for_update())
-    if plan is None:
-        raise HTTPException(404, "Delivery plan not found")
-    otp = f"{secrets.randbelow(10**6):06d}"
-    plan.driver_token_hash = _otp_digest(plan.id, otp)
-    plan.driver_token_expiry = datetime.now(timezone.utc) + timedelta(hours=DRIVER_ACCESS_HOURS)
-    session.commit()
-    response.headers["Cache-Control"] = "no-store"
-    return DriverOtpIssued(
-        plan_id=plan.id,
-        driver_reference=plan.driver_reference,
-        otp=otp,
-        expires_at=plan.driver_token_expiry,
-    )
+def driver_accounts():
+    return select(FleetDriver).join(Business, Business.id == FleetDriver.supplier_id).where(
+        Business.registration_mode == registration_mode(), Business.verified.is_(True),
+        Business.role == "supplier", FleetDriver.status == "approved",
+        FleetDriver.expires >= today(), FleetDriver.password_hash.is_not(None),
+        FleetDriver.is_sample.is_(False) if registration_mode() != "demo" else True)
 
 
 @router.post("/driver/login")
-def driver_login(data: DriverOtpLogin, session: Database):
+def driver_login(data: DriverLogin, session: Database, response: Response):
+    phone = normalise_phone(data.phone)
+    driver = session.scalar(driver_accounts().where(FleetDriver.phone == phone).with_for_update(of=FleetDriver))
     now = datetime.now(timezone.utc)
-    digest = _otp_digest(data.plan_id, data.otp)
-    plan = session.scalar(
-        select(DeliveryPlan).where(
-            DeliveryPlan.id == data.plan_id,
-            DeliveryPlan.driver_token_hash == digest,
-            DeliveryPlan.driver_token_expiry > now,
-        ).with_for_update()
-    )
-    if plan is None:
-        raise HTTPException(401, "Invalid delivery plan ID or expired OTP.")
-    supplier = session.get(Business, plan.supplier_id)
-    if supplier is None or supplier.role != "supplier" or not supplier.verified or supplier.registration_mode != registration_mode():
+    if driver and driver.locked_until and driver.locked_until > now:
         raise unauthorized()
-    session_key = secrets.token_hex(32)
-    plan.driver_token_hash = session_key
-    token = jwt.encode(
-        {
-            "sub": str(plan.id),
-            "role": "driver",
-            "plan_id": plan.id,
-            "driver_reference": plan.driver_reference,
-            "token_hash": session_key,
-            "iat": now,
-            "exp": plan.driver_token_expiry,
-            "iss": TOKEN_ISSUER,
-        },
-        token_secret(),
-        algorithm="HS256",
-    )
+    try:
+        password_hasher.verify(driver.password_hash if driver else dummy_hash, data.password)
+    except (VerificationError, InvalidHashError):
+        if driver:
+            driver.attempts += 1
+            if driver.attempts >= 5:
+                driver.locked_until = now + timedelta(minutes=15)
+                driver.attempts = 0
+            session.commit()
+        raise unauthorized() from None
+    if not driver:
+        raise unauthorized()
+    driver.attempts = 0
+    driver.locked_until = None
+    expires = now + timedelta(hours=DRIVER_ACCESS_HOURS)
+    token = jwt.encode({"sub":str(driver.id), "role":"driver", "aud":"driver-account",
+                        "iat":now, "exp":expires, "iss":TOKEN_ISSUER},
+                       token_secret(), algorithm="HS256")
     session.commit()
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "expires_at": plan.driver_token_expiry,
-        "plan_id": plan.id,
-        "driver_reference": plan.driver_reference,
-    }
+    response.headers["Cache-Control"] = "no-store"
+    return {"access_token":token, "token_type":"bearer", "expires_at":expires, "name":driver.name}
 
 
-def driver_plan(session, credentials, *, lock=False):
-    if credentials is None or len(credentials.credentials) > 1024:
+def current_driver(session, credentials):
+    if not credentials:
         raise unauthorized()
-    now = datetime.now(timezone.utc)
-    raw = credentials.credentials
-    plan = None
-
-    # Accept either a JWT issued by /driver/login or the raw bearer token from /driver-access.
-    if raw.count(".") == 2:
-        try:
-            claims = jwt.decode(
-                raw,
-                token_secret(),
-                algorithms=["HS256"],
-                issuer=TOKEN_ISSUER,
-                options={"require": ["sub", "role", "plan_id", "token_hash", "iat", "exp", "iss"]},
-            )
-            if claims.get("role") != "driver":
-                raise unauthorized()
-            query = select(DeliveryPlan).where(
-                DeliveryPlan.id == int(claims["plan_id"]),
-                DeliveryPlan.driver_token_hash == claims["token_hash"],
-                DeliveryPlan.driver_token_expiry > now,
-            )
-            plan = session.scalar(query.with_for_update() if lock else query)
-        except (jwt.InvalidTokenError, ValueError, TypeError):
-            plan = None
-
-    if plan is None:
-        digest = sha256(raw.encode()).hexdigest()
-        query = select(DeliveryPlan).where(
-            DeliveryPlan.driver_token_hash == digest,
-            DeliveryPlan.driver_token_expiry > now,
-        )
-        plan = session.scalar(query.with_for_update() if lock else query)
-
-    if plan is None:
+    try:
+        claims = jwt.decode(credentials.credentials, token_secret(), algorithms=["HS256"],
+                            audience="driver-account", issuer=TOKEN_ISSUER,
+                            options={"require":["exp", "iat", "sub", "role"]})
+        if claims["role"] != "driver":
+            raise unauthorized()
+        driver = session.scalar(driver_accounts().where(FleetDriver.id == int(claims["sub"])))
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        raise unauthorized() from None
+    if not driver:
         raise unauthorized()
-    supplier = session.get(Business, plan.supplier_id)
-    if supplier.role != "supplier" or not supplier.verified or supplier.registration_mode != registration_mode():
-        raise unauthorized()
-    return plan, supplier
+    return driver
 
 
-@router.get("/driver/delivery-plan", response_model=PlanResult)
-def assigned_plan(session: Database, credentials: Credentials):
-    plan, _ = driver_plan(session, credentials)
-    return result(plan)
+def assignments(driver):
+    return select(DeliveryPlan).filter_by(driver_id=driver.id, supplier_id=driver.supplier_id)
 
 
-@router.get("/driver/deliveries", response_model=DriverAssignmentView)
-def assigned_deliveries(session: Database, credentials: Credentials):
-    plan, _ = driver_plan(session, credentials)
+@router.get("/driver/routes")
+def routes(session: Database, credentials: Credentials, response: Response):
+    driver = current_driver(session, credentials)
+    rows = session.scalars(assignments(driver).order_by(DeliveryPlan.delivery_date.desc(), DeliveryPlan.id.desc()))
+    response.headers["Cache-Control"] = "no-store"
+    return [dict(id=p.id, date=p.delivery_date, area=p.area, unread=p.seen_at is None,
+                 assigned_at=p.assigned_at, count=len(p.stops)) for p in rows]
+
+
+@router.post("/driver/routes/{plan_id}/seen")
+def seen(plan_id: PathID, session: Database, credentials: Credentials):
+    driver = current_driver(session, credentials)
+    plan = session.scalar(assignments(driver).filter_by(id=plan_id).with_for_update())
+    if not plan:
+        raise HTTPException(404, "Route not found.")
+    plan.seen_at = datetime.now(timezone.utc)
+    session.commit()
+    return {"seen": True}
+
+
+@router.get("/driver/routes/{plan_id}", response_model=DriverAssignmentView)
+def assigned_deliveries(session: Database, credentials: Credentials, plan_id: PathID):
+    driver = current_driver(session, credentials)
+    plan = session.scalar(assignments(driver).filter_by(id=plan_id))
+    if not plan:
+        raise HTTPException(404, "Route not found.")
     stops_sorted = sorted(plan.stops, key=lambda s: s.sequence)
     stop_details: list[DriverStopDetail] = []
     for stop in stops_sorted:
@@ -225,15 +177,18 @@ def assigned_deliveries(session: Database, credentials: Credentials):
         delivery_date=plan.delivery_date,
         area=plan.area,
         capacity_packs=plan.capacity_packs,
-        start_lat=plan.start_lat,
-        start_lng=plan.start_lng,
         routing_method=plan.routing_method,
         stops=stop_details,
     )
 
 
 def driver_order(session, credentials, order_id):
-    plan, supplier = driver_plan(session, credentials, lock=True)
+    driver = current_driver(session, credentials)
+    plan = session.scalar(assignments(driver).join(DeliveryStop).where(
+        DeliveryStop.order_id == order_id).with_for_update(of=DeliveryPlan))
+    if not plan:
+        raise HTTPException(404, "Order not assigned to this driver.")
+    supplier = session.get(Business, driver.supplier_id)
     order = session.scalar(
         select(Order)
         .join(DeliveryStop, DeliveryStop.order_id == Order.id)

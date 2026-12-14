@@ -45,13 +45,13 @@ def test_fresh_registration_to_multi_supplier_replacement(demo, monkeypatch):
     order = next(o for o in orders if o["supplier_id"] == lime.supplier_id)
     order = fulfil(demo, supplier, order, 2).json()
     plan = client.post("/supplier/delivery-plans", headers=supplier, json={
-        "driver_reference": "Demo driver", "delivery_date": order["expected_delivery"], "area": "Mirpur",
-        "capacity_packs": 2, "start_lat": 23.81, "start_lng": 90.4,
+        "driver_id": 1, "delivery_date": order["expected_delivery"], "area": "Mirpur",
+        "capacity_packs": 2,
         "stops": [{"order_id": order["id"], **pin}]})
     assert plan.status_code == 201, plan.text
     assert plan.json()["stops"][0]["latitude"] == pin["latitude"]
-    access = client.post(f"/supplier/delivery-plans/{plan.json()['id']}/driver-access", headers=supplier).json()
-    driver = {"Authorization": "Bearer " + access["access_token"]}
+    from test_workflows import driver_login
+    driver = driver_login(demo)
     delivery = f"/driver/orders/{order['id']}/delivery"
     for stage in ("on_route", "arrived"):
         assert client.put(delivery + "/status", headers=driver, json={"stage": stage}).status_code == 200
@@ -134,7 +134,7 @@ def test_road_time_matrix_changes_stop_sequence(monkeypatch):
     first = SimpleNamespace(order_id=1, latitude=23.81, longitude=90.4, priority=False)
     second = SimpleNamespace(order_id=2, latitude=24, longitude=90.4, priority=False)
     plan = SimpleNamespace(start_lat=23.8, start_lng=90.4, stops=[first, second])
-    monkeypatch.setattr(routing, "travel_times", lambda _: [[0, 400, 90], [200, 0, 110], [80, 100, 0]])
+    monkeypatch.setattr(routing, "travel_times", lambda _: [[0, 110], [100, 0]])
     routing.optimize(plan)
     assert (second.sequence, plan.routing_method) == (1, "road_times")
     monkeypatch.setattr(routing, "travel_times", lambda _: None)

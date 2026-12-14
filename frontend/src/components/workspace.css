@@ -1,0 +1,79 @@
+.workspace-nav .account-badge { grid-template-columns:minmax(0,1fr);gap:3px;padding-bottom:15px;margin-bottom:8px }
+.account-badge strong {font-size:16px;overflow-wrap:anywhere;color:var(--forest)}
+.account-badge small {font-size:12px}
+.workspace-nav .account-badge .avatar,.photo-field>span,.photo-field>img {
+  position:relative;display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:50%;
+  padding:0;color:#154c38;background:#dce8d5;font-weight:650;font-size:21px;object-fit:cover
+}
+.workspace-nav .account-badge .avatar {margin-bottom:7px;box-shadow:0 0 0 2px #fffefa,0 0 0 3px #ccdac8}
+.avatar img {width:100%;height:100%;object-fit:cover;border-radius:50%}
+.avatar span {position:absolute;right:-3px;bottom:-3px;background:#174d39;color:white;border-radius:50%;display:grid;place-items:center;width:25px;height:25px;border:2px solid #f2f3e9}
+.photo-field {grid-column:1/-1;display:flex;align-items:center;gap:15px;background:#f3f6ee;border:1px solid #d5e0d1;border-radius:14px;padding:14px;color:var(--forest);font-size:14px}
+.photo-field p {font-size:12px;color:#506257;margin-block:3px}
+.photo-field p[role=alert],.profile-dialog [role=alert] {color:#9e391f}
+.photo-field .photo-upload,.photo-field button.photo-remove {position:relative;display:inline-flex;cursor:pointer;font-size:13px;font-weight:600;align-items:center;padding:4px 0;min-height:32px;border:none;color:var(--forest);background:none;margin-right:14px;text-decoration:underline;text-underline-offset:3px}
+.photo-field button.photo-remove {color:#914127}
+.photo-upload:focus-within {outline:2px solid #165142}
+.photo-upload input[type=file] {position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%)}
+.profile-dialog {margin:auto;max-width:calc(100% - 28px);width:420px;background:#fffefa;color:var(--forest);padding:20px;border:1px solid #d5e0d1;border-radius:20px}
+.profile-dialog::backdrop {background:#08241970}
+.profile-dialog .photo-field {margin:16px 0}
+.profile-dialog .desk-primary {width:100%;margin-top:12px}
+.desk {color:var(--forest);font-size:14px;min-width:0}
+.desk-heading,.desk-heading>div,.desk-tools,.desk-filters,.desk-filters button,.desk-heading button,.desk-primary,.desk-secondary,.desk-tools label {display:flex;align-items:center;gap:8px}
+.desk-heading,.desk-heading>div,.desk-filters {flex-wrap:wrap}
+.desk-heading {justify-content:space-between;gap:12px}
+.desk-heading h2 {font-size:clamp(23px,2.4vw,30px);font-weight:650;letter-spacing:-.035em;line-height:1.3}
+.profile-dialog .desk-heading {flex-wrap:nowrap;align-items:flex-start}
+.profile-dialog .desk-heading button {flex:none}
+.desk-heading h3 {font-size:19px;font-weight:650;overflow-wrap:anywhere}
+.desk-heading button,.desk-secondary,.desk-primary,.desk-filters button {border:1px solid #ced9c9;border-radius:10px;background:#fffefa;padding:8px 13px;justify-content:center;min-height:41px;font-size:13px;font-weight:600;cursor:pointer}
+.desk-heading button.desk-primary,.desk-primary,.desk-filters button[aria-pressed=true],.case-new summary {color:white;background:var(--forest);border-color:var(--forest)}
+.desk button:disabled,.profile-dialog button:disabled {opacity:.52;cursor:default}
+.worklist {background:#f2f5eb;padding:15px;border:1px solid #d5dfcc;border-radius:16px}
+.desk-filters button {border-radius:9px;background:transparent;border-color:transparent;padding:6px 10px;min-height:38px}
+.desk-filters button:hover:not([aria-pressed=true]),.desk-secondary:hover {background:#e0ebdb}
+.desk-filters span,.desk-tag {font-size:12px;font-weight:600;padding:3px 8px;line-height:1.35;background:#dfead8;color:#21543a;border-radius:20px}
+.desk-filters [aria-pressed=true] span {background:#ffffff24;color:white}
+.desk-tools {margin-top:12px;flex-wrap:wrap}
+.desk-tools label,.desk .desk-tools select {min-height:44px;padding:8px 12px;background:#fffefa;border:1px solid #cad7c6;border-radius:10px;font-size:14px;min-width:0}
+.desk-tools label {flex:1 1 270px}
+.desk-tools label:focus-within {outline:2px solid #477a59}
+.desk .desk-tools label input[type=search] {outline:none;min-height:0;border:0;padding:0;min-width:0;width:100%;background:none;font-size:14px}
+.worklist small {display:block;font-size:12px;margin-top:9px;color:#536655}
+.desk .order-review-row {font-size:14px;gap:10px}
+.desk .order-review-row small {color:#526855}
+.desk :is(.product-panel,.incoming-orders) :is(select,input:not([type=checkbox])) {border:1px solid #cad6c6;border-radius:8px;background:#fffefa;padding:7px;min-width:0;min-height:38px;font-size:14px}
+.desk button {min-height:38px}
+.desk #order-detail>div:first-child,.product-row,.product-row form {flex-wrap:wrap;gap:10px}
+.product-list {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.product-row {align-content:space-between;background:#fffefa;font-size:13px}
+.product-row .supplier-product {font-size:15px}
+.product-row .supplier-product img {width:50px;height:50px}
+.product-row button {font-size:13px}
+.product-row .desk-secondary {padding:5px 10px}
+.case-row {font-size:14px}
+.case-row small,.case-next {color:#386344;font-size:13px;font-weight:550}
+.case-new summary {display:inline-block;font-size:14px;font-weight:600;padding:11px 16px;border-radius:10px;cursor:pointer}
+.case-new[open] summary {margin-bottom:10px}
+.case-new[open] summary::after {content:" −"}
+.case-new:not([open]) summary::before {content:"+ "}
+.desk .text-xs {font-size:13px}
+.desk .text-slate-500 {color:#53675c}
+@media(max-width:850px) {
+  .workspace-nav .nav-account.account-badge {display:flex;flex:0 0 auto;margin:0;padding:2px 6px;border:0}
+  .workspace-nav .account-badge .avatar {height:38px;width:38px;margin:0;font-size:14px}
+  .account-badge .avatar span {display:none}
+  .account-badge>strong,.account-badge>small {display:none}
+  .desk .desk-tools select {flex:1;max-width:100%}
+  .desk .desk-tools label input[type=search] {font-size:16px}
+  .desk .grid-cols-3 {grid-template-columns:minmax(0,1fr)}
+  .desk .p-5 {padding:14px}
+  .desk .flex {flex-wrap:wrap}
+  .desk .flex input,.desk .flex select {min-width:0;max-width:100%}
+  .desk-filters {gap:4px}
+  .desk-filters button {padding:5px 7px;font-size:12px}
+  .worklist {padding:11px}
+  .desk .desk-tools label {flex-basis:100%}
+  .desk .case-row {flex-wrap:wrap}
+}
