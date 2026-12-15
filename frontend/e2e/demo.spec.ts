@@ -1,5 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 
+test.skip(process.env.LENDEN_CATALOGUE==='market','Requires legacy fixture data');
 const password = process.env.LENDEN_DEMO_PASSWORD!;
 test.use({ baseURL: 'http://127.0.0.1:5194', channel: process.env.LENDEN_BROWSER });
 const button = (page: Page, name: string) => page.getByRole('button', {name, exact:true});
@@ -8,18 +9,18 @@ test.beforeEach(async ({page}) => {
   expect(password, 'Set LENDEN_DEMO_PASSWORD for an isolated seed').toBeTruthy();
   await page.goto('/');
   await button(page, 'Switch to English').click();
-  await expect(page.locator('.demo-badge')).toContainText('Demo mode');
+  await expect(page.locator('body')).not.toContainText(/demo|ডেমো/i);
 });
 
 async function login(page: Page, role: string) {
-  await button(page, role).click();
+  await page.locator('#auth-email').fill(role==='Admin'?'admin@example.com':role.toLowerCase()+'-a@demo.lenden.invalid');
   await page.locator('input[type=password]').fill(password);
   await page.locator('form button[type=submit]').click();
   await expect(page.locator('.workspace-nav')).toBeVisible();
 }
 
 test('registration offers only proprietor, invite or verified phone', async ({page}) => {
-  await button(page,'Demo registration').click();
+  await button(page,'Register business').click();
   const link = page.locator('select').filter({has:page.locator('option[value=invite]')});
   await expect(link.locator('option')).toHaveCount(3);
   for (const method of ['invite','phone']) {
@@ -43,7 +44,7 @@ test('mobile retailer checks out across suppliers and checks verified status', a
   await button(page,'Stock & receipts').click();
   await expect(button(page,'New product / barcode')).toBeVisible();
   await button(page,'Business verification').click();
-  await expect(page.getByText('Demo account: trading enabled')).toBeVisible();
+  await expect(page.getByText('Trading enabled')).toBeVisible();
   await expect(button(page,'Open selfie camera')).toHaveCount(0);
 });
 
@@ -60,11 +61,9 @@ test('supplier can manage policy, inventory and shop routes', async ({page}) => 
   await expect(page.getByText('Supplier depot')).toHaveCount(0);
 });
 
-test('admin restores demo balances and offers', async ({page}) => {
+test('admin has no sample reset controls', async ({page})=>{
   await login(page,'Admin');
-  page.once('dialog', dialog => dialog.accept());
-  await button(page,'Restore demo stock and offers').click();
-  await expect(page.locator('.demo-strip')).toContainText('Demo stock and offers restored.');
+  await expect(page.locator('body')).not.toContainText(/demo|ডেমো/i);
 });
 
 test('driver signs in with phone and sees a route to the shop', async ({page,request}) => {
@@ -102,7 +101,7 @@ test('new retailer can resume after outage and retry uncertain demo camera input
       }
     }`
   }));
-  const sample = await page.locator('.demo-strip').screenshot();
+  const sample = await page.locator('header').first().screenshot();
   await page.locator('input[accept*="image/jpeg"]:not([aria-label="Profile photo"])').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:sample});
   const outcomes: string[] = [];
   page.on('request', req => { if(req.url().includes('/identity/demo/')) outcomes.push(req.url().split('/').pop()!); });
@@ -185,8 +184,11 @@ async function setupCamera(page: Page, request: APIRequestContext) {
   await page.locator('input[type=password]').fill(password);
   await page.locator('form button[type=submit]').click();
   await button(page,'Business verification').click();
-  await button(page,'Simulate provider outage').click();
-  await expect(page.getByText('Demo outage recorded. Retry when ready.')).toBeVisible();
+  const auth = await request.post('/api/auth/login',{data:{email,password}});
+  const outage = await request.post('/api/verification/identity/demo/provider_unavailable',{
+    headers:{Authorization:'Bearer '+(await auth.json()).access_token}
+  });
+  await expect(outage).toBeOK();
 
   // Supply synthetic video so tests never need physical camera access.
   await page.evaluate(() => {
@@ -204,7 +206,7 @@ async function setupCamera(page: Page, request: APIRequestContext) {
 
 test('bundled face model rejects a sample without a face', async ({page,request}) => {
   await setupCamera(page,request);
-  const buffer = await page.locator('.demo-strip').screenshot();
+  const buffer = await page.locator('header').first().screenshot();
   await page.locator('input[accept*="image/jpeg"]:not([aria-label="Profile photo"])').setInputFiles({name:'empty.png',mimeType:'image/png',buffer});
   await button(page,'Open selfie camera').click();
   await expect(page.getByText('Choose a clear crop showing one NID portrait.',{exact:true})).toBeVisible({timeout:15000});
@@ -232,14 +234,14 @@ test('supplier creates, edits and removes an offer', async ({page}) => {
 test('approved proprietor stages renewal evidence while trading stays available', async ({page}) => {
   await login(page,'Retailer');
   await button(page,'Business verification').click();
-  await expect(page.getByText('Demo account: trading enabled')).toBeVisible();
+  await expect(page.getByText('Trading enabled')).toBeVisible();
   await expect(button(page,'Submit for Verification')).toHaveCount(0);
   await expect(button(page,'Send Phone OTP')).toHaveCount(0);
   await page.getByPlaceholder('Renewed licence no').fill('TL-'+Date.now());
   await button(page,'Update / stage business identity').click();
   const upload = button(page,'Upload renewal documents');
   await expect(upload).toBeVisible();
-  const buffer = await page.locator('.demo-strip').screenshot();
+  const buffer = await page.locator('header').first().screenshot();
   await page.locator('input[type=file]:not([aria-label="Profile photo"])').setInputFiles({name:'demo.png',mimeType:'image/png',buffer});
   await upload.click();
   await expect(page.getByText('Renewal documents submitted.')).toBeVisible();
@@ -321,7 +323,7 @@ test('mobile receipt uses the delivered limit and moves a counted line to histor
   });
   await login(page,'Retailer');
   await button(page,'Stock & receipts').click();
-  const count = page.getByLabel('Count received · Demo Rice');
+  const count = page.getByLabel('Count received · Rice');
   await count.fill('16');
   await expect(button(page,'Add to stock')).toBeDisabled();
   await count.fill('14');
@@ -346,6 +348,7 @@ test('pinned shopping navigation preserves the cart and opens orders in place', 
   await expect(page.getByRole('heading',{name:'My Orders'})).toBeVisible();
   await page.reload();
   await page.locator('.order-summary').first().click();
+  await page.locator('.order-sheet .sheet-title button').click();
   await expect(page.locator('.order-detail')).toBeVisible();
   await button(page,'Buy again').click();
   await expect(page.locator('.checkout-summary')).toBeVisible();
@@ -421,7 +424,7 @@ test('supplier reviews incoming work and checks route date and capacity', async 
   await page.getByLabel('Vehicle Capacity (packs)').fill('1');
   await expect(create).toBeDisabled();
   await button(page,'Business verification').click();
-  await expect(page.getByText('Demo account: trading enabled')).toBeVisible();
+  await expect(page.getByText('Trading enabled')).toBeVisible();
   await expect(page.getByText('Verification checks',{exact:true})).toBeVisible();
 });
 
@@ -449,6 +452,7 @@ test('admin reviews required documents before deciding', async ({page}) => {
     json:{...item,documents:[{id:1,doc_type:'trade_license',original_name:'example.pdf'}]}
   }));
   await login(page,'Admin');
+  await page.locator('[data-page=verification]').click();
   await page.getByText('Example supplier',{exact:true}).click();
   const list = page.locator('.document-checklist');
   await expect(list).toContainText('Trade LicenseSubmitted');
@@ -469,24 +473,16 @@ test('admin reviews required documents before deciding', async ({page}) => {
   await expect(approve).toHaveCount(0);
 });
 
-test('demo role choices only prefill email and language names the destination', async ({page}) => {
+test('manual sign in starts blank and language names the destination', async ({page}) => {
   await page.setViewportSize({width:360,height:800});
   const toggle = page.locator('.mast-actions .language');
   await expect(toggle).toHaveText('বাংলা');
   await toggle.click();
   await expect(toggle).toHaveText('English');
   await toggle.click();
-  const roles = page.locator('.demo-roles').first().getByRole('button');
-  await expect(roles).toHaveText(['Retailer','Supplier','Admin']);
-  const tops = await roles.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
-  expect(new Set(tops).size).toBe(1);
-  await expect(button(page,'Supplier B')).toHaveCount(0);
-  await button(page,'Retailer').click();
-  await expect(page.getByLabel('Email',{exact:true})).toHaveValue('retailer-a@demo.lenden.invalid');
-  await page.getByText('More demo accounts').click();
-  await button(page,'Supplier B').click();
-  await expect(page.getByLabel('Email',{exact:true})).toHaveValue('supplier-b@demo.lenden.invalid');
-  await expect(page.getByLabel('Password',{exact:true})).toHaveValue('');
+  await expect(page.locator('#auth-email')).toHaveValue('');
+  await expect(page.locator('#auth-password')).toHaveValue('');
+  await expect(page.locator('.demo-choices')).toHaveCount(0);
   await button(page,'Driver login').click();
   await button(page,'Back to sign in').click();
   await expect(button(page,'Sign in')).toBeVisible();
@@ -496,7 +492,7 @@ test('demo role choices only prefill email and language names the destination', 
   await expect(page.locator('.demo-choices, .demo-badge')).toHaveCount(0);
 });
 
-test('mobile sign-in stays reachable and switching demo roles clears passwords', async ({page}) => {
+test('mobile sign-in stays reachable without role shortcuts', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   const submit = page.locator('.sign-in-form button');
   for (const lang of ['en','bn']) {
@@ -513,15 +509,8 @@ test('mobile sign-in stays reachable and switching demo roles clears passwords',
   const password = page.getByLabel('Password',{exact:true});
   await email.fill('personal@example.com');
   await password.fill('previous entry');
-  await button(page,'Retailer').click();
-  await expect(password).toHaveValue('');
-  await password.fill('temporary demo entry');
-  await button(page,'Supplier').click();
-  await expect(password).toHaveValue('');
-  await expect(page.locator('.demo-choices')).toContainText('plan deliveries');
-  await button(page,'Use my email').click();
   await expect(email).toHaveValue('personal@example.com');
-  await expect(password).toHaveValue('');
+  await expect(page.locator('.demo-roles')).toHaveCount(0);
 });
 
 test('driver form accepts Bangla numerals, preserves leading zeros and restores focus', async ({page}) => {
@@ -575,7 +564,7 @@ test('registration pin supports GPS, map clicks and pasted coordinates', async (
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({latitude:23.8,longitude:90.4});
   await page.setViewportSize({width:375,height:800});
-  await button(page,'Demo registration').click();
+  await button(page,'Register business').click();
   await button(page,'Set on map').click();
   const confirm=button(page,'Confirm shop entrance');
   await expect(confirm).toBeDisabled();
@@ -662,9 +651,9 @@ test('driver registers by invitation, admin reviews and supplier applies an edit
     await page.locator('.driver-join input[name='+key+']').fill(value);
   }
   await page.locator('.driver-join input[aria-label="Profile photo"]').setInputFiles({name:'avatar.png',
-    mimeType:'image/png',buffer:await page.locator('.demo-badge').screenshot()});
+    mimeType:'image/png',buffer:await page.locator('header').first().screenshot()});
   await page.locator('.driver-join input[name=licence_file]').setInputFiles({name:'licence.png',
-    mimeType:'image/png',buffer:await page.locator('.demo-badge').screenshot()});
+    mimeType:'image/png',buffer:await page.locator('header').first().screenshot()});
   await button(page,'Submit for driver review').click();
   await expect(page.locator('.driver-join')).toContainText('Application submitted');
   await button(page,'Back to sign in').click();
@@ -681,8 +670,8 @@ test('driver registers by invitation, admin reviews and supplier applies an edit
   await login(page,'Supplier');
   await button(page,'Deliveries').click();
   const suggestion=page.locator('.fleet article').filter({hasText:'Driver '+id}).filter({hasText:day}).first();
-  await expect(suggestion).toContainText('LenDen Demo Market');
-  await expect(suggestion).toContainText('LenDen Demo Corner Shop');
+  await expect(suggestion).toContainText('Karim Traders');
+  await expect(suggestion).toContainText('Rahman General Store');
   await suggestion.getByText('Use suggestion').click();
   await expect(page.getByLabel('Vehicle Capacity (packs)')).toHaveValue('12');
   await expect(button(page,'Assign & notify driver')).toBeEnabled();
@@ -735,7 +724,7 @@ test('supplier can filter products, export the selection and manage their pictur
   await expect(page.locator('#supplier-product-form')).toBeVisible();
   const picture=await page.locator('.avatar').screenshot();
   await button(page,'Edit profile photo').click();
-  await page.locator('dialog input[type=file]').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:picture});
+  await page.locator('.profile-dialog input[type=file]').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:picture});
   await button(page,'Save changes').click();
   await expect(page.locator('.avatar img')).toBeVisible();
   await page.reload();
@@ -743,7 +732,7 @@ test('supplier can filter products, export the selection and manage their pictur
   await button(page,'Edit profile photo').click();
   await button(page,'Remove photo').click();
   await button(page,'Save changes').click();
-  await expect(page.locator('dialog')).not.toBeVisible();
+  await expect(page.locator('.profile-dialog')).not.toBeVisible();
   await expect(page.locator('.avatar img')).toHaveCount(0);
 });
 
@@ -786,7 +775,7 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   await button(page,'Credit ledger').click();
   await page.getByLabel('Select order').selectOption(String(order.id));
   await page.getByLabel('Advance (BDT)').fill('50');
-  await button(page,'Simulate payment').click();
+  await button(page,'Confirm payment').click();
   await expect(page.locator('.fin-demo')).toContainText('Held');
   await expect(await request.post('/api/supplier/orders/'+order.id+'/fulfilment',{headers:supplier,
     data:{expected_delivery:day,items:[{item_id:order.items[0].id,confirmed_packs:2}]}})).toBeOK();
@@ -817,7 +806,7 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   await button(page,'Confirm receipt and issue invoice').click();
   await expect(page.locator('.fin-demo')).toContainText('Released');
   await page.getByLabel('Balance payment (BDT)').fill('190');
-  await button(page,'Simulate payment').click();
+  await button(page,'Confirm payment').click();
   await expect(page.locator('.fin-demo')).toContainText('৳0.00');
   await button(page,'Invoices & payments').click();
   await expect(page.locator('.module-three')).toContainText('INV-');
@@ -827,13 +816,111 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
 
 test('supplier sees aggregate demand map and finance navigation',async ({page})=>{
   await page.route('**/supplier/analytics/heatmap*',route=>route.fulfill({json:{min_shops_threshold:2,areas:[
-    {area:'Mirpur',suppressed:false,intensity:1,distinct_shop_count:3,total_units_sold:26,movement_count:4},
+    {area:'Mirpur',centre:[23.807,90.368],suppressed:false,intensity:1,distinct_shop_count:3,total_units_sold:26,movement_count:4},
     {area:'Uttara',suppressed:true}
   ]}}));
   await login(page,'Supplier');
   await button(page,'Sales heatmap').click();
-  await expect(page.locator('figure .leaflet-interactive')).toHaveCount(1);
+  await expect(page.locator('.sales-map .sales-pin')).toHaveCount(1);
   await expect(page.getByRole('combobox',{name:'Brand',exact:true})).toBeVisible();
   await button(page,'Credit ledger').click();
   await expect(page.getByLabel('Select order')).toBeVisible();
+});
+
+test('cash delivery with a simulated advance, profile and bilingual invoices',async ({page,request})=>{
+  test.setTimeout(70000);
+  async function headers(email:string){
+    const response=await request.post('/api/auth/login',{data:{email,password}});
+    return {Authorization:'Bearer '+(await response.json()).access_token};
+  }
+  const retailer=await headers('retailer-a@demo.lenden.invalid');
+  const supplier=await headers('supplier-a@demo.lenden.invalid');
+
+  const product=(await (await request.get('/api/catalogue/products?search=DEMO-LIME',{headers:retailer})).json()).items[0];
+  const order=(await (await request.post('/api/retailer/orders',{headers:retailer,data:{
+    payment_method:"advance_cod",request_id:crypto.randomUUID(),items:[{product_id:product.id,quantity:2}]}})).json())[0];
+  const day=new Date(Date.now()+86400000*11).toISOString().slice(0,10);
+  await expect(await request.post('/api/supplier/orders/'+order.id+'/fulfilment',{headers:supplier,
+    data:{expected_delivery:day,items:[{item_id:order.items[0].id,confirmed_packs:2}]}})).toBeOK();
+
+  await login(page,'Retailer');
+  await page.locator('.profile-name').click();
+  await expect(page.locator('.account-score')).toContainText('Credit standing');
+  await page.keyboard.press('Escape');
+  await button(page,'Credit ledger').click();
+  await page.getByLabel('Select order').selectOption(String(order.id));
+  await button(page,'Order details & payments').click();
+  const panel=page.locator('.order-sheet');
+  await expect(panel.getByLabel('Advance (BDT)')).toHaveValue('48.00');
+  await panel.getByLabel('Payment method').selectOption('Nagad');
+  await panel.getByRole('button',{name:'Confirm payment'}).click();
+  await expect(panel).toContainText('Held');
+  await page.keyboard.press('Escape');
+  await expect(await request.post('/api/supplier/delivery-plans',{headers:supplier,data:{
+    driver_id:1,capacity_packs:2,area:'Dhaka',delivery_date:day,stops:[{order_id:order.id}]}})).toBeOK();
+  const driver={Authorization:'Bearer '+(await (await request.post('/api/driver/login',{data:{phone:'01700000001',password}})).json()).access_token};
+  const base='/api/driver/orders/'+order.id+'/delivery/';
+  for(const stage of ['on_route','arrived'])await expect(await request.put(base+'status',{headers:driver,data:{stage}})).toBeOK();
+  await expect(await request.put(base+'proof',{headers:driver,data:{recipient:'Test shop',quantities:[{line_id:order.items[0].id,product_id:product.id,units:24}]}})).toBeOK();
+
+  await expect(await request.post('/api/driver/orders/'+order.id+'/cash',{headers:driver,data:{amount:192}})).toBeOK();
+  await button(page,'Invoices & payments').click();
+  await page.getByRole('button',{name:'ORD-'+String(order.id).padStart(5,'0')}).first().click();
+  await panel.getByLabel('Cash paid (BDT)').fill('192');
+  await panel.getByRole('button',{name:'Confirm cash'}).click();
+  await expect(panel).toContainText('Cash confirmed');
+  await panel.getByRole('button',{name:'Confirm complete delivery'}).click();
+  await expect(panel).toContainText('Released');
+  await expect(panel).toContainText('INV-');
+  await expect(panel).not.toContainText(/demo|ডেমো|undefined|Invalid Date/i);
+  for(const language of ['English','বাংলা']){
+    const downloadPromise=page.waitForEvent('download');
+    await panel.getByRole('button',{name:language+' PDF'}).click();
+    const download=await downloadPromise;
+    const pdf=(await import('node:fs')).readFileSync(await download.path());
+    expect(pdf.subarray(0,4).toString()).toBe('%PDF');
+    expect(pdf.length).toBeGreaterThan(12000);
+    await download.saveAs(test.info().outputPath(language==='English'?'en.pdf':'bn.pdf'));
+  }
+  await page.keyboard.press('Escape');
+  await button(page,'Invoices & payments').click();
+  const line=page.locator('tr').filter({hasText:'ORD-'+String(order.id).padStart(5,'0')});
+  await expect(line).toContainText('Paid');
+  await line.getByRole('button',{name:'Open',exact:true}).click();
+  await expect(panel).toContainText('Receipt confirmed');
+  await page.keyboard.press('Escape');
+  await button(page,'Sign out').click();
+  await login(page,'Supplier');
+  await button(page,'Credit ledger').click();
+  await page.getByLabel('Select order').selectOption(String(order.id));
+  await button(page,'Order details & payments').click();
+  await panel.getByLabel('Cash received (BDT)').fill('192');
+  await panel.getByRole('button',{name:'Confirm cash'}).click();
+  await expect(panel).toContainText('Supplier received cash');
+});
+
+test('short retailer sidebar and inventory priority',async ({page})=>{
+  await page.setViewportSize({width:1280,height:650});
+  await login(page,'Retailer');
+  await button(page,'Stock & receipts').click();
+  await expect(button(page,'Business verification')).toBeInViewport({ratio:1});
+  await expect(page.locator('.stock-tools')).toBeInViewport();
+  expect((await page.locator('#stock-entry').boundingBox())!.height).toBeLessThan(210);
+  await page.setViewportSize({width:1000,height:480});
+  await button(page,'Business verification').focus();
+  await expect(button(page,'Business verification')).toBeInViewport({ratio:1});
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.locator('.stock-tools')).toBeInViewport();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('credit warnings use a label and a color even with a high score',async({page})=>{
+  await page.route('**/api/account/standing',route=>route.fulfill({json:{
+    rating:75,restricted:true,flag:'Good',warning:'Critical overdue',overdue:120,history:[],streak:0,due:120
+  }}));
+  await login(page,'Retailer');
+  await expect(page.locator('.credit-tag')).toHaveAttribute('data-level','red');
+  await page.locator('.profile-name').click();
+  await expect(page.locator('.account-score')).toContainText('Critical overdue');
+  await expect(page.locator('.account-score')).toContainText('Credit paused');
 });

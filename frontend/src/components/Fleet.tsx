@@ -95,7 +95,7 @@ export function FleetPanel({token,fleet,orders,onUse,refresh,showRoutes}:{
           <div className="route-body">
           <div className="fleet-title"><strong>{r.area} · {r.date}</strong>{r.estimated_km>0 && <span>{t('Est. {} km',r.estimated_km)}</span>}</div>
           <ol>{r.order_ids.map(id=><li key={id}>{names.get(id)} <small>#{id}</small></li>)}</ol>
-          <div className="fleet-vehicle"><Truck size={19}/><div><strong>{d.name}</strong>{d.sample && <small> · {t('Demo')}</small>}
+          <div className="fleet-vehicle"><Truck size={19}/><div><strong>{d.name}</strong>
             <p>{t(d.vehicle)} · {d.plate}</p></div></div>
           <div className="fleet-load"><progress max={d.capacity} value={r.packs}/>{t('{} of {} packs',r.packs,d.capacity)}</div>
           <button className="fleet-primary" disabled={r.order_ids.some(id=>!names.has(id))} onClick={()=>onUse(r,d)}>{t('Use suggestion')}</button>
@@ -108,14 +108,14 @@ export function FleetPanel({token,fleet,orders,onUse,refresh,showRoutes}:{
         <button disabled={busy}><UserPlus size={16}/>{t('Invite driver')}</button>
       </form>
       {code && <div className="fleet-code" role="status">
-        <p>{t(code.invite?'Demo invitation · Open Driver login and choose Register as a driver.':'Invitation sent to the driver’s phone.')}</p>
+        <p>{t(code.invite?'Open Driver login and choose Register as a driver.':'Invitation sent to the driver’s phone.')}</p>
         {code.invite && <code>{code.invite}</code>}
         {code.activation && <p>{t('Already registered? Set your first password')}</p>}
         <button onClick={()=>setCode(undefined)}>{t('Hide code')}</button>
       </div>}
       {error && <p role="alert">{t(error)}</p>}
       {fleet.drivers.map(d=><div key={d.id} className="fleet-person">
-        <div><strong>{d.name}</strong> {d.sample && <small>{t('Demo')} · {d.phone}</small>}
+        <div><strong>{d.name}</strong> {d.sample && <small>{d.phone}</small>}
           {d.vehicle && <p>{t(d.vehicle)} · {d.plate} · {d.capacity} {t('packs')}</p>}
           {d.booked.length>0 && <p>{t('Booked')} · {d.booked.join(', ')}</p>}
           {d.reason && <p>{d.reason}</p>}

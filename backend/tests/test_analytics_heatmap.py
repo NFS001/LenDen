@@ -244,3 +244,28 @@ def test_explicit_shop_to_supplier_opt_in_and_revocation(demo):
     assert revoke.json()["revoked_at"] is not None
     assert client.get(f"/supplier/analytics/shops/{ra_id}", headers=supplier_a).status_code == 403
     assert [s["retailer_id"] for s in client.get("/supplier/analytics/shops", headers=supplier_a).json()] == [rb_id]
+
+
+def test_neighbourhood_centres_and_dhaka_midnight(demo):
+    from app.services.neighbourhoods import canonical
+
+    client, engine, _ = demo
+    assert canonical("Bonani, Dhaka") == "Banani"
+    assert canonical("Puran Dhaka") == "Old Dhaka"
+    centres = client.get("/locations/neighbourhoods").json()
+    assert len(centres) == 12
+    with Session(engine) as db, db.begin():
+        product = db.scalar(select(Product).where(Product.sku == "DEMO-LIME"))
+        for alias in ("retailer-a", "retailer-b"):
+            shop = db.scalar(select(Business).filter_by(email=alias+"@demo.lenden.invalid"))
+            shop.area = "Banani"
+            for hour in (17, 18):
+                _seed_stock_movement(db, shop.id, product.id, "sale", -1,
+                                     datetime(2020, 1, 1, hour, tzinfo=timezone.utc))
+    res = client.get("/supplier/analytics/heatmap", headers=login(demo, "supplier-a"),
+                     params={"start_date": "2020-01-02", "end_date": "2020-01-02"})
+    area, = res.json()["areas"]
+    assert area["centre"] == centres["Banani"]
+    assert area["total_units_sold"] == 2
+    assert area["previous_units"] == 2
+    assert area["daily"] == {"2020-01-02": 2}

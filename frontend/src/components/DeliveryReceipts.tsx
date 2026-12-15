@@ -1,3 +1,5 @@
+import {OrderLink} from './OrderSheet';
+import {code} from './orderTools';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, ClipboardCheck, Package, PackageCheck, Truck } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -67,7 +69,7 @@ export function DeliveryReceipts({token, refresh, revision}: {
     return <div className="receipt-product">
       {row.image_path ? <img src={row.image_path} alt=""/> : <Package size={30}/>}
       <div><strong>{name(row)}</strong>
-        <small>{t('Order #')}{row.order_id} · {row.supplier}</small>
+        <small><OrderLink id={row.order_id}/> · {row.supplier}</small>
       </div>
     </div>;
   }
@@ -107,7 +109,7 @@ export function DeliveryReceipts({token, refresh, revision}: {
       <header><h4>{t('Receipt history')} ({history.length})</h4>
         {orderIds.length>0 && <select aria-label={t('Filter receipts by order')} value={order} onChange={e=>setOrder(e.target.value)}>
           <option value="">{t('All orders')}</option>
-          {orderIds.map(id=><option key={id} value={id}>{t('Order #')}{id}</option>)}
+          {orderIds.map(id=><option key={id} value={id}>{code(id)}</option>)}
         </select>}
       </header>
       {!history.length && <small>{t('No receipts yet.')}</small>}

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from app.services.neighbourhoods import canonical
 from app.core.auth import Account, Database, password_hasher
 from app.core.environment import registration_mode
 from app.services.profile import thumbnail
@@ -246,6 +247,7 @@ def _resolve_represented_owner(session, data: Register, mode: str) -> int | None
 
 @registration_router.post("/register", response_model=RegisterOut, status_code=201)
 def register(data: Register, session: Database):
+    session.info["audit_actor"] = ("registration", "New applicant")
     email = str(data.email).strip().lower()
     phone = normalise_phone(data.phone)
     duplicate = session.scalar(
@@ -272,7 +274,7 @@ def register(data: Register, session: Database):
         owner_name=data.owner_name,
         phone=phone,
         address=data.address,
-        area=data.area,
+        area=canonical(data.area),
         trade_license_no=data.trade_license_no,
         tin=data.tin,
         verification_status="pending",
@@ -382,7 +384,7 @@ def update_business_identity(data: BusinessIdentityUpdate, session: Database, ac
     if "address" in updates and updates["address"] is not None:
         business.address = updates["address"]
     if "area" in updates and updates["area"] is not None:
-        business.area = updates["area"]
+        business.area = canonical(updates["area"])
 
     staged = dict(business.pending_identity_update or {})
     regulated_changed = False
@@ -534,6 +536,8 @@ def staff_access(staff_id: PathID, active: bool, session: Database, account: App
     staff = session.scalar(select(Business).filter_by(id=staff_id, represents_id=account.id).with_for_update())
     if staff is None:
         raise HTTPException(404, "Staff application not found.")
+    if staff.staff_active and not active:
+        staff.session_version += 1
     staff.staff_active = active
     staff.pricing_allowed = active and allow_pricing and account.role == "supplier"
     session.commit()

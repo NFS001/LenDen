@@ -81,6 +81,14 @@ def list_plans(session: Database, supplier: Supplier, page: PageNumber = 1, page
     return [describe(session, plan) for plan in plans]
 
 
+def awaiting_payment(session, order):
+    if order.payment_method not in ("online", "advance_credit", "advance_cod"):
+        return False
+    from app.controllers.demo_payments import summary
+    payment = summary(session, order)
+    return payment["paid"] < payment["target"]
+
+
 @router.get("/eligible-orders")
 def eligible_orders(session: Database, supplier: Supplier):
     planned_order_ids = select(DeliveryStop.order_id)
@@ -112,7 +120,7 @@ def eligible_orders(session: Database, supplier: Supplier):
             product_areas[oid].add(area.strip())
     result_rows = []
     for order in orders:
-        if not pack_totals[order.id]:
+        if not pack_totals[order.id] or awaiting_payment(session, order):
             continue
         retailer = session.get(Business, order.retailer_id)
         area = retailer.area.strip() if retailer and retailer.area else next(iter(product_areas[order.id]), "Dhaka")
@@ -171,6 +179,8 @@ def create_plan(data: PlanInput, session: Database, supplier: Supplier):
         if (order.status not in {"accepted", "partially_fulfilled"} or order.delivery_stage != "not_dispatched"
                 or order.expected_delivery != data.delivery_date or not capacity[order.id]):
             raise HTTPException(409, "Orders must be allocated, awaiting dispatch, and scheduled for the plan date")
+        if awaiting_payment(session, order):
+            raise HTTPException(409, f"ORD-{order.id:05d} is awaiting payment before dispatch.")
         retailer = session.get(Business, order.retailer_id)
         if retailer.entrance_lat is None or retailer.entrance_lng is None:
             raise HTTPException(409, "The retailer must confirm the shop entrance before dispatch.")

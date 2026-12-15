@@ -37,6 +37,7 @@ class AccessToken(BaseModel):
 
 
 class OfferView(FromDatabase):
+    target_areas: list[str]
     code: str
     label: str
     percent_off: Decimal
@@ -55,6 +56,10 @@ class Reputation(BaseModel):
 
 
 class ProductView(BaseModel):
+    retail_price: Decimal | None = None
+    selling_label: str | None = None
+    credit_days: int
+    advance_percent: int
     name_bn: str | None = None
     image_path: str | None = None
     supplier_reputation: Reputation | None = None
@@ -84,6 +89,7 @@ class ProductPage(BaseModel):
 
 
 class OrderSelection(Input):
+    expected_unit_price: Annotated[Decimal, Field(ge=0, decimal_places=2, max_digits=16)] | None = None
     product_id: Id | None = None
     recommendation_id: Id | None = None
     quantity: Packs | None = None
@@ -98,6 +104,7 @@ class OrderSelection(Input):
 
 
 class OrderCreate(Input):
+    payment_method: Literal["online","cod","advance_cod","advance_credit","credit"] | None = None
     request_id: UUID
     items: Annotated[list[OrderSelection], Field(min_length=1, max_length=100)]
 
@@ -165,6 +172,11 @@ class HistoryView(FromDatabase):
 
 
 class OrderView(BaseModel):
+    retailer_credit: dict | None = None
+    supplier_name: str | None = None
+    payment_method: str
+    credit_days: int
+    advance_percent: int
     retailer_name: str | None = None
     retailer_area: str | None = None
     retailer_reputation: Reputation | None = None

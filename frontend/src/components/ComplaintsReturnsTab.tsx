@@ -1,3 +1,5 @@
+import {OrderLink} from './OrderSheet';
+import {code} from './orderTools';
 import { Worklist } from './Worklist';
 import { allPages, matches } from './workspaceTools';
 import { useLocale } from '../locale';
@@ -13,12 +15,13 @@ function caseBadge(status: string) {
 }
 
 interface Props {
+  focus?:string;
   token: string;
   role:string;
   section:'complaints'|'returns';
 }
 
-export function ComplaintsReturnsTab({ token, role, section }: Props) {
+export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
   const { t } = useLocale();
   // Complaints (F9)
   const returns=section==='returns';
@@ -113,6 +116,7 @@ export function ComplaintsReturnsTab({ token, role, section }: Props) {
     }
   }
 
+  useEffect(()=>{if(focus)void fetchComplaint(focus)},[focus]);
   async function fetchComplaint(targetId?: string) {
     const idToFetch = targetId || compLookupId;
     if (!idToFetch) return;
@@ -353,7 +357,7 @@ export function ComplaintsReturnsTab({ token, role, section }: Props) {
                 >
                   <option value="">{t("Select Order...")}</option>
                   {orders.map((o) => (
-                    <option key={o.id} value={o.id}> {t("Order #")}{o.id} ({t(o.status)})
+                    <option key={o.id} value={o.id}> {code(o.id)} ({t(o.status)})
                     </option>
                   ))}
                 </select>
@@ -398,7 +402,7 @@ export function ComplaintsReturnsTab({ token, role, section }: Props) {
               >
                 <div className="min-w-0 pr-2 space-y-0.5">
                   <div className="font-semibold text-slate-900">
-                    {t("Complaint #")}{c.complaint_id} <span className="text-slate-500 font-normal">{t("• Order #")}{c.order_id}</span>
+                    {t("Complaint #")}{c.complaint_id} <span className="text-slate-500 font-normal"> · {code(c.order_id)}</span>
                   </div>
                   <div className="text-slate-600 truncate">{c.description}</div>
                   <small>{c.created_at?.slice(0,10)} · {t('{} replies',c.replies?.length??0)} · {t(next(c))}</small>
@@ -440,7 +444,7 @@ export function ComplaintsReturnsTab({ token, role, section }: Props) {
             <div id="complaint-detail" className="space-y-3 text-xs">
               <div className="bg-slate-50 p-3 rounded border border-slate-200 space-y-2">
                 <div className="flex justify-between items-center">
-                  <span className="font-semibold text-sm text-slate-900"> {t("Complaint #")}{complaint.complaint_id} {t("(Order #")}{complaint.order_id}
+                  <span className="font-semibold text-sm text-slate-900"> {t("Complaint #")}{complaint.complaint_id} (<OrderLink id={complaint.order_id}/>
                     {complaint.order_line_id ? `, Line #${complaint.order_line_id}` : ''})
                   </span>
                   <span className="px-2 py-0.5 rounded bg-slate-200 font-medium">{t(complaint.status)}</span>
@@ -617,7 +621,7 @@ export function ComplaintsReturnsTab({ token, role, section }: Props) {
               {visible.map((r) => (
                 <div key={r.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
                   <div className="flex justify-between items-center font-semibold text-slate-900">
-                    <span> {t("Case #")}{r.id} <span className="text-slate-500 font-normal">{t("• Order #")}{r.order_id} {t("• Receipt #")}{r.receipt_id} {t("• Qty:")} {r.quantity} {t("units")}</span></span>
+                    <span> {t("Case #")}{r.id} <span className="text-slate-500 font-normal"> · <OrderLink id={r.order_id}/> {t("• Receipt #")}{r.receipt_id} {t("• Qty:")} {r.quantity} {t("units")}</span></span>
                     <span className={`px-2 py-0.5 rounded-full font-semibold ${caseBadge(r.status)}`}>{t(r.status)}</span>
                   </div>
                   <strong>{r.product_name}</strong>

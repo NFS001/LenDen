@@ -1,3 +1,5 @@
+import {QuickStock} from './components/QuickStock';
+import {OrderSheet} from './components/OrderSheet';
 import { Finance } from './components/Finance';
 import { Wallet } from 'lucide-react';
 import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
@@ -18,7 +20,14 @@ import { SupplierTab } from './components/SupplierTab';
 import { DeliveryRoutingTab } from './components/DeliveryRoutingTab';
 import { ComplaintsReturnsTab } from './components/ComplaintsReturnsTab';
 
-type TabKey =
+import {useInbox} from './components/useInbox';
+import {Inbox,Bubble} from './components/Activity';
+import {adminPages,useAdministration} from './components/useAdministration';
+import {Administration} from './components/Administration';
+import {openSummary} from './components/orderTools';
+import {LayoutDashboard,Users,History} from 'lucide-react';
+
+type TabKey = keyof typeof adminPages
   | 'drivers'
   | 'verification'
   | 'catalogue'
@@ -31,7 +40,7 @@ type TabKey =
   | 'complaints'
   | 'finance' | 'analytics' | 'invoices' | 'returns';
 
-const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','finance','analytics','invoices','verification'];
+const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','finance','invoices','verification'];
 
 const supplierPages: TabKey[] = ['incoming','products','delivery','complaints','returns','finance','analytics','invoices','verification'];
 function workspacePage(role:string): TabKey {
@@ -78,26 +87,11 @@ export function App() {
   );
   const [registrationMode, setRegistrationMode] = useState<string | null>(null);
   const demo = registrationMode === 'demo';
-  const [restoring, setRestoring] = useState(false);
-  const [resetResult, setResetResult] = useState('');
   useEffect(() => {
     apiRequest<{mode:string}>('/auth/registration-mode', {signal: AbortSignal.timeout(8000)})
       .then(data => setRegistrationMode(data.mode))
       .catch(() => setRegistrationMode('unavailable'));
   }, []);
-
-  async function restoreDemo() {
-    if (restoring || !window.confirm(t('Restore the four starter quantities and renew three sample offers? Existing orders and history are kept.'))) return;
-    setRestoring(true);
-    try {
-      await apiRequest('/admin/demo/reset', {token, method: 'POST'});
-      setResetResult('Demo stock and offers restored.');
-    } catch {
-      setResetResult('Could not restore the demo. Please retry.');
-    } finally {
-      setRestoring(false);
-    }
-  }
 
   const [health, setHealth] = useState<'checking' | 'ok' | 'down'>('checking');
   const [packCount, setPackCount] = useState(0);
@@ -109,6 +103,14 @@ export function App() {
   const [shopId,setShopId] = useState<number>();
   const [isVerified, setIsVerified] = useState<boolean | null>(null);
   const role: string = driverMode ? 'driver' : claims?.role || fallbackRole;
+  const business=role==='retailer'||role==='supplier';
+  const inbox=useInbox(business?token:null);
+  const admin=useAdministration(role==='admin'?token:null,tab);
+  const [focus,setFocus]=useState<{page:string;ref?:string;detail:string;id:number}>();
+  useEffect(()=>{
+    window.addEventListener('session-expired',handleSignOut);
+    return ()=>window.removeEventListener('session-expired',handleSignOut);
+  },[]);
 
   useEffect(() => {
     if (!token || driverMode || claims?.role) {
@@ -145,7 +147,7 @@ export function App() {
     if (role === 'agent') {setIsVerified(true);setTab('finance');return;}
     if (role === 'admin') {
       setIsVerified(true);
-      setTab('verification');
+      setTab('overview');
       return;
     }
     if (role === 'driver') {
@@ -181,6 +183,7 @@ export function App() {
   }, [role, isVerified]);
 
   function navigate(key: TabKey) {
+    setFocus(undefined);
     if ((role === 'retailer' || role === 'supplier') && isVerified && key !== tab) {
       window.history.pushState(null, '', '#' + key);
     }
@@ -217,12 +220,12 @@ export function App() {
   }
 
   function handleSignOut() {
+    setFocus(undefined);
     localStorage.removeItem('lenden_token');
     localStorage.removeItem('lenden_email');
     localStorage.removeItem('lenden_driver_mode');
     setShopId(undefined);
     setIsVerified(null);
-    setResetResult('');
     window.history.replaceState(null, '', location.pathname + location.search);
     setPackCount(0);
     setToken(null);
@@ -242,38 +245,44 @@ export function App() {
     { key: 'complaints', label: 'Complaints', roles: ['retailer', 'supplier', 'admin'] },
     { key: 'finance', label: ['agent','admin'].includes(role)?'Inspections':'Credit ledger', roles: ['retailer','supplier','agent','admin'] },
     { key: 'invoices', label: 'Invoices & payments', roles: ['supplier','retailer'] },
-    { key: 'analytics', label: role==='supplier'?'Sales heatmap':'Analytics privacy', roles: ['supplier','retailer'] },
+    { key: 'analytics', label: 'Sales heatmap', roles: ['supplier'] },
     { key: 'returns', label: 'Returns', roles: ['retailer', 'supplier'] },
     { key: 'verification', label: role === 'admin' ? 'Review applications' : 'Business verification', roles: ['retailer', 'supplier', 'admin'] },
   ];
 
 
   const isLockedUnverified = (role === 'retailer' || role === 'supplier') && isVerified === false;
-  const visibleTabs = tabs.filter((t) => {
+  const visibleTabs = role==='admin' ? (Object.keys(adminPages) as (keyof typeof adminPages)[]).map(key=>({key,label:adminPages[key]})) : tabs.filter((t) => {
+    const needed:Record<string,string>={finance:'payments',invoices:'payments',analytics:'analytics',inventory:'inventory',delivery:'delivery',products:'products',incoming:'orders',orders:'orders',cart:'orders',complaints:'orders',returns:'orders'};
+    if(inbox.feed?.staff && needed[t.key] && !inbox.feed.permissions.includes(needed[t.key]))return false;
     if (!t.roles.includes(role)) return false;
     if (isLockedUnverified && !['verification', 'catalogue', 'products'].includes(t.key)) return false;
     return true;
   });
+
+  const allowed=visibleTabs.map(item=>item.key).join(',');
+  useEffect(()=>{
+    if(inbox.feed?.staff && isVerified && allowed && !allowed.split(',').includes(tab)){
+      setTab(allowed.split(',')[0] as TabKey);
+    }
+  },[allowed,tab,isVerified,inbox.feed?.staff]);
 
   return (
     <div className="min-h-screen flex flex-col">
       <header className={token ? "masthead" : "masthead entry-header"}>
         <div className="wordmark"><LenDenMark />LenDen<span className="brand-dot">.</span></div>
         <div className="mast-actions">
-          {!token && demo && <strong className="demo-badge">{t('Demo mode')}</strong>}
+          {token && business && <Inbox key={token} token={token} inbox={inbox} go={n=>{
+            navigate((isLockedUnverified?'verification':n.page) as TabKey);
+            setFocus(n);
+            if(n.order_id && isVerified)openSummary(n.order_id);
+          }}/>}
           {health === 'down' && <span role="alert">{t('Service unavailable')}</span>}
           <button className="language" lang={lang === 'bn' ? 'en' : 'bn'} onClick={toggle} aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}><Languages size={17}/>{lang === 'bn' ? 'English' : 'বাংলা'}</button>
           {token && <button className="language" onClick={handleSignOut}><LogOut size={16}/>{t('Sign out')}</button>}
         </div>
       </header>
 
-      {demo && token && <aside className="demo-strip">
-        <strong>{t('Demo mode')}</strong>
-        {role === 'admin' && <>
-          <button disabled={restoring} onClick={restoreDemo}>{t('Restore demo stock and offers')}</button>
-          <span role="status">{t(resetResult)}</span>
-        </>}
-      </aside>}
       {!token ? (
         <main className="entry-layout">
           <section className="entry-cover">
@@ -296,7 +305,10 @@ export function App() {
         <main role="status" className="p-6">{t('Loading…')}</main>
       ) : (
         <div className="workspace-layout">
+          {role==='retailer' && isVerified && (!inbox.feed?.staff||inbox.feed.permissions.includes('inventory')) && <QuickStock key={token} token={token}/>}
+          <OrderSheet key={token} token={token} role={role}/>
           <nav aria-label="Workspace" className="workspace-nav">
+
             <AccountBadge key={token} role={role} token={token} email={email} shopId={shopId}/>
             {visibleTabs.map((item) => (
               <button
@@ -311,8 +323,9 @@ export function App() {
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {(() => { const Icon = { catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, finance: Wallet, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
+                {(() => { const Icon = { overview:LayoutDashboard, accounts:Users, audit:History, catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, finance: Wallet, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
                 {t(item.label)}
+                <Bubble page={item.key} feed={inbox.feed} count={role==='admin'?admin.counts[item.key]:0}/>
                 {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
               </button>
             ))}
@@ -324,24 +337,25 @@ export function App() {
                 {t(role === 'retailer' ? 'Browse products while verification is pending. Approval unlocks ordering.' : 'Prepare product drafts while verification is pending. Approval unlocks publishing.')}
               </div>
             )}
+            {role==='admin' && ['overview','accounts','audit'].includes(tab) && <Administration page={tab} token={token} admin={admin} go={navigate}/>}
             {tab === 'drivers' && role === 'admin' && <DriverReviews token={token}/>}
             {tab === 'verification' && (
               <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
             )}
             {(tab === 'catalogue' || (!isLockedUnverified && (tab === 'cart' || tab === 'orders'))) && (
-              <CatalogueOrdersTab key={role} token={token} role={isLockedUnverified ? 'browser' : role}
+              <CatalogueOrdersTab key={role+(focus?.id||'')} focus={focus?.page==='catalogue'?focus.detail:undefined} token={token} role={isLockedUnverified ? 'browser' : role}
                 openLedger={id=>{navigate('finance');setFinanceOrder(String(id));}} view={tab} navigate={navigate} onPackCount={setPackCount} />
             )}
-            {!isLockedUnverified && tab === 'inventory' && <InventoryTab token={token} />}
+            {!isLockedUnverified && tab === 'inventory' && <InventoryTab key={focus?.id} focus={focus?.ref} token={token} />}
             {role==='supplier' && (tab==='products'||(!isLockedUnverified && tab==='incoming')) && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
             {!isLockedUnverified && tab === 'delivery' && (
               <DeliveryRoutingTab shopId={shopId} token={token} role={role} />
             )}
             {!isLockedUnverified && tab==='finance' && <Finance initial={financeOrder} {...{token,role,demo}}/>}
-            {!isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}
+            {role==='supplier' && !isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}
             {!isLockedUnverified && tab==='invoices' && <InvoicesPaymentsTab token={token} role={role} />}
             {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (
-              <ComplaintsReturnsTab key={tab} section={tab} token={token} role={role} />
+              <ComplaintsReturnsTab key={tab} focus={focus?.page==='complaints'?focus.ref:undefined} section={tab} token={token} role={role} />
             )}
           </main>
         </div>

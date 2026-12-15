@@ -7,6 +7,8 @@ from app.models.core import Base
 
 
 class FleetDriver(Base):
+    suspended: Mapped[bool] = mapped_column(server_default="false")
+    session_version: Mapped[int] = mapped_column(server_default="0")
     __tablename__ = "fleet_drivers"
     id: Mapped[int] = mapped_column(primary_key=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)

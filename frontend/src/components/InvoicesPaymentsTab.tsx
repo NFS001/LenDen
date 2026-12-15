@@ -1,14 +1,17 @@
+import {apiRequest} from '../api';
+import {useLocale} from '../locale';
+import {OrderLink} from './OrderSheet';
+import {code, openSummary} from './orderTools';
 import { useEffect, useState } from 'react';
 import { allPages } from './workspaceTools';
 import type { InvoiceStatus, InvoiceView, PaymentRecordSummary } from '../api';
 import {
   applyInvoiceAdjustment,
-  downloadInvoicePdf,
+
   downloadReceiptPdf,
   fetchInvoice,
   fetchInvoices,
   fetchUnmatchedPayments,
-  generateInvoice,
   issueInstalmentReceipt,
   reconcileInvoice,
 } from '../api';
@@ -37,8 +40,8 @@ function money(value: string | number) {
   return `৳${Number(value).toFixed(2)}`;
 }
 
-function formatDate(value: string | null) {
-  return value ? new Date(value).toLocaleDateString() : '—';
+function formatDate(value: string | null, lang='en') {
+  return value ? new Date(value).toLocaleDateString(lang==='bn'?'bn-BD':'en-GB') : '—';
 }
 
 async function savePdf(download: { blob: Blob; filename: string }) {
@@ -52,7 +55,17 @@ async function savePdf(download: { blob: Blob; filename: string }) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function withBalance(row:InvoiceView,entry:any):InvoiceView {
+  if (!entry) return row;
+  const settled=Number(entry.simulation_paid || 0)+Number(entry.cash_paid || 0);
+  if(!settled) return row;
+  const paid=Number(entry.verified_paid)+settled;
+  return {...row,paid_amount:paid.toFixed(2),balance_due:entry.outstanding,
+    status:paid>Number(row.net_total)?'overpaid':Number(entry.outstanding)?'partially_paid':'paid'};
+}
+
 export function InvoicesPaymentsTab({ token, role }: Props) {
+  const {t,lang}=useLocale();
   const [invoices, setInvoices] = useState<InvoiceView[]>([]);
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
   const [selected, setSelected] = useState<InvoiceView | null>(null);
@@ -68,14 +81,17 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   async function loadInvoices(nextStatus = status) {
     setErr(null);
     try {
-      const page = await fetchInvoices(token, role, nextStatus,1,100);
+      const page = await fetchInvoices(token, role, '' ,1,100);
       const rows = [...page.items];
       for(let n=2; rows.length<page.total; n++){
-        const more = await fetchInvoices(token,role,nextStatus,n,100);
+        const more = await fetchInvoices(token,role,'' ,n,100);
         if(!more.items.length)break;
         rows.push(...more.items);
       }
-      setInvoices(rows);
+      const ledger=await allPages('/ledger',token);
+      const byInvoice=new Map(ledger.map((entry:any)=>[entry.invoice_id,entry]));
+      const displayed=rows.map(row=>withBalance(row,byInvoice.get(row.invoice_id)));
+      setInvoices(displayed.filter(row=>!nextStatus||row.status===nextStatus));
     } catch (e: any) {
       setErr(e.message);
     }
@@ -105,7 +121,10 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     loadInvoices();
     loadOrders();
     if (role === 'supplier') loadUnmatched();
-  }, [token, role]);
+    const refresh=()=>{void loadInvoices();void loadOrders();setSelected(null)};
+    window.addEventListener('lenden-finance',refresh);
+    return ()=>window.removeEventListener('lenden-finance',refresh);
+  }, [token, role,status]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -120,25 +139,16 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     }
   }
 
-  async function createInvoice(orderId: number) {
-    await run(async () => {
-      const invoice = await generateInvoice(token, role, orderId);
-      setMsg(`Invoice ${invoice.invoice_number} is ready for order #${orderId}.`);
-      setSelected(invoice);
-
-      await loadInvoices();
-    });
-  }
-
   async function openInvoice(invoiceId: number) {
     await run(async () => {
-      setSelected(await fetchInvoice(token, invoiceId));
+      await refreshSelected(await fetchInvoice(token, invoiceId));
       setSelectedPayments([]);
       if (role === 'supplier') await loadUnmatched();
     });
   }
 
-  function refreshSelected(invoice: InvoiceView) {
+  async function refreshSelected(invoice: InvoiceView) {
+    invoice=withBalance(invoice,await apiRequest('/ledger/'+invoice.invoice_id,{token}));
     setSelected(invoice);
     const updated = invoices.map((row) =>
       row.invoice_id === invoice.invoice_id ? invoice : row
@@ -151,7 +161,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     const invoiceId = selected.invoice_id;
     await run(async () => {
       const invoice = await applyInvoiceAdjustment(token, invoiceId, Number(returnCaseId));
-      refreshSelected(invoice);
+      await refreshSelected(invoice);
       setReturnCaseId('');
       setMsg(`Return case #${returnCaseId} was applied to ${invoice.invoice_number}.`);
       await loadInvoices();
@@ -163,7 +173,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     const invoiceId = selected.invoice_id;
     await run(async () => {
       const invoice = await reconcileInvoice(token, invoiceId, paymentIds);
-      refreshSelected(invoice);
+      await refreshSelected(invoice);
       setSelectedPayments([]);
       setMsg(`Payment reconciliation updated ${invoice.invoice_number}.`);
       await Promise.all([loadInvoices(), loadUnmatched()]);
@@ -176,7 +186,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     await run(async () => {
       const receipt = await issueInstalmentReceipt(token, invoiceId, paymentId);
       setMsg(`Receipt ${receipt.receipt_number} issued for payment #${paymentId}.`);
-      refreshSelected(await fetchInvoice(token, invoiceId));
+      await refreshSelected(await fetchInvoice(token, invoiceId));
     });
   }
 
@@ -192,7 +202,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     <div className="module-three space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-slate-900">
-          Invoices & Payment Reconciliation
+          {t('Invoices & Payment Reconciliation')}
         </h2>
         <button
           onClick={() => {
@@ -202,7 +212,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
           }}
           className="px-3 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 rounded-lg"
         >
-          Refresh
+          {t('Refresh')}
         </button>
       </div>
 
@@ -210,59 +220,57 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
       <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
-        TEST payment confirmations are shown with a TEST badge. They never reduce the balance due
-        and never receive an official receipt. Only verified live payments count.
+        {t('Open an invoice to see payments or download a copy in English or Bangla.')}
       </div>
 
-      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+      {status==="" && deliveredOrders.some(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)) && <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div>
-          <h3 className="font-medium text-slate-800">Generate invoice from a delivered order</h3>
+          <h3 className="font-medium text-slate-800">{t('Awaiting delivery confirmation')}</h3>
           <p className="text-xs text-slate-500">
-            An invoice is issued automatically after the agent and retailer confirm inspection. The balance is due 14 days later.
-            Generating twice returns the same immutable invoice.
+            {t('Invoices are issued after delivery confirmation. Check each invoice for its payment deadline.')}
           </p>
         </div>
 
-        {deliveredOrders.length === 0 ? (
+        {deliveredOrders.filter(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)).length === 0 ? (
           <p className="text-sm text-slate-500">
-            No delivered order is waiting for an invoice.
+            {t('No delivered order is waiting for an invoice.')}
           </p>
         ) : (
           <div className="grid md:grid-cols-2 gap-2">
-            {deliveredOrders.map((order) => (
+            {deliveredOrders.filter(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)).map((order) => (
               <div
                 key={order.id}
                 className="p-3 rounded-lg border border-slate-200 text-xs flex items-center justify-between gap-2"
               >
                 <div>
-                  <div className="font-semibold text-sm text-slate-900">Order #{order.id}</div>
+                  <div className="font-semibold text-sm text-slate-900"><OrderLink id={order.id}/></div>
                   <div className="text-slate-500">
-                    {order.items?.length || 0} lines • Total {money(order.confirmed_total || 0)}
+                    {order.items?.map((line:any)=>line.product_name).join(", ")} · {money(order.confirmed_total || 0)}
                   </div>
                 </div>
                 <button
                   disabled={busy}
-                  onClick={() => createInvoice(order.id)}
+                  onClick={() => openSummary(order.id)}
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-50"
                 >
-                  Generate invoice
+                  {t(role==='retailer'?'Review delivery':'View order')}
                 </button>
               </div>
             ))}
           </div>
         )}
-      </div>
+      </div>}
 
       <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium text-slate-800">Invoices ({invoices.length})</h3>
+          <h3 className="font-medium text-slate-800">{t('Invoices')} ({invoices.length})</h3>
           <div className="flex gap-1 text-xs">
             {STATUS_FILTERS.map((filter) => (
               <button
                 key={filter.key || 'all'}
                 onClick={() => {
                   setStatus(filter.key);
-                  loadInvoices(filter.key);
+                  setSelected(null);
                 }}
                 className={`px-2.5 py-1 rounded-lg ${
                   status === filter.key
@@ -270,54 +278,55 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {filter.label}
+                {t(filter.label)}
               </button>
             ))}
           </div>
         </div>
 
         {invoices.length === 0 ? (
-          <p className="text-sm text-slate-500">No invoices for this filter.</p>
+          <p className="text-sm text-slate-500">{t('No invoices for this filter.')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3">Invoice</th>
-                  <th className="py-2 pr-3">Order</th>
-                  <th className="py-2 pr-3">Counterparty</th>
-                  <th className="py-2 pr-3">Net</th>
-                  <th className="py-2 pr-3">Paid</th>
-                  <th className="py-2 pr-3">Balance</th>
-                  <th className="py-2 pr-3">Due</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2 text-right">Action</th>
+                  <th className="py-2 pr-3">{t('Invoice')}</th>
+                  <th className="py-2 pr-3">{t('Order')}</th>
+                  <th className="py-2 pr-3">{t('Counterparty')}</th>
+                  <th className="py-2 pr-3">{t('Net')}</th>
+                  <th className="py-2 pr-3">{t('Paid')}</th>
+                  <th className="py-2 pr-3">{t('Balance')}</th>
+                  <th className="py-2 pr-3">{t('Due')}</th>
+                  <th className="py-2 pr-3">{t('Status')}</th>
+                  <th className="py-2 text-right">{t('Action')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {invoices.map((invoice) => (
                   <tr key={invoice.invoice_id} className="hover:bg-slate-50">
-                    <td className="py-2.5 pr-3 font-mono text-slate-700">{invoice.invoice_number}</td>
-                    <td className="py-2.5 pr-3">#{invoice.supplier_order_id}</td>
+                    <td className="py-2.5 pr-3 font-mono text-slate-700"><OrderLink id={invoice.supplier_order_id}>{invoice.invoice_number}</OrderLink></td>
+                    <td className="py-2.5 pr-3"><OrderLink id={invoice.supplier_order_id}/></td>
                     <td className="py-2.5 pr-3">
                       {role === 'retailer' ? invoice.supplier_name : invoice.retailer_name}
                     </td>
                     <td className="py-2.5 pr-3">{money(invoice.net_total)}</td>
                     <td className="py-2.5 pr-3">{money(invoice.paid_amount)}</td>
                     <td className="py-2.5 pr-3 font-semibold">{money(invoice.balance_due)}</td>
-                    <td className="py-2.5 pr-3">{formatDate(invoice.due_date)}</td>
+                    <td className="py-2.5 pr-3">{Number(invoice.balance_due)>0?formatDate(invoice.due_date,lang):t('Paid in full')}</td>
                     <td className="py-2.5 pr-3">
                       <span className={`px-2 py-0.5 rounded font-medium ${STATUS_STYLE[invoice.status]}`}>
-                        {invoice.status.replace('_', ' ')}
+                        {t(STATUS_FILTERS.find(f=>f.key===invoice.status)!.label)}
                       </span>
                     </td>
                     <td className="py-2.5 text-right">
                       <button
-                        onClick={() => openInvoice(invoice.invoice_id)}
+                        onClick={() => openSummary(invoice.supplier_order_id)}
                         className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded"
                       >
-                        Open
+                        {t('Open')}
                       </button>
+                      <button type="button" className="ml-2 underline" onClick={()=>openInvoice(invoice.invoice_id)}>{t('Accounting records')}</button>
                     </td>
                   </tr>
                 ))}
@@ -332,48 +341,35 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-medium text-slate-900">
-                {selected.invoice_number}{' '}
+                {t('Accounting records')} · {selected.invoice_number}{' '}
                 <span className={`ml-2 px-2 py-0.5 rounded text-xs font-medium ${STATUS_STYLE[selected.status]}`}>
                   {selected.status.replace('_', ' ')}
                 </span>
               </h3>
               <p className="text-xs text-slate-500">
-                Supplier order #{selected.supplier_order_id} • Issued {formatDate(selected.issued_at)} • Due{' '}
-                {formatDate(selected.due_date)}
+                {code(selected.supplier_order_id)} • Issued {formatDate(selected.issued_at)} • {Number(selected.balance_due)>0?t('Due')+' '+formatDate(selected.due_date,lang):t('Paid in full')}
               </p>
             </div>
             <div className="flex gap-2">
-              <button
-                disabled={busy}
-                onClick={() =>
-                  run(async () =>
-                    savePdf(
-                      await downloadInvoicePdf(token, selected.invoice_id, selected.invoice_number)
-                    )
-                  )
-                }
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs rounded-lg disabled:opacity-50"
-              >
-                Download invoice PDF
-              </button>
+              <button className="desk-primary" onClick={()=>openSummary(selected.supplier_order_id)}>English / বাংলা PDF</button>
               <button
                 onClick={() => setSelected(null)}
                 className="px-3 py-1.5 bg-slate-100 text-slate-700 text-xs rounded-lg"
               >
-                Close
+                {t('Close')}
               </button>
             </div>
           </div>
 
           <div className="grid md:grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-              <div className="font-semibold text-slate-700">Supplier</div>
+              <div className="font-semibold text-slate-700">{t('Supplier')}</div>
               <div className="text-slate-900">{selected.supplier_name}</div>
               <div className="text-slate-500">{selected.supplier_address || '—'}</div>
               <div className="text-slate-500">TIN: {selected.supplier_tin || '—'}</div>
             </div>
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-              <div className="font-semibold text-slate-700">Retailer</div>
+              <div className="font-semibold text-slate-700">{t('Retailer')}</div>
               <div className="text-slate-900">{selected.retailer_name}</div>
               <div className="text-slate-500">{selected.retailer_address || '—'}</div>
               <div className="text-slate-500">Area: {selected.retailer_area || 'Unknown'}</div>
@@ -386,7 +382,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
               ['Discount', selected.discount_amount],
               ['Adjustments', selected.adjustment_total],
               ['Net total', selected.net_total],
-              ['Verified paid', selected.paid_amount],
+              ['Paid', selected.paid_amount],
               ['Balance due', selected.balance_due],
             ].map(([label, value]) => (
               <div key={label} className="p-2.5 rounded-lg border border-slate-200">
@@ -397,20 +393,20 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
           </div>
 
           <div>
-            <h4 className="text-sm font-medium text-slate-800 mb-2">Invoice lines</h4>
+            <h4 className="text-sm font-medium text-slate-800 mb-2">{t('Invoice lines')}</h4>
             {selected.items.length === 0 ? (
-              <p className="text-xs text-slate-500">No receipted lines.</p>
+              <p className="text-xs text-slate-500">{t('No receipted lines.')}</p>
             ) : (
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3">Product</th>
-                    <th className="py-2 pr-3">Pack</th>
-                    <th className="py-2 pr-3">Units</th>
-                    <th className="py-2 pr-3">List price</th>
-                    <th className="py-2 pr-3">Unit price</th>
-                    <th className="py-2 pr-3">Discount</th>
-                    <th className="py-2 text-right">Line total</th>
+                    <th className="py-2 pr-3">{t('Product')}</th>
+                    <th className="py-2 pr-3">{t('Pack')}</th>
+                    <th className="py-2 pr-3">{t('Units')}</th>
+                    <th className="py-2 pr-3">{t('List price')}</th>
+                    <th className="py-2 pr-3">{t('Unit price')}</th>
+                    <th className="py-2 pr-3">{t('Discount')}</th>
+                    <th className="py-2 text-right">{t('Line total')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -420,7 +416,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                         {item.product_name}
                         {item.is_replacement && (
                           <span className="ml-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px]">
-                            replacement
+                            {t('replacement')}
                           </span>
                         )}
                       </td>
@@ -438,9 +434,9 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
           </div>
 
           <div>
-            <h4 className="text-sm font-medium text-slate-800 mb-2">Return adjustments</h4>
+            <h4 className="text-sm font-medium text-slate-800 mb-2">{t('Return adjustments')}</h4>
             {selected.adjustments.length === 0 ? (
-              <p className="text-xs text-slate-500">No return adjustment applied.</p>
+              <p className="text-xs text-slate-500">{t('No return adjustment applied.')}</p>
             ) : (
               <div className="space-y-1.5">
                 {selected.adjustments.map((row) => (
@@ -460,7 +456,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
             {role === 'supplier' && (
               <div className="flex flex-wrap items-end gap-2 mt-2 text-xs">
                 <label className="flex flex-col gap-1">
-                  <span className="text-slate-600">Completed return case ID</span>
+                  <span className="text-slate-600">{t('Completed return case ID')}</span>
                   <input
                     type="number"
                     min={1}
@@ -474,27 +470,27 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                   onClick={applyAdjustment}
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-50"
                 >
-                  Apply refund / credit note
+                  {t('Apply refund / credit note')}
                 </button>
               </div>
             )}
           </div>
 
           <div>
-            <h4 className="text-sm font-medium text-slate-800 mb-2">Payments</h4>
+            <h4 className="text-sm font-medium text-slate-800 mb-2">{t('Payments')}</h4>
             {selected.payments.length === 0 ? (
-              <p className="text-xs text-slate-500">No payment linked to this invoice.</p>
+              <p className="text-xs text-slate-500">{t('No payment linked to this invoice.')}</p>
             ) : (
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3">Reference</th>
-                    <th className="py-2 pr-3">Provider</th>
-                    <th className="py-2 pr-3">Phase</th>
-                    <th className="py-2 pr-3">Amount</th>
-                    <th className="py-2 pr-3">Confirmation</th>
-                    <th className="py-2 pr-3">Receipt</th>
-                    <th className="py-2 text-right">Action</th>
+                    <th className="py-2 pr-3">{t('Reference')}</th>
+                    <th className="py-2 pr-3">{t('Provider')}</th>
+                    <th className="py-2 pr-3">{t('Phase')}</th>
+                    <th className="py-2 pr-3">{t('Amount')}</th>
+                    <th className="py-2 pr-3">{t('Confirmation')}</th>
+                    <th className="py-2 pr-3">{t('Receipt')}</th>
+                    <th className="py-2 text-right">{t('Action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -502,14 +498,14 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                     const live = !payment.is_test && payment.confirmation_status === 'verified';
                     return (
                       <tr key={payment.id} className={payment.is_test ? 'bg-amber-50/40' : ''}>
-                        <td className="py-2 pr-3 font-mono">{payment.payment_reference}</td>
-                        <td className="py-2 pr-3">{payment.provider}</td>
+                        <td className="py-2 pr-3 font-mono">{payment.payment_reference.replace(/^SIM-/,'PAY-')}</td>
+                        <td className="py-2 pr-3">{payment.provider==='lenden-simulator'?t('Online'):payment.provider}</td>
                         <td className="py-2 pr-3">{payment.payment_phase}</td>
                         <td className="py-2 pr-3">{money(payment.amount)}</td>
                         <td className="py-2 pr-3">
                           {payment.is_test ? (
                             <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
-                              TEST — not counted
+                              {t(payment.reconciled_at?'Released':'Pending')}
                             </span>
                           ) : (
                             <span
@@ -531,7 +527,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                               onClick={() => issueReceipt(payment.id)}
                               className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded disabled:opacity-50"
                             >
-                              Issue receipt
+                              {t('Issue receipt')}
                             </button>
                           )}
                           {live && payment.receipt_number && (
@@ -551,7 +547,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                               }
                               className="px-2.5 py-1 bg-slate-800 text-white rounded disabled:opacity-50"
                             >
-                              Receipt PDF
+                              {t('Receipt PDF')}
                             </button>
                           )}
                         </td>
@@ -571,7 +567,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                     Unmatched verified payments ({unmatched.length})
                   </h4>
                   <p className="text-xs text-slate-500">
-                    TEST confirmations are excluded from this list.
+                    {t('Only unmatched transactions appear here.')}
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -580,19 +576,19 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                     onClick={() => reconcile(selectedPayments)}
                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded-lg disabled:opacity-50"
                   >
-                    Link selected
+                    {t('Link selected')}
                   </button>
                   <button
                     disabled={busy}
                     onClick={() => reconcile([])}
                     className="px-3 py-1.5 bg-slate-800 text-white text-xs rounded-lg disabled:opacity-50"
                   >
-                    Auto-reconcile by order
+                    {t('Auto-reconcile by order')}
                   </button>
                 </div>
               </div>
               {unmatched.length === 0 ? (
-                <p className="text-xs text-slate-500">No verified payment is waiting for an invoice.</p>
+                <p className="text-xs text-slate-500">{t('No verified payment is waiting for an invoice.')}</p>
               ) : (
                 <div className="space-y-1.5">
                   {unmatched.map((payment) => (
@@ -606,9 +602,9 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                           checked={selectedPayments.includes(payment.id)}
                           onChange={() => togglePayment(payment.id)}
                         />
-                        <span className="font-mono">{payment.payment_reference}</span>
+                        <span className="font-mono">{payment.payment_reference.replace(/^SIM-/,'PAY-')}</span>
                         <span className="text-slate-500">
-                          {payment.provider} • {payment.payment_phase} •{' '}
+                          {payment.provider==='lenden-simulator'?t('Online'):payment.provider} • {payment.payment_phase} •{' '}
                           {payment.supplier_order_id ? `order #${payment.supplier_order_id}` : 'no order'}
                         </span>
                       </span>

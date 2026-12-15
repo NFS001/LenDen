@@ -1,8 +1,10 @@
 from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import String, and_, cast, func, select
+from sqlalchemy import Date, String, and_, cast, func, select
 
+from app.services.neighbourhoods import CENTRES, canonical
+from zoneinfo import ZoneInfo
 from app.models.analytics import ShopAnalyticsPermission
 from app.models.core import Business, Product
 from app.models.inventory import StockBalance, StockMovement
@@ -17,6 +19,7 @@ from app.views.analytics import (
     ShopProductSale,
 )
 
+DHAKA = ZoneInfo("Asia/Dhaka")
 MIN_SHOPS_PER_AREA = 2
 UNKNOWN_AREA = "Unknown"
 SUPPRESSION_REASON = "Suppressed: fewer than 2 reporting shops in area."
@@ -29,9 +32,9 @@ def area_expression():
 def date_bounds(start_date: date | None, end_date: date | None):
     if start_date is not None and end_date is not None and start_date > end_date:
         raise HTTPException(422, "start_date must be on or before end_date.")
-    start = datetime.combine(start_date, time.min, tzinfo=timezone.utc) if start_date else None
+    start = datetime.combine(start_date, time.min, tzinfo=DHAKA) if start_date else None
     end = (
-        datetime.combine(end_date, time.min, tzinfo=timezone.utc) + timedelta(days=1)
+        datetime.combine(end_date, time.min, tzinfo=DHAKA) + timedelta(days=1)
         if end_date
         else None
     )
@@ -98,6 +101,20 @@ def heatmap(session, supplier, start_date=None, end_date=None, product_id=None, 
         (int(row.units or 0) for row in rows if int(row.shops or 0) >= MIN_SHOPS_PER_AREA),
         default=0,
     )
+    previous = {}
+    series = {}
+    start, end = bounds
+    if start and end and end-start <= timedelta(days=366) and start.year > 1:
+        # Reapply disclosure limits separately to the comparison and each day.
+        prior = sales_query(
+            supplier, area, units)
+        prior = apply_filters(prior, (start-(end-start), start), product_id, brand_id, category)
+        previous = dict(session.execute(prior.group_by(area).having(shops >= MIN_SHOPS_PER_AREA)).all())
+        day = cast(func.timezone("Asia/Dhaka", StockMovement.recorded_at), Date)
+        daily = sales_query(supplier, area, day, units)
+        daily = apply_filters(daily, bounds, product_id, brand_id, category)
+        for key, when, qty in session.execute(daily.group_by(area, day).having(shops >= MIN_SHOPS_PER_AREA)):
+            series.setdefault(key, {})[when] = int(qty)
     buckets = []
     for row in rows:
         shops_in_area = int(row.shops or 0)
@@ -115,6 +132,9 @@ def heatmap(session, supplier, start_date=None, end_date=None, product_id=None, 
             AreaDemandBucket(
                 area=row.area,
                 suppressed=False,
+                centre=CENTRES.get(canonical(row.area)),
+                previous_units=previous.get(row.area),
+                daily=series.get(row.area, {}),
                 distinct_shop_count=shops_in_area,
                 total_units_sold=total,
                 movement_count=int(row.movements or 0),

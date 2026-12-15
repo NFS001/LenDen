@@ -1,6 +1,9 @@
+import {LaunchOffer,CampaignReport,type CampaignProduct} from './Campaigns';
+import {SalesTrends,Presets} from './SalesTrends';
+import {range} from './salesDates';
 import { allPages } from './workspaceTools';
 import { AreaMap } from './AreaMap';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type {
   AreaDemandBucket,
   AreaProductsResponse,
@@ -19,24 +22,8 @@ import {
   updateAnalyticsPermission,
 } from '../api';
 
-interface Props {
-  token: string;
-  role: string;
-}
-
-export function AnalyticsHeatmapTab({ token, role }: Props) {
-  return (
-    <div className="module-three space-y-6">
-      <h2 className="text-lg font-semibold text-slate-900">
-        {role==='supplier'?'Sales heatmap':'Analytics privacy'}
-      </h2>
-      {role === 'supplier' ? (
-        <SupplierDemand token={token} />
-      ) : (
-        <RetailerPermissions token={token} />
-      )}
-    </div>
-  );
+export function AnalyticsHeatmapTab({token,role}:{token:string;role:string}){
+  return role==='supplier'?<SupplierDemand token={token}/>:null;
 }
 
 function Filters({
@@ -46,7 +33,7 @@ function Filters({
   onApply,
   loading,
 }: {
-  products:{id:number;name:string}[];brands:{id:number;name:string}[];
+  products:{id:number;name:string;category:string;brand_id:number}[];brands:{id:number;name:string}[];
   filters: DemandFilterOptions;
   onChange: (next: DemandFilterOptions) => void;
   onApply: (nextFilters: DemandFilterOptions) => void;
@@ -74,18 +61,15 @@ function Filters({
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-slate-600">Category</span>
-        <input
-          type="text"
-          value={filters.category || ''}
-          onChange={(e) => onChange({ ...filters, category: e.target.value })}
-          placeholder="e.g. rice"
-          className="px-2 py-1.5 border border-slate-300 rounded-lg"
-        />
+        <select aria-label="Category" value={filters.category||''} onChange={e=>onChange({...filters,category:e.target.value})}>
+          <option value="">All categories</option>
+          {[...new Set(products.map(p=>p.category))].sort().map(v=><option key={v}>{v}</option>)}
+        </select>
       </label>
-      <label className="grid gap-1">Product<select className="border p-2" value={filters.product_id||''} onChange={e=>onChange({...filters,product_id:e.target.value})}>
+      <label className="grid gap-1">Product<select aria-label="Product" className="border p-2" value={filters.product_id||''} onChange={e=>onChange({...filters,product_id:e.target.value})}>
         <option value="">All products</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-      <label className="grid gap-1">Brand<select className="border p-2" value={filters.brand_id||''} onChange={e=>onChange({...filters,brand_id:e.target.value})}>
-        <option value="">All brands</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <label className="grid gap-1">Brand<select aria-label="Brand" className="border p-2" value={filters.brand_id||''} onChange={e=>onChange({...filters,brand_id:e.target.value})}>
+        <option value="">All brands</option>{brands.filter(b=>products.some(p=>p.brand_id===b.id)).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
       <button
         onClick={() => onApply(filters)}
         disabled={loading}
@@ -107,9 +91,9 @@ function Filters({
 }
 
 function SupplierDemand({ token }: { token: string }) {
-  const [filters, setFilters] = useState<DemandFilterOptions>({});
-  const [applied, setApplied] = useState<DemandFilterOptions>({});
-  const [products,setProducts]=useState<{id:number;name:string}[]>([]);
+  const [filters, setFilters] = useState<DemandFilterOptions>(()=>range(30));
+  const [applied, setApplied] = useState<DemandFilterOptions>(()=>range(30));
+  const [products,setProducts]=useState<CampaignProduct[]>([]);
   const [brands,setBrands]=useState<{id:number;name:string}[]>([]);
   useEffect(()=>{
     allPages('/supplier/products',token).then(setProducts).catch(e=>setErr(e.message));
@@ -124,21 +108,33 @@ function SupplierDemand({ token }: { token: string }) {
   const [shop, setShop] = useState<PermittedShopDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const [heat,setHeat]=useState(true);
+  const [selected,setSelected]=useState('');
+  const [search,setSearch]=useState('');
+  const request=useRef(0);
+  const detail=useRef(0);
   async function loadHeatmap(options: DemandFilterOptions) {
+    const key=++request.current;
+    detail.current++;
     setLoading(true);
+    setAreas([]);setSelected('');setSearch('');setAreaProducts(null);
     setErr(null);
     try {
       const res = await fetchDemandHeatmap(token, options);
+      if(key!==request.current)return;
       setAreas(res.areas);
+      const first=res.areas.find(a=>!a.suppressed && a.area===selected) || res.areas.find(a=>!a.suppressed);
+      if(first)void openArea(first,options);
       setThreshold(res.min_shops_threshold);
     } catch (e: any) {
-      setErr(e.message);
+      if(key===request.current)setErr(e.message);
     } finally {
-      setLoading(false);
+      if(key===request.current)setLoading(false);
     }
   }
 
   async function loadShops() {
+    setShop(null);
     try {
       setShops(await fetchPermittedShops(token));
     } catch (e: any) {
@@ -147,20 +143,23 @@ function SupplierDemand({ token }: { token: string }) {
   }
 
   useEffect(() => {
-    loadHeatmap({});
+    loadHeatmap(range(30));
     loadShops();
   }, [token]);
 
-  async function openArea(area: AreaDemandBucket) {
+  async function openArea(area: AreaDemandBucket, options=applied) {
+    const key=++detail.current;
+    setSelected(area.area);
     setErr(null);
     setAreaProducts(null);
     setAreaLoading(true);
     try {
-      setAreaProducts(await fetchAreaProductDemand(token, area.area, applied));
+      const result=await fetchAreaProductDemand(token,area.area,options);
+      if(key===detail.current)setAreaProducts(result);
     } catch (e: any) {
-      setErr(e.message);
+      if(key===detail.current)setErr(e.message);
     } finally {
-      setAreaLoading(false);
+      if(key===detail.current)setAreaLoading(false);
     }
   }
 
@@ -174,137 +173,60 @@ function SupplierDemand({ token }: { token: string }) {
     }
   }
 
-  const maxUnits = Math.max(
-    1,
-    ...areas.filter((a) => !a.suppressed).map((a) => a.total_units_sold || 0)
-  );
-
+  const visible=areas.filter(a=>!a.suppressed);
+  const units=visible.reduce((n,a)=>n+(a.total_units_sold||0),0);
+  const reporting=visible.reduce((n,a)=>n+(a.distinct_shop_count||0),0);
+  const active=visible.find(a=>a.area===selected);
+  const matches=areas.filter(a=>a.area.toLowerCase().includes(search.trim().toLowerCase()));
+  const fmt=(n:number|null)=>n?.toLocaleString('en-BD')??'—';
   return (
-    <div className="space-y-6">
-      {err && (
-        <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>
-      )}
-
-      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="font-medium text-slate-800">Area demand heatmap</h3>
-            <p className="text-xs text-slate-500">
-              Units sold by retailers. Areas with fewer than {threshold} shops are
-              suppressed.
-            </p>
-          </div>
-          <Filters products={products} brands={brands}
-            filters={filters}
-            onChange={setFilters}
-            onApply={(nextFilters) => {
-              setApplied(nextFilters);
-              setAreaProducts(null);
-              loadHeatmap(nextFilters);
-            }}
-            loading={loading}
-          />
-        </div>
-
-        <AreaMap areas={areas}/>
-        {areas.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            {loading ? 'Loading demand...' : 'No sales have been recorded for your products yet.'}
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {areas.map((area) => (
-              <div
-                key={area.area}
-                className={`p-3 rounded-lg border text-xs ${
-                  area.suppressed
-                    ? 'border-slate-200 bg-slate-50'
-                    : 'border-emerald-200 bg-white hover:bg-emerald-50/40 cursor-pointer'
-                }`}
-                onClick={() => {
-                  if (!area.suppressed) openArea(area);
-                }}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold text-sm text-slate-900">{area.area}</span>
-                  {area.suppressed ? (
-                    <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-600 font-medium">
-                      Suppressed
-                    </span>
-                  ) : (
-                    <span className="text-slate-600">
-                      {area.total_units_sold} units • {area.distinct_shop_count} shops •{' '}
-                      {area.movement_count} sales
-                    </span>
-                  )}
-                </div>
-                {area.suppressed ? (
-                  <p className="text-slate-500 mt-1">{area.suppression_reason}</p>
-                ) : (
-                  <div className="mt-2 h-2 rounded bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-500"
-                      style={{
-                        width: `${Math.round(
-                          ((area.intensity ?? (area.total_units_sold || 0) / maxUnits) * 100)
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {areaLoading && <p className="text-xs text-slate-500">Loading area products...</p>}
-        {areaProducts && (
-          <div className="border-t border-slate-200 pt-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium text-slate-800">
-                Products in {areaProducts.area}
-              </h4>
-              <button
-                onClick={() => setAreaProducts(null)}
-                className="text-xs px-2 py-1 bg-slate-100 rounded-lg"
-              >
-                Close
-              </button>
-            </div>
-            {areaProducts.suppressed ? (
-              <p className="text-xs text-slate-500">{areaProducts.suppression_reason}</p>
-            ) : areaProducts.products.length === 0 ? (
-              <p className="text-xs text-slate-500">
-                No product has at least two reporting shops in this area.
-              </p>
-            ) : (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3">Product</th>
-                    <th className="py-2 pr-3">SKU</th>
-                    <th className="py-2 pr-3">Category</th>
-                    <th className="py-2 pr-3">Shops</th>
-                    <th className="py-2 text-right">Units sold</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {areaProducts.products.map((product) => (
-                    <tr key={product.product_id}>
-                      <td className="py-2 pr-3 font-medium text-slate-900">{product.product_name}</td>
-                      <td className="py-2 pr-3 text-slate-500">{product.sku}</td>
-                      <td className="py-2 pr-3 text-slate-500">{product.category}</td>
-                      <td className="py-2 pr-3">{product.distinct_shop_count}</td>
-                      <td className="py-2 text-right font-semibold">{product.total_units_sold}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
+    <div className="area-sales space-y-5">
+      <header><h2>Sales heatmap</h2><p>Retail sales of your products by neighbourhood · Bangladesh time</p></header>
+      <Presets onChange={dates=>{const next={...filters,...dates};setFilters(next);setApplied(next);void loadHeatmap(next)}}/>
+      <Filters products={products} brands={brands} filters={filters} onChange={setFilters}
+        onApply={next=>{setApplied(next);void loadHeatmap(next)}} loading={loading}/>
+      {err && <p role="alert">{err}</p>}
+      <div className="sales-overview">
+        <div>Units sold<b>{visible.length?fmt(units):'—'}</b></div>
+        <div>Top area<b>{visible[0]?.area||'—'}</b></div>
+        <div>Reporting shops<b>{visible.length?reporting:'—'}</b></div>
+        <div>Visible areas<b>{visible.length}</b></div>
       </div>
-
+      {loading?<p role="status">Loading sales…</p>:areas.length===0?<p>No recorded sales match these filters.</p>:<>
+        <div className="demand-frame">
+          <AreaMap heat={heat} setHeat={setHeat} areas={areas} selected={selected} onSelect={openArea}/>
+          <aside aria-live="polite">
+            <small>Selected neighbourhood</small>
+            {!active?<p>Select an area to see sales.</p>:<>
+              <h3>{active.area}</h3>
+              <strong>{fmt(active.total_units_sold)} units sold</strong>
+              <dl>
+                <div><dt>Reporting shops</dt><dd>{active.distinct_shop_count}</dd></div>
+                <div><dt>Units per shop</dt><dd>{((active.total_units_sold||0)/(active.distinct_shop_count||1)).toFixed(1)}</dd></div>
+                <div><dt>Sales recorded</dt><dd>{fmt(active.movement_count)}</dd></div>
+                <div><dt>Share of visible sales</dt><dd>{units?((active.total_units_sold||0)*100/units).toFixed(1)+'%':'—'}</dd></div>
+              </dl>
+              <LaunchOffer area={active.area} initial={applied.product_id} token={token} products={products}
+                refresh={async()=>setProducts(await allPages('/supplier/products',token))}/>
+              <h4>Products by units sold</h4>
+              {areaLoading?<p>Loading products…</p>:areaProducts?.products.length?
+                <ol>{areaProducts.products.map(p=><li key={p.product_id}><span>{p.product_name}</span><b>{fmt(p.total_units_sold)}</b></li>)}</ol>
+                :<p>No product with enough reporting shops.</p>}
+            </>}
+          </aside>
+        </div>
+        {active&&<SalesTrends products={products} active={active} areas={visible} filters={applied}/>}
+        <section className="sales-ranks">
+          <header><h3>Area performance</h3><input type="search" aria-label="Find area" placeholder="Find area" value={search} onChange={e=>setSearch(e.target.value)}/></header>
+          <p>Only totals with at least {threshold} reporting shops are shown. Unmapped areas appear here.</p>
+          {!matches.length&&<p>No matching area.</p>}
+          {matches.map(a=><button key={a.area} aria-pressed={a.area===selected} disabled={a.suppressed} onClick={()=>openArea(a)}>
+            <span>{a.area}</span><span className="area-bar"><i style={{width:(a.intensity||0)*100+'%'}}/></span>
+            <b>{a.suppressed?'Insufficient data':fmt(a.total_units_sold)+' units'}</b>
+          </button>)}
+        </section>
+      </>}
+      <CampaignReport products={products} token={token}/>
       <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
         <div className="flex items-center justify-between">
           <div>
@@ -388,145 +310,42 @@ function SupplierDemand({ token }: { token: string }) {
   );
 }
 
-function RetailerPermissions({ token }: { token: string }) {
-  const [permissions, setPermissions] = useState<AnalyticsPermissionView[]>([]);
-  const [supplierId, setSupplierId] = useState('');
-  const [busy, setBusy] = useState<number | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  async function load() {
-    setErr(null);
-    try {
-      setPermissions(await fetchAnalyticsPermissions(token));
-    } catch (e: any) {
-      setErr(e.message);
-    }
+export function RetailerPermissions({token}:{token:string}){
+  const [permissions,setPermissions]=useState<AnalyticsPermissionView[]>([]);
+  const [suppliers,setSuppliers]=useState<{id:number;name:string}[]>([]);
+  const [query,setQuery]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    Promise.all([fetchAnalyticsPermissions(token),apiRequest('/catalogue/filters',{token})]).then(([rows,data])=>{
+      if(!active)return;
+      setPermissions(rows);
+      const names=new Map<number,string>();
+      for(const entry of data.suppliers)names.set(entry.id,entry.name);
+      for(const entry of rows)names.set(entry.supplier_id,entry.supplier_name);
+      setSuppliers(Array.from(names,([id,name])=>({id,name})));
+    }).catch(e=>{if(active)setError(e.message)});
+    return ()=>{active=false};
+  },[token]);
+  async function change(id:number,granted:boolean){
+    setBusy(true);setError('');
+    try{
+      const row=await updateAnalyticsPermission(token,id,granted);
+      setPermissions(old=>[...old.filter(p=>p.supplier_id!==id),row]);
+    }catch(e:any){setError(e.message)}finally{setBusy(false)}
   }
-
-  useEffect(() => {
-    load();
-  }, [token]);
-
-  async function change(supplier: number, granted: boolean) {
-    setErr(null);
-    setMsg(null);
-    setBusy(supplier);
-    try {
-      await updateAnalyticsPermission(token, supplier, granted);
-      setMsg(
-        granted
-          ? `Supplier #${supplier} can now see your sales analytics.`
-          : `Supplier #${supplier} can no longer see your sales analytics.`
-      );
-      await load();
-    } catch (e: any) {
-      setErr(e.message);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function grant(e: React.FormEvent) {
-    e.preventDefault();
-    const id = Number(supplierId);
-    if (!id) return;
-    await change(id, true);
-    setSupplierId('');
-  }
-
-  return (
-    <div className="space-y-6">
-      {err && (
-        <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>
-      )}
-      {msg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">
-          {msg}
-        </div>
-      )}
-
-      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-        <div>
-          <h3 className="font-medium text-slate-800">Sales visibility permissions</h3>
-          <p className="text-xs text-slate-500">
-            Suppliers cannot see your sales by default. Grant access to one supplier at a time. Your
-            area never exposes your shop name in supplier heatmaps.
-          </p>
-        </div>
-
-        <form onSubmit={grant} className="flex flex-wrap items-end gap-2 text-xs">
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-600">Supplier ID</span>
-            <input
-              type="number"
-              min={1}
-              value={supplierId}
-              onChange={(e) => setSupplierId(e.target.value)}
-              placeholder="e.g. 4"
-              className="px-2 py-1.5 border border-slate-300 rounded-lg"
-            />
-          </label>
-          <button
-            type="submit"
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg"
-          >
-            Grant access
-          </button>
-        </form>
-
-        {permissions.length === 0 ? (
-          <p className="text-sm text-slate-500">No supplier permissions recorded yet.</p>
-        ) : (
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2 pr-3">Supplier</th>
-                <th className="py-2 pr-3">Status</th>
-                <th className="py-2 pr-3">Last change</th>
-                <th className="py-2 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {permissions.map((permission) => (
-                <tr key={permission.supplier_id}>
-                  <td className="py-2.5 pr-3">
-                    <div className="font-medium text-slate-900">{permission.supplier_name}</div>
-                    <div className="text-slate-500">Supplier #{permission.supplier_id}</div>
-                  </td>
-                  <td className="py-2.5 pr-3">
-                    <span
-                      className={`px-2 py-0.5 rounded font-medium ${
-                        permission.granted
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {permission.granted ? 'Granted' : 'Revoked'}
-                    </span>
-                  </td>
-                  <td className="py-2.5 pr-3 text-slate-500">
-                    {new Date(permission.updated_at).toLocaleString()}
-                  </td>
-                  <td className="py-2.5 text-right">
-                    <button
-                      disabled={busy === permission.supplier_id}
-                      onClick={() => change(permission.supplier_id, !permission.granted)}
-                      className={`px-3 py-1 rounded text-white disabled:opacity-50 ${
-                        permission.granted
-                          ? 'bg-red-600 hover:bg-red-700'
-                          : 'bg-emerald-600 hover:bg-emerald-700'
-                      }`}
-                    >
-                      {permission.granted ? 'Revoke' : 'Grant'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  );
+  const shown=suppliers.filter(s=>s.name.toLowerCase().includes(query.trim().toLowerCase()));
+  return <div className="privacy-list">
+    <p>Allow a supplier to see your shop’s sales history for its own products. Turning this off keeps your sales in anonymous area totals.</p>
+    <input type="search" aria-label="Find supplier" placeholder="Find supplier" value={query} onChange={e=>setQuery(e.target.value)}/>
+    {error&&<p role="alert">{error}</p>}
+    {!shown.length&&query&&<p>No matching supplier.</p>}
+    <div>{shown.map(s=>{
+      const granted=permissions.some(p=>p.supplier_id===s.id&&p.granted);
+      return <button key={s.id} role="switch" aria-checked={granted} disabled={busy} onClick={()=>change(s.id,!granted)}>
+        {s.name}<i/>
+      </button>
+    })}</div>
+  </div>
 }

@@ -35,7 +35,19 @@ export async function apiRequest<T = any>(
   let data: any = null;
   if (text) {
     try {
-      data = JSON.parse(text);
+      data = JSON.parse(text, function(key,value){
+        if(key==='name' && typeof value==='string' && value.startsWith('Demo '))
+          Object.defineProperty(this,'originalName',{value});
+        if(key==='sku' && typeof value==='string' && value.startsWith('DEMO-'))
+          Object.defineProperty(this,'originalSku',{value});
+        if(typeof value!=='string'||!key||['mode','registration_mode','settlement_mode','access_token','email','reference','payment_reference'].includes(key))return value;
+        if(!/^(.*name|.*label|sku|brand|supplier|retailer|shop|actor|code|detail|message|plate|licence|vehicle|description|title|driver_reference|business|recipient|.*_bn)$/.test(key))return value;
+        return value.replaceAll('LenDen Demo Corner Shop','Rahman General Store')
+          .replaceAll('LenDen Demo Market','Karim Traders')
+          .replaceAll('LenDen Demo Beverage Supply','Meghna Beverage Supply')
+          .replaceAll('LenDen Demo Pantry Supply','Padma Grocery Supply')
+          .replace(/^(LenDen )?Demo /,'').replace(/DEMO-/g,'LD-').replace(/ডেমো ?/g,'');
+      });
     } catch {
       data = text;
     }
@@ -93,6 +105,9 @@ export interface AnalyticsPermissionView {
 }
 
 export interface AreaDemandBucket {
+  centre?: [number,number] | null;
+  previous_units?:number|null;
+  daily?:Record<string,number>;
   area: string;
   suppressed: boolean;
   suppression_reason: string | null;

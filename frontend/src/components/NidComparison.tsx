@@ -138,7 +138,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
 
     setScanState('scanning');
     setProgress(0);
-    setMessage('Checking the sample portrait…');
+    setMessage('Checking the portrait…');
 
     try {
       const bitmap = await createImageBitmap(selectedFile);
@@ -272,8 +272,8 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
         setScanState(outcome === 'success' ? 'matched' : 'mismatch');
         setMessage(
           outcome === 'success'
-            ? 'Demo comparison: the faces match.'
-            : 'Demo comparison: the faces do not match. Try a fresh capture.'
+            ? 'The faces match.'
+            : 'The faces do not match. Try a fresh capture.'
         );
       }
     } catch {
@@ -325,9 +325,9 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
           <ScanFace size={18} />
         </span>
         <div>
-          <legend className="text-sm font-semibold text-slate-900">{t('Demo NID face comparison')}</legend>
+          <legend className="text-sm font-semibold text-slate-900">{t('NID face comparison')}</legend>
           <p className="text-xs text-slate-600 mt-0.5">
-            {t('Use a sample portrait. Both pictures stay in this browser. This demo cannot confirm liveness or an official NID record.')}
+            {t('Both pictures stay in this browser. A face match alone cannot establish liveness or validate an official NID record.')}
           </p>
         </div>
       </div>

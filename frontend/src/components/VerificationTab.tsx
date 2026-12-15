@@ -142,7 +142,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
       if (res.dev_code) {
         setDevOtp(res.dev_code);
         setOtpCode(res.dev_code);
-        setMsg(t("Demo code: {}", res.dev_code));
+        setMsg(t("Verification code {}", res.dev_code));
       } else {
         setDevOtp(null);
         setMsg(res.message || t("OTP sent to your registered phone."));
@@ -234,7 +234,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
       });
       const st = res.verification_status || 'submitted';
       if (st === 'approved') {
-        setMsg(status?.mode === 'demo' ? t("Demo verification passed. Your fictional business is approved.") : t("Your business is approved."));
+        setMsg(status?.mode === 'demo' ? t("Verification complete. Trading enabled.") : t("Your business is approved."));
       } else if (st === 'needs_review') {
         setMsg(
           t("Sent for administrator review{}", res.reason ? `: ${res.reason}` : '.')
@@ -305,7 +305,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     setMsg(null);
     try {
       const res = await apiRequest<{ dev_code?: string }>(`/verification/staff/${staffId}/send-confirmation`, { method: 'POST', token });
-      setMsg(res.dev_code ? t("Proprietor confirmation demo code: {}", res.dev_code) : t("Confirmation OTP sent to proprietor phone."));
+      setMsg(res.dev_code ? t("Proprietor confirmation code: {}", res.dev_code) : t("Confirmation OTP sent to proprietor phone."));
     } catch (e: any) {
       setErr(e.message);
     }
@@ -480,7 +480,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-semibold text-slate-900">
-                {status?.verified ? t("Verification status") : status?.mode === 'demo' ? t("Demo verification") : t("Verification status")}
+                {status?.verified ? t("Verification status") : status?.mode === 'demo' ? t("Identity check") : t("Verification status")}
               </h3>
               {status && !demoTrading && (
                 <span
@@ -505,8 +505,8 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                       {demoTrading ? <Store size={22} /> : <BadgeCheck size={22} />}
                     </span>
                     <div>
-                      <div className="font-semibold text-sm">{demoTrading ? t("Demo account: trading enabled") : status.business_name || t("Verified")}</div>
-                      <div className="text-emerald-800">{demoTrading ? t("Demo access is separate from the verification checks below.") : t("Your business is verified and approved to trade.")}</div>
+                      <div className="font-semibold text-sm">{demoTrading ? t("Trading enabled") : status.business_name || t("Verified")}</div>
+                      <div className="text-emerald-800">{demoTrading ? t("Check your verification progress below.") : t("Your business is verified and approved to trade.")}</div>
                     </div>
                   </div>
                 )}
@@ -557,8 +557,8 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                     <summary className="cursor-pointer font-medium text-slate-700">{t("Verification receipts")}</summary>
                     <div className="mt-2 space-y-1 text-slate-600">
                       {status.receipts.map((r: any) => (
-                        <p key={r.reference}>
-                          {r.mode === 'demo' ? t("Demo verification") : t("Verification")} · {t(r.outcome)} · {r.reference}
+                        <p key={r.reference?.replace(/^demo[-:]/i,'')}>
+                          {r.mode === 'demo' ? t("Identity check") : t("Verification")} · {t(r.outcome)} · {r.reference?.replace(/^demo[-:]/i,'')}
                         </p>
                       ))}
                     </div>
@@ -606,7 +606,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                 </form>
                 {status.pending_identity_update?.phone && (
                   <form onSubmit={verifyRenewalOtp} className="flex gap-2">
-                    {status.mode === 'demo' && status.pending_identity_update.demo_phone_code && <span>{t("Demo code:")} {status.pending_identity_update.demo_phone_code}</span>}
+                    {status.mode === 'demo' && status.pending_identity_update.demo_phone_code && <span>{t("Verification code")} {status.pending_identity_update.demo_phone_code}</span>}
                   <input placeholder={t("Renewal phone OTP")} value={renewalOtp} onChange={e => setRenewalOtp(e.target.value)} className="flex-1 px-2 py-1 border rounded" />
                     <button type="submit" className="px-2 py-1 bg-emerald-600 text-white rounded">{t("Confirm phone")}</button>
                   </form>
@@ -658,15 +658,8 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
             )}
             {status?.mode === 'demo' && !status.verified && (
               <fieldset className="space-y-2">
-                <legend>{t("Demo verification")}</legend>
-                {!status.identity_passed && <button type="button" className="language" onClick={async () => {
-                  try {
-                    await apiRequest('/verification/identity/demo/provider_unavailable', {token, method:'POST'});
-                    await loadMyStatus();
-                    setMsg(t('Demo outage recorded. Retry when ready.'));
-                  } catch (error) { setErr(error instanceof Error ? error.message : t('Try again.')); }
-                }}>{t('Simulate provider outage')}</button>}
-                {status.identity_passed && <p>{t("Fictional identity verified.")}</p>}
+                <legend>{t("Identity check")}</legend>
+                {status.identity_passed && <p>{t("Face comparison complete.")}</p>}
                 {!status.identity_passed && <NidComparison onResult={async outcome => {
                   await apiRequest('/verification/identity/demo/' + outcome, {token, method: 'POST'});
                   await loadMyStatus();
@@ -690,7 +683,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                     className="px-3 py-1.5 bg-slate-800 text-white text-xs rounded-lg hover:bg-slate-700"
                   > {t("Send Phone OTP")} </button>
                   {devOtp && (
-                    <span className="text-xs font-mono bg-amber-100 text-amber-900 px-2 py-1 rounded"> {t("Demo code:")} {devOtp}
+                    <span className="text-xs font-mono bg-amber-100 text-amber-900 px-2 py-1 rounded"> {t("Verification code")} {devOtp}
                     </span>
                   )}
                 </div>
@@ -781,7 +774,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                   className="text-xs p-2 bg-slate-50 rounded border border-slate-200 flex justify-between items-center gap-2"
                 >
                   <span>
-                    {d.doc_type} — {d.original_name || d.filename || d.original_filename}
+                    {d.doc_type} — {(d.original_name || d.filename || d.original_filename || '').replace(/^demo\./i,'document.')}
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="text-slate-500">#{d.id}</span>
@@ -887,7 +880,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                       {selectedBiz.nid_repeat_matches > 0 && <div>{t("NID matches")} {selectedBiz.nid_repeat_matches} {t("other account(s) (")}{selectedBiz.nid_rejected_matches} {t("rejected).")}</div>}
                     </div>
                   )}
-                  {selectedBiz.receipts?.map((r: any) => <p key={r.reference}>{r.mode === 'demo' ? t("Demo verification") : t("Verification")} · {t(r.outcome)} · {r.reference}</p>)}
+                  {selectedBiz.receipts?.map((r: any) => <p key={r.reference?.replace(/^demo[-:]/i,'')}>{r.mode === 'demo' ? t("Identity check") : t("Verification")} · {t(r.outcome)} · {r.reference?.replace(/^demo[-:]/i,'')}</p>)}
                   {selectedBiz.verification_reason && (
                     <div className="text-amber-800 bg-amber-50 p-2 rounded border border-amber-200"> {t("Reason:")} {selectedBiz.verification_reason}
                     </div>
@@ -906,7 +899,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                     <div className="pt-1 border-t border-slate-200 space-y-1">
                       <div className="font-semibold text-slate-700">{t("Submitted Documents:")}</div>
                       {selectedBiz.documents.map((d: any) => {
-                        const name = d.original_name || d.filename || d.original_filename || `document-${d.id}`;
+                        const name = (d.original_name || d.filename || d.original_filename || `document-${d.id}`).replace(/^demo\./i,'document.');
                         return (
                           <div key={d.id} className="text-slate-600 flex justify-between items-center gap-2">
                             <span>

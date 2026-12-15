@@ -33,6 +33,12 @@ def order_view(order, session=None, summaries=None):
             if business_id not in summaries:
                 summaries[business_id] = reputation(session, session.get(Business, business_id))
             summary[f"{role}_reputation"] = summaries[business_id]
+            if role=="retailer":
+                from app.services.standing import standing
+                if ("credit",business_id) not in summaries:
+                    facts=standing(session, session.get(Business,business_id))
+                    summaries[("credit",business_id)]={k:facts[k] for k in ("rating","flag","warning","restricted")}
+                summary["retailer_credit"]=summaries[("credit",business_id)]
     group = next(group for group, statuses in GROUPS.items() if order.status in statuses)
     requested = sum((item.unit_price * item.quantity for item in order.items), Decimal("0.00"))
     confirmed = sum((item.unit_price * item.confirmed_packs for item in order.items), Decimal("0.00"))
@@ -44,6 +50,8 @@ def order_view(order, session=None, summaries=None):
     can_change_pending = order.status == "pending" and supplier is not None and supplier.verified
     retailer = session.get(Business, order.retailer_id) if session else None
     return OrderView(
+        supplier_name=supplier.name if supplier else None,
+        payment_method=order.payment_method, credit_days=order.credit_days, advance_percent=order.advance_percent,
         retailer_name=retailer.name if retailer else None,
         retailer_area=retailer.area if retailer else None,
         **summary, id=order.id, retailer_id=order.retailer_id, supplier_id=order.supplier_id,
@@ -100,7 +108,7 @@ def locked_products(session, product_ids):
 
 def is_available_product(product):
     return (product is not None and product.active and product.brand.verified
-            and product.supplier.verified and product.supplier.role == "supplier")
+            and not product.supplier.suspended and product.supplier.verified and product.supplier.role == "supplier")
 
 
 def validate_purchase(product, quantity):
@@ -117,6 +125,11 @@ def validate_purchase(product, quantity):
 
 def request_fingerprint(payload, sort_by):
     body = payload.model_dump(mode="json")
+    if body.get("payment_method") is None:
+        body.pop("payment_method", None)
+    for line in body["items"]:
+        if line.get("expected_unit_price") is None:
+            line.pop("expected_unit_price", None)
     body["items"].sort(key=sort_by)
     return sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -137,6 +150,13 @@ def create_orders(session, retailer, data):
             raise HTTPException(409, "This request_id already belongs to a different submission.")
         return existing
 
+    from app.services.standing import standing
+    if data.payment_method in ("online","advance_cod","advance_credit"):
+        from app.core.environment import registration_mode
+        if registration_mode() != "demo":
+            raise HTTPException(409,"Online payments are unavailable.")
+    if data.payment_method in (None, "credit", "advance_credit") and standing(session, retailer)["restricted"]:
+        raise HTTPException(409, "Credit paused. Choose prepaid or cash on delivery.")
     selections = {}
     for item in data.items:
         product_id, quantity = item.product_id, item.quantity
@@ -152,22 +172,28 @@ def create_orders(session, retailer, data):
             quantity = quantity if quantity is not None else recommendation.suggested_packs
         if product_id in selections:
             raise HTTPException(422, "Each product may appear only once in a submission.")
-        selections[product_id] = (quantity, item.recommendation_id)
+        selections[product_id] = (quantity, item.recommendation_id, item.expected_unit_price)
 
     products = locked_products(session, selections)
     by_supplier = {}
     now = datetime.now(timezone.utc)
-    for product_id, (quantity, recommendation_id) in selections.items():
+    for product_id, (quantity, recommendation_id, expected_price) in selections.items():
         product = products.get(product_id)
         validate_purchase(product, quantity)
         if product.supplier_id not in by_supplier:
+            supplier = session.get(Business, product.supplier_id)
             by_supplier[product.supplier_id] = Order(
+                payment_method=data.payment_method or "flex", advance_percent=supplier.advance_percent,
+                credit_days=supplier.credit_days,
                 retailer_id=retailer.id, supplier_id=product.supplier_id,
                 request_id=data.request_id, request_hash=request_hash, status="pending",
             )
+        snapshot = price_snapshot(product, quantity, now, retailer.area)
+        if expected_price is not None and snapshot["unit_price"] != expected_price:
+            raise HTTPException(409, "Prices have changed. Reopen your cart and review the new total.")
         by_supplier[product.supplier_id].items.append(OrderItem(
             product_id=product_id, recommendation_id=recommendation_id, quantity=quantity,
-            **price_snapshot(product, quantity, now),
+            **snapshot,
         ))
 
     orders = list(by_supplier.values())
@@ -199,7 +225,7 @@ def edit_order(session, retailer, order, changes):
             raise HTTPException(409, "Product no longer belongs to this order's supplier.")
         validate_purchase(product, change.quantity)
         item.quantity = change.quantity
-        for field, value in price_snapshot(product, change.quantity, now).items():
+        for field, value in price_snapshot(product, change.quantity, now, retailer.area).items():
             setattr(item, field, value)
     add_history(order, retailer, "quantities_updated")
     session.flush()

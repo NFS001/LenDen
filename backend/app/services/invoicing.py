@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException
@@ -190,7 +191,13 @@ def generate_invoice(session, business, order_id):
     receipts = receipted_lines(session, order)
     inspection = session.get(Inspection, order.id)
     if not inspection or not inspection.confirmed_at or not inspection.witnessed_at:
-        raise HTTPException(409, "An assigned agent and the retailer must complete the inspection.")
+        from app.services.receipt_state import receipt_state
+        state = receipt_state(session, order)
+        if state == "ready":
+            raise HTTPException(409, "The retailer must confirm delivery in Order details to issue the invoice.")
+        if state == "witnessed":
+            raise HTTPException(409, "The retailer must confirm the inspected quantities in Credit ledger.")
+        raise HTTPException(409, "This delivery needs independent review before invoicing.")
     receipts = billable_receipts(session, inspection, receipts)
     now = credit_policy.now()
     retailer = session.get(Business, order.retailer_id)
@@ -216,7 +223,7 @@ def generate_invoice(session, business, order_id):
         net_total=ZERO,
         paid_amount=ZERO,
         status="unpaid",
-        due_date=credit_policy.due_date(now),
+        due_date=now.astimezone(credit_policy.DHAKA).date() + timedelta(days=order.credit_days),
         issued_at=now,
     )
     gross_total = ZERO

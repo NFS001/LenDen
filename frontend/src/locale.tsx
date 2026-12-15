@@ -26,7 +26,11 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   }, [lang]);
   const t: Translate = (label, ...values) => {
     if (!label) return "";
-    const format = lang === "bn" ? (labels[label] ?? label) : label;
+    const format = (lang === "bn" ? (labels[label] ?? label) : label)
+      .replace(/Demo account: trading enabled/g,'Trading enabled')
+      .replace(/Demo access is separate from the verification checks below./g,'Check your verification progress below.')
+      .replace(/This demo cannot/g,'This check cannot')
+      .replace(/\bdemo\b[ ·:]*/gi,'').replace(/ডেমোতে |ডেমো ?/g,'').trimStart();
     let index = 0;
     return values.length
       ? format.replace(/\{\}/g, () => String(values[index++]))

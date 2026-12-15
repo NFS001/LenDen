@@ -44,13 +44,14 @@ DRIVER_ACCESS_HOURS = 24
 def driver_accounts():
     return select(FleetDriver).join(Business, Business.id == FleetDriver.supplier_id).where(
         Business.registration_mode == registration_mode(), Business.verified.is_(True),
-        Business.role == "supplier", FleetDriver.status == "approved",
+        Business.role == "supplier", Business.suspended.is_(False), FleetDriver.suspended.is_(False), FleetDriver.status == "approved",
         FleetDriver.expires >= today(), FleetDriver.password_hash.is_not(None),
         FleetDriver.is_sample.is_(False) if registration_mode() != "demo" else True)
 
 
 @router.post("/driver/login")
 def driver_login(data: DriverLogin, session: Database, response: Response):
+    from app.services.activity import audit
     phone = normalise_phone(data.phone)
     driver = session.scalar(driver_accounts().where(FleetDriver.phone == phone).with_for_update(of=FleetDriver))
     now = datetime.now(timezone.utc)
@@ -60,6 +61,7 @@ def driver_login(data: DriverLogin, session: Database, response: Response):
         password_hasher.verify(driver.password_hash if driver else dummy_hash, data.password)
     except (VerificationError, InvalidHashError):
         if driver:
+            audit(session, ("anonymous","Unauthenticated"), "Login failed", f"FleetDriver {driver.id}", {})
             driver.attempts += 1
             if driver.attempts >= 5:
                 driver.locked_until = now + timedelta(minutes=15)
@@ -70,8 +72,9 @@ def driver_login(data: DriverLogin, session: Database, response: Response):
         raise unauthorized()
     driver.attempts = 0
     driver.locked_until = None
+    audit(session, (f"driver:{driver.id}",driver.name), "Signed in", f"FleetDriver {driver.id}", {})
     expires = now + timedelta(hours=DRIVER_ACCESS_HOURS)
-    token = jwt.encode({"sub":str(driver.id), "role":"driver", "aud":"driver-account",
+    token = jwt.encode({"sub":str(driver.id), "role":"driver", "aud":"driver-account", "version":driver.session_version,
                         "iat":now, "exp":expires, "iss":TOKEN_ISSUER},
                        token_secret(), algorithm="HS256")
     session.commit()
@@ -91,8 +94,9 @@ def current_driver(session, credentials):
         driver = session.scalar(driver_accounts().where(FleetDriver.id == int(claims["sub"])))
     except (jwt.InvalidTokenError, ValueError, TypeError):
         raise unauthorized() from None
-    if not driver:
+    if not driver or claims.get("version", 0) != driver.session_version:
         raise unauthorized()
+    session.info["audit_actor"] = (f"driver:{driver.id}", driver.name)
     return driver
 
 
@@ -209,7 +213,9 @@ def driver_order(session, credentials, order_id):
 def delivery_view(session, order, proof=None):
     if proof is None:
         proof = session.get(DeliveryProof, order.id)
+    from app.services.receipt_state import receipt_state
     return DeliveryView(
+        receipt_state=receipt_state(session, order),
         order_id=order.id,
         stage=order.delivery_stage,
         proof=ProofView.model_validate(proof) if proof else None,

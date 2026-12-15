@@ -151,7 +151,7 @@ def dispatch(client, engine, who, name, delivered=10, confirmed=10, order_id=Non
             "POST",
             "/retailer/orders",
             r,
-            {"request_id": str(key), "items": [{"product_id": who["product"], "quantity": 10}]},
+            {"request_id": str(key), "payment_method":"cod", "items": [{"product_id": who["product"], "quantity": 10}]},
         )
     oid = order["id"]
     line_id = order["items"][0]["id"]

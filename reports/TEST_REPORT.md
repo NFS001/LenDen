@@ -1,5 +1,14 @@
 # LenDen backend verification report
 
+## 15 December 2026 — Checkout and cash settlement
+
+- Local PostgreSQL regression run covered 135 cases. Initially 130 passed. Four assertions exposed zero balances losing decimal precision and one expected the old catalogue schema. Restored two-decimal balances, updated the contract assertion for supplier terms and reran all five successfully.
+- After gating route suggestions, 21 checkout and workflow tests and 10 fleet, routing and delivery tests passed. The five payment choices cover dispatch checks, idempotent confirmation, ownership, restricted credit, mismatch review and supplier cash handover.
+- Edge on an isolated Docker stack passed 30 browser cases. The additional case checks profile standing, a ৳48 simulated Nagad advance, ৳192 cash, confirmed receipt, the paid invoice and both PDF downloads. The Bangla invoice was also rendered for visual inspection.
+- The local app migrated from ledger_0007 to payment_terms_0016 without reseeding. Its six orders, three routes and one held payment remained intact. Checked API health through the Vite proxy and signed in as retailer, supplier and admin.
+- No live gateway, bank account, money transfer, provider escrow, physical cash handover or remote database was tested. Offline validation tests reject mismatched payment fields.
+
+
 ## Ten-feature demo · 11 December 2026
 
 Baseline commit `d822433` passed 58 backend tests on isolated Docker PostgreSQL 17. Implementation commit `2586b91` passed **64 tests in 80.13 seconds** from a detached, clean checkout. The two warnings concern FastAPI's OpenTelemetry and Starlette test-client dependencies. A clean `npm ci` and production frontend build also passed.
@@ -161,3 +170,36 @@ From the repository root in PowerShell, with the existing development configurat
 - On isolated PostgreSQL, 128 of 129 backend tests passed on the full run. The catalogue snapshot omitted the added supplier reputation object. Updated the expected full response and reran the verification, simulated payment and credit migration files, with all 21 tests passing. All 129 tests have passing results across runs. Two dependency warnings remain.
 - All 29 Edge tests passed together after a fresh seed. The walkthrough placed a retailer advance, dispatched a registered driver, recorded proof, signed in as a separately provisioned inspection agent, confirmed receipt as retailer, released the advance, simulated the balance and displayed the invoice. A mocked area response checked suppression and mapping. Live payments, refunds, payouts and shared Neon migrations were outside this test.
 - Production frontend build passed with a chunk-size warning. Lint reported 33 warnings. OpenAPI exposes 138 paths. The latest remote main deletion of integration notes was preserved.
+
+## 15 December 2026 — Retailer polish and end-to-end checks
+
+- 32 Edge tests passed. Targeted backend tests covered 31 cases across runs. The new five-method test initially sent an empty HTTP body to an endpoint that requires a JSON object. All six checkout tests passed after the test sent the required object.
+- At 1280 × 650 the verification link moved from below the viewport to fully visible. Keyboard focus reached it at 1000 × 480. Stock entry measured 188 px high on desktop. Checked the stacked layout at 390 × 844.
+- A virtual camera streamed a [photograph of a retail can](https://github.com/zxing/zxing/blob/master/core/src/test/resources/blackbox/ean13-1/1.png) to the browser decoder. It read 8413000065504. The lookup first returned unknown, then selected the correct 12-unit pack after temporary assignment. The camera stream stopped. No physical webcam, phone or shop packaging was tested.
+- Using only the UI on the isolated stack, bought two Lime Soda packs, accepted them, held a simulated Nagad advance of ৳48, assigned Rafiq Hasan, recorded ৳192 cash and proof for 24 units, confirmed delivery as the shop, verified release and acknowledged handover as the supplier. The resulting ৳240 invoice showed zero due. The local database was checked separately without confirming existing orders.
+
+## 2026-12-15 · Grocery and settlement checks
+
+- 137 backend tests passed against isolated PostgreSQL. Two dependency warnings remained. Frontend build succeeded with a chunk-size warning. Lint reported 33 warnings.
+- The grocery Playwright test passed on Edge at 390 × 760. Verified eleven supplier profile photos, barcode linking, a twelve-unit refill, subsequent lookup and dialog width. An additional virtual-camera run decoded EAN-13 and stopped the stream. Physical devices and packaging remain untested.
+- Verified a PRAN order through acceptance, route assignment, delivery proof, retailer confirmation and settlement. The ৳48 advance plus ৳192 matched cash left ৳0. A separate credit order paid ৳200 then ৳40, with the second field prefilled correctly. Downloaded English and Bangla invoices and confirmed the list showed Paid in full.
+- The active local workspace started with 38 distinct photos, 11 supplier logos and zero orders, payments or delivery plans. Browser transactions ran only on the isolated stack. The complete legacy browser suite was not run.
+
+## 2026-12-15 · Feature 13, Phase 1
+
+22 distinct backend tests passed across verification and analytics, including Dhaka midnight, shop permissions and disclosure thresholds. The frontend production build passed. Lint reported 31 warnings. A targeted Edge test selected Mohakhali, filtered to one product, checked marker mode, verified 390 px layout and opened the retailer profile supplier search. A separate registration check suggested Banani from a pin and accepted a correction to Gulshan.
+
+All 11 suppliers returned 12 visible areas. A repeat seed preserved 38 retailers and 97,385 total movements. New accounts recorded 95,947 sales over 90 distinct local dates. All stock ledger totals matched. Order and payment counts remained unchanged. The full regression suite was not run.
+
+## 2026-12-15 · Feature 13, Phase 2
+
+The full backend suite passed 139 tests with two dependency warnings. After final adjustments to campaign editing and assertions, 12 targeted tests passed. The production frontend build passed, with a bundle size warning and 30 lint warnings. All three grocery Playwright tests passed on Edge. The complete legacy browser suite was not run.
+
+The isolated workspace verified a 15% Banani-only offer on PRAN Frooto, its absence in Gulshan, a ৳204 checkout from a ৳240 list price, one participating retailer and one ordered pack. Also verified scheduling, updating and removing a future two-area offer. Inspected the 390 px campaign dialog. The primary workspace retained its 11 offers, 97,385 movements and zero orders and payments. Verified a seven-day area comparison, 12 map markers and CSV download there.
+
+
+## 15 December 2026 · Activity and access
+
+The isolated PostgreSQL run passed all 141 tests in the initial integration. After adding account detail and flag review checks, 37 focused activity, verification, campaign and workflow tests passed. The final 17-test access, fleet, delivery and payment group also passed. These groups overlap.
+
+Five Edge tests passed against the isolated market stack. They cover retailer scanning, brand photos, area privacy, offer suggestions and checkout, live supplier alerts, read state, order details, administrator account lookup, sign-out confirmation and history search. The TypeScript and Vite build passed. Lint reported warnings and Vite reported large chunks. No test orders were placed in the shared local database.

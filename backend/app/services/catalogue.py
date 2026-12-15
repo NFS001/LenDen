@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.core import Brand, Business, Product
+from app.services.neighbourhoods import canonical
 from app.core.environment import registration_mode
 from app.views.common import OfferView, ProductView
 
@@ -28,19 +29,22 @@ def utc_now() -> datetime:
 def visible_products():
     return select(Product).join(Product.supplier).join(Product.brand).where(
         Product.active.is_(True),
-        Business.verified.is_(True),
+        Business.verified.is_(True), Business.suspended.is_(False),
         Business.registration_mode == registration_mode(),
         Business.role == "supplier",
         Brand.verified.is_(True),
     )
 
 
-def active_offers(product, now):
-    return [offer for offer in product.offers if offer.expires_at > now]
+def active_offers(product, now, area):
+    neighbourhood = canonical(area)
+    return [offer for offer in product.offers if offer.expires_at > now
+            and (offer.starts_at is None or offer.starts_at <= now)
+            and (not offer.target_areas or neighbourhood in offer.target_areas)]
 
 
-def price_snapshot(product, quantity, now):
-    eligible = [offer for offer in active_offers(product, now) if quantity >= offer.minimum_packs]
+def price_snapshot(product, quantity, now, area):
+    eligible = [offer for offer in active_offers(product, now, area) if quantity >= offer.minimum_packs]
     # Choose the biggest discount. Use the first created offer to break ties.
     offer = max(eligible, key=lambda item: (item.percent_off, -item.id), default=None)
     unit_price = product.price_per_pack
@@ -51,18 +55,21 @@ def price_snapshot(product, quantity, now):
         "pack_label": product.pack_label,
         "list_price": product.price_per_pack,
         "unit_price": unit_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        "campaign_id": offer.id if offer else None,
         "offer_code": offer.code if offer else None,
         "offer_label": offer.label if offer else None,
         "offer_percent": offer.percent_off if offer else None,
     }
 
 
-def product_view(product, now, reputation=None):
+def product_view(product, now, reputation, area):
     return ProductView(
+        credit_days=product.supplier.credit_days, advance_percent=product.supplier.advance_percent,
         supplier_reputation=reputation,
         id=product.id,
         name_bn=product.name_bn,
         image_path=product.image_path,
+        retail_price=product.retail_price, selling_label=product.selling_label,
         sku=product.sku,
         name=product.name,
         category=product.category,
@@ -77,5 +84,5 @@ def product_view(product, now, reputation=None):
         minimum_packs=product.minimum_packs,
         lead_time_days=product.lead_time_days,
         service_area=product.service_area,
-        offers=[OfferView.model_validate(offer) for offer in active_offers(product, now)],
+        offers=[OfferView.model_validate(offer) for offer in active_offers(product, now, area)],
     )

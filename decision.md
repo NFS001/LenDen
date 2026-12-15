@@ -431,3 +431,54 @@ The requested split keeps orders apart from catalogue maintenance and complaints
 - On isolated PostgreSQL, 128 of 129 backend tests passed on the full run. The catalogue snapshot omitted the added supplier reputation object. Updated the expected full response and reran the verification, simulated payment and credit migration files, with all 21 tests passing. All 129 tests have passing results across runs. Two dependency warnings remain.
 - All 29 Edge tests passed together after a fresh seed. The walkthrough placed a retailer advance, dispatched a registered driver, recorded proof, signed in as a separately provisioned inspection agent, confirmed receipt as retailer, released the advance, simulated the balance and displayed the invoice. A mocked area response checked suppression and mapping. Live payments, refunds, payouts and shared Neon migrations were outside this test.
 - Production frontend build passed with a chunk-size warning. Lint reported 33 warnings. OpenAPI exposes 138 paths. The latest remote main deletion of integration notes was preserved.
+
+## 2026-12-15 — Checkout, receipt, cash and credit
+
+- Preserve existing logins, data and old order history. Require manual sign-in. Remove shortcuts and presentation banners. Use customer-facing store names and readable order and delivery references. Keep explicit test notices where users could mistake a simulation for a real payment or identity check.
+- Snapshot supplier terms on each order. Calculate online amounts on confirmed quantities. Allow five methods as described in spec.md. Keep the simulator isolated from verified accounting. No SSLCOMMERZ merchant credentials are available. Prepare blank backend settings and validation checks only.
+- Cash remains with the driver until handed to the supplier. Record separate driver and retailer statements, supplier acknowledgement and admin review history. Never route cash through a simulated escrow account.
+- Use proof plus retailer confirmation for ordinary deliveries and independent inspection for exceptions. Expose role-scoped order details and English and Bangla invoice copies. Preserve existing test balances separately on older orders.
+- Show the reason for credit warnings and recovery progress on the profile. Apply rolling penalties, a five-payment recovery rule and a credit-only restriction. Keep financial details accessible only to the relevant parties.
+- Upgrade Alembic to payment_terms_0016. Preserve existing orders with the legacy flex method. The new flow is scoped to local development pending provider onboarding.
+
+## 2026-12-15 — Retailer workspace and invoice readiness
+
+- Put compact stock entry, barcode capture and lookup first. Place inventory search and filters before restock suggestions and stock lines. Let the retailer choose payment terms on suggested reorders too.
+- Keep the existing palette. Reduce account height and navigation spacing on short laptops. Give the sidebar a viewport limit that leaves room for the header, with independent scrolling and keyboard access on shorter displays.
+- Pair the score with a shield or warning icon, a label and a colored meter. Active severe overdue debt overrides the score color.
+- Replace the old invoice-generation shortcut with a review of driver proof. The same receipt eligibility check drives the status and the actual confirmation. Continue requiring independent review for exceptions.
+
+## 2026-12-15 · Grocery workspace and payment balances
+
+The local presentation uses fresh PostgreSQL and uploads volumes, keeping the old volumes offline for recovery. Previous orders are excluded. Two named stores and eleven company accounts replace generic identities. Each supplier has a logo and its own driver. Catalogue labels can differ from the supplier company, such as Fresh from Meghna Group. Preserve company names, pack counts, photographs and indicative prices in backend/scripts/grocery.json. The accounts have no affiliation with these companies.
+
+A released local payment or matched cash reduces the displayed invoice and ledger balance once, including older flexible orders. Held advances do not count twice when released. The payment form reloads the remaining amount after each successful submission. Remove prototype notices and login hints from presentation screens. Keep provider isolation and test flags in storage. No live provider transfers are enabled.
+
+## 2026-12-15 · Feature 13, Phase 1
+
+The user chose Option A throughout and authorised Phase 1. Retain Leaflet and OpenStreetMap, with switchable heat shading and clickable neighbourhood markers. Keep individual sharing opt-in under the retailer profile. Show suppliers only their own products. Use shop-recorded unit sales and Bangladesh calendar dates. Orders, deliveries, damage and stock receipts do not represent consumer sales.
+
+The two existing shops use Banani and Gulshan. Add three local retailers per supported Dhaka neighbourhood with deterministic inventory movements over 90 days. Preserve existing orders and opening balances. The local seed skips existing fixture emails. A pre-change backup is outside the repository.
+
+Registration uses a local nearest-centre suggestion within 2 km and lets the retailer correct it. This avoids transmitting the shop pin to another service. It does not establish official boundaries. Business.area remains the confirmed neighbourhood. Historical aggregates use the current area of the shop. The colour scale is relative to the highest visible sales total under the current filters.
+
+Phase 2 retains the approved choices for comparison charts, automatic sales insights, area-specific offers with server-side eligibility and best discount selection, and campaign performance tracking. Do not infer revenue from unit sales or present a change in sales as proof of campaign impact.
+
+## 2026-12-15 · Feature 13, Phase 2
+
+The supplier can turn neighbourhood sales into an offer from the map or My Products. Use the retailer's registered area on the server. An empty target list covers all areas. Pick one or more supported Dhaka neighbourhoods for a local campaign. Use Dhaka dates, enforce the minimum in wholesale packs and give the highest eligible discount with the earliest offer breaking ties. Validate the price again during order submission. Existing accepted order prices remain snapshots. Once a targeted campaign starts, keep targeting and terms fixed, permit changes to the end date and retain results after stopping it.
+
+Sales trends default to 30 days. Compare up to three neighbourhoods and inspect daily sales, previous-period changes, current offers and units per shop. Insights describe the recorded data, without forecasts or causal claims. Enforce the two-shop rule independently for each area, product, day and comparison period.
+
+Separate wholesale uptake from consumer sales. Match order lines by stored campaign ID. Measure retail sales of the product across the target area during elapsed campaign time and an equal preceding interval. Only compare neighbourhoods meeting the reporting threshold in both windows. Existing promotions without a known start have no retrospective campaign report. The new setup does not publish campaigns automatically.
+
+
+## 15 December 2026 — Area offers, notifications and administration
+
+The reviewed remote tips of main and sabik/module-3 both pointed to 00549858. There was no unique module commit to merge. Build Features 15 and 16 independently on the current payment, neighbourhood and offer model. Preserve the existing review and complaint workflows.
+
+- An offer code identifies the promotion on the product. The title (previously Label) is what retailers see. Both are suggested from the selection, with editable alternatives and a retailer preview. Choosing an area does not publish anything. Discounts continue to apply automatically at checkout.
+- Show retailer and supplier updates in the header bell, five recent items, a searchable Activity centre and optional in-browser sound. Profile and the bell share the same settings. Security messages remain on. The sidebar uses the larger of unread updates and tracked pending tasks for a page to avoid adding the same order twice. Green indicates information, amber an action and red an urgent issue. Reading a message does not complete a pending order.
+- Write notifications and the allow-listed event history with the business change. Deliver updates in the signed-in browser using an authenticated event stream and periodic refresh. Check stock, scheduled offers and invoice deadlines once a minute. Use Dhaka dates, current outstanding balances and deduplication keys. Remind at three days or less, today, overdue and more than a week overdue. Suppliers see overdue reminders for their own sales.
+- Admin starts at Overview. Keep separate queues for business applications, drivers, escalated disputes and payments. Users & permissions supports suspension, reinstatement, signing out sessions and editing delegated staff rights. Require a reason and confirmation. Access changes invalidate sessions. An owner change also signs out linked staff and drivers. Business role and ownership are preserved.
+- Activity log records actor, time, record and selected changes. A database trigger blocks updates and deletes on audit rows. Store flag reviews separately. Review repeated failed sign-ins (five in a day), repeated cancellations, complaints or corrections (three in a day), stock movements of at least 100 units, price changes of at least 25% and disputed cash. These are review prompts. No automatic account suspension. Do not record passwords, identity images, documents or raw request payloads in audit data.

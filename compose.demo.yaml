@@ -6,7 +6,7 @@ services:
       POSTGRES_DB: lenden_demo
       POSTGRES_PASSWORD: ${LENDEN_DEMO_DB_PASSWORD:?Set a local demo database password}
     volumes:
-      - postgres:/var/lib/postgresql/data
+      - grocery_postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d lenden_demo"]
       interval: 3s
@@ -19,7 +19,11 @@ services:
         condition: service_healthy
     environment:
       LENDEN_ENV: demo
+      LENDEN_CATALOGUE: ${LENDEN_CATALOGUE:-market}
       APP_SECRET: ${LENDEN_DEMO_SECRET:?Set a local demo signing secret}
+      SSLCOMMERZ_STORE_ID: ${SSLCOMMERZ_STORE_ID:-}
+      SSLCOMMERZ_STORE_PASSWORD: ${SSLCOMMERZ_STORE_PASSWORD:-}
+      SSLCOMMERZ_CALLBACK_BASE: ${SSLCOMMERZ_CALLBACK_BASE:-}
       DEMO_PASSWORD: ${LENDEN_DEMO_PASSWORD:?Set a demo login password}
       DATABASE_URL: postgresql://postgres:${LENDEN_DEMO_DB_PASSWORD}@postgres/lenden_demo
       IDENTITY_RECEIPT_TTL_SECONDS: ${LENDEN_DEMO_RECEIPT_TTL:-86400}
@@ -27,9 +31,9 @@ services:
       ADMIN_PASSWORD: ${LENDEN_DEMO_PASSWORD}
     command: ["sh", "-ec", "python -m alembic upgrade head && python -m scripts.seed && python -m scripts.seed_admin && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     volumes:
-      - uploads:/app/uploads
+      - grocery_uploads:/app/uploads
     ports:
       - "127.0.0.1:${LENDEN_DEMO_PORT:-8020}:8000"
 volumes:
-  postgres:
-  uploads:
+  grocery_postgres:
+  grocery_uploads:

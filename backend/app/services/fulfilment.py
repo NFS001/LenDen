@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from app.services.catalogue import price_snapshot
-from app.models.core import Replacement, StockAllocation
+from app.models.core import Business, Replacement, StockAllocation
 from app.services.orders import add_history, is_available_product, locked_products, request_fingerprint, validate_purchase
 
 
@@ -87,7 +87,7 @@ def fulfil_order(session, supplier, order, data):
             raise HTTPException(409, "Replacement has insufficient stock after confirmed allocations.")
         item.replacement = Replacement(
             product_id=product.id, quantity=proposed.quantity, status="pending",
-            **price_snapshot(product, proposed.quantity, now),
+            **price_snapshot(product, proposed.quantity, now, session.get(Business, order.retailer_id).area),
         )
 
     for item in order.items:

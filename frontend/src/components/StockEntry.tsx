@@ -14,9 +14,9 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 
-type Item = { item_id: number; name: string | null; displayName?: string; quantity: number; unit: StockUnit };
+export type Item = { name_bn?:string; image_path?: string; selling_label?:string; units_per_pack?:number; item_id: number; name: string | null; displayName?: string; quantity: number; unit: StockUnit };
 
-export function StockEntry({ token, items, refresh }: {
+export function StockEntry({ token, items, refresh, quick=false }: { quick?: boolean;
   token: string; items: Item[]; refresh: () => Promise<void>;
 }) {
   const { t } = useLocale();
@@ -35,7 +35,8 @@ export function StockEntry({ token, items, refresh }: {
     setAmount(one);
     setMessage('');
   }
-  const [camera, setCamera] = useState(false);
+  const [unknown, setUnknown] = useState(false);
+  const [camera, setCamera] = useState(quick);
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,12 +78,13 @@ export function StockEntry({ token, items, refresh }: {
         const { BrowserMultiFormatReader } = await import('@zxing/browser');
         if (closed) return;
         const reader = new BrowserMultiFormatReader();
-        const controls = await reader.decodeFromVideoDevice(undefined, preview, (result) => {
+        const controls = await reader.decodeFromConstraints({video:{facingMode:{ideal:"environment"},width:{ideal:1280}}}, preview, (result) => {
           if (result && !closed) {
+            closed=true;
             setBarcode(result.getText());
             setCamera(false);
-            setIsError(false);
-            setMessage(t("Barcode captured. Look it up or assign it to an item."));
+            if (entryMode === 'update') void act('lookup',result.getText());
+            else setMessage(t("Barcode captured. Look it up or assign it to an item."));
           }
         });
         stop = () => controls.stop();
@@ -97,9 +99,10 @@ export function StockEntry({ token, items, refresh }: {
     }
     void start();
     return () => { closed = true; stop?.(); };
-  }, [camera]);
+  }, [camera,entryMode]);
 
-  async function act(action: string) {
+  async function act(action: string, scanned = barcode.trim()) {
+    setUnknown(false);
     setPackList(undefined);
     setBusy(true);
     setMessage('');
@@ -110,10 +113,10 @@ export function StockEntry({ token, items, refresh }: {
         const created = await apiRequest<Item>('/inventory/items', { ...options, body: JSON.stringify({ name, unit:newUnit }) });
         selectItem(String(created.item_id));
         setName('');
-        setEntryMode('update');
+        if (!barcode.trim()) setEntryMode('update');
       } else if (action === 'lookup') {
         const pack = await apiRequest<{ item_id: number; units: number; name: string; quantity: number; unit: StockUnit }>(
-          '/inventory/barcode?barcode=' + encodeURIComponent(barcode),
+          '/inventory/barcode?barcode=' + encodeURIComponent(scanned),
           { token }
         );
         setItem(String(pack.item_id));
@@ -125,8 +128,9 @@ export function StockEntry({ token, items, refresh }: {
         await apiRequest('/inventory/items/' + item + '/barcodes', {
           token,
           method: 'PUT',
-          body: JSON.stringify({ barcode, units }),
+          body: JSON.stringify({ barcode:barcode.trim(), units }),
         });
+        if(quick) setEntryMode("update");
       } else {
         const result = await apiRequest('/inventory/items/' + item + '/' + action, {
           ...options,
@@ -141,6 +145,10 @@ export function StockEntry({ token, items, refresh }: {
       setMessage(t("Saved."));
     } catch (error) {
       setIsError(true);
+      if(action==='lookup'){
+        selectItem('');
+        setUnknown((error as {status?:number}).status===404);
+      }
       setMessage(error instanceof Error ? error.message : t("Could not save."));
     } finally {
       setBusy(false);
@@ -148,7 +156,7 @@ export function StockEntry({ token, items, refresh }: {
   }
 
   return (
-    <section className="stock-entry bg-white p-4 sm:p-5 rounded-xl border border-slate-200 space-y-4">
+    <section className="stock-entry">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-slate-900">{t("Stock entry")}</h3>
         <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 text-xs">
@@ -163,7 +171,7 @@ export function StockEntry({ token, items, refresh }: {
           </button>
           <button
             type="button"
-            onClick={() => setEntryMode('setup')}
+            onClick={() => {setEntryMode('setup');setUnknown(false);setMessage('')}}
             className={`px-3 py-1.5 rounded-md font-medium transition ${
               entryMode === 'setup' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-700 hover:bg-white/60'
             }`}
@@ -174,10 +182,10 @@ export function StockEntry({ token, items, refresh }: {
       </div>
 
       {/* Quick Barcode Scanner & Lookup Bar */}
-      <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+      <div className="scan-row">
         <button
           type="button"
-          onClick={() => setCamera(!camera)}
+          disabled={busy} onClick={() => {setMessage("");setUnknown(false);if(entryMode==="update")selectItem("");setCamera(!camera)}}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white shadow-xs ${
             camera ? 'bg-slate-700 hover:bg-slate-800' : 'bg-amber-600 hover:bg-amber-700'
           }`}
@@ -189,12 +197,14 @@ export function StockEntry({ token, items, refresh }: {
           aria-label={t("Barcode")}
           placeholder={t("Barcode")}
           value={barcode}
-          onChange={(e) => setBarcode(e.target.value)}
+          disabled={busy || camera}
+          onKeyDown={e=>{if(e.key==='Enter' && barcode.trim() && !busy && !camera){e.preventDefault();void act('lookup')}}}
+          onChange={(e) => {setBarcode(e.target.value);if(entryMode==="update")selectItem("");setUnknown(false);setMessage('')}}
           className="flex-1 min-w-44 px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
         />
         <button
           type="button"
-          disabled={busy || !barcode.trim()}
+          disabled={busy || camera || !barcode.trim()}
           onClick={() => act('lookup')}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold disabled:opacity-50"
         >
@@ -204,14 +214,22 @@ export function StockEntry({ token, items, refresh }: {
       </div>
 
       {camera && (
-        <div className="rounded-xl overflow-hidden bg-slate-900 max-w-sm border border-slate-300">
+        <div className="scan-preview">
           <video className="w-full" ref={video} muted playsInline />
         </div>
       )}
 
       {entryMode === 'update' ? (
-        <div className="space-y-3">
-          <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
+        <div className="entry-movement">
+          {quick && selected && <div className="quick-product">
+            {selected.image_path && <img src={selected.image_path} alt=""/>}
+            <strong>{selected.displayName}</strong>
+          </div>}
+          {quick && Number(selected?.units_per_pack)>1 && <div className="quick-units">
+            <button type="button" onClick={()=>setAmount(one)}>{t('Single unit')}</button>
+            <button type="button" onClick={()=>setAmount({input:String(selected?.units_per_pack),small:false})}>{t('Full pack')} × {selected?.units_per_pack}</button>
+          </div>}
+          <div className="entry-fields">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">{t("Stock item")}</label>
               <select
@@ -233,12 +251,13 @@ export function StockEntry({ token, items, refresh }: {
             </div>
           </div>
           {selected && <p className="text-sm tabular-nums">
-            {t('On hand:')} <strong>{selected.quantity} {t(unitLabel(unit))}</strong>
+            {t('On hand:')} <strong>{selected.quantity} {t(selected.selling_label || unitLabel(unit))}</strong>
+            {quick && units>0 && <span> · {t("After refill")} <strong>{Number((selected.quantity+units).toFixed(3))}</strong></span>}
             {over ? <span className="text-amber-800"> · {t('Not enough stock to sell or damage.')}</span>
-              : units > 0 && <span> · {t('After sale')} <strong>{Number((selected.quantity-units).toFixed(3))} {t(unitLabel(unit))}</strong></span>}
+              : units > 0 && <span> · {t('After sale')} <strong>{Number((selected.quantity-units).toFixed(3))} {t(selected.selling_label||unitLabel(unit))}</strong></span>}
           </p>}
           <fieldset
-            disabled={busy || !selected || !units}
+            disabled={camera || busy || !selected || !units}
             className="stock-actions flex flex-wrap gap-2.5 pt-1"
           >
             <button
@@ -255,7 +274,7 @@ export function StockEntry({ token, items, refresh }: {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs"
             >
               <PackagePlus size={14} />
-              {t("Receive external purchase")}
+              {quick?t("Add stock"):t("Receive external purchase")}
             </button>
             <button
               type="button"
@@ -307,7 +326,7 @@ export function StockEntry({ token, items, refresh }: {
             </div>
             <button
               type="button"
-              disabled={busy || !item || !barcode.trim() || !units}
+              disabled={busy || camera || !item || !barcode.trim() || !units}
               onClick={() => act('assign')}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold disabled:opacity-50"
             >
@@ -323,6 +342,7 @@ export function StockEntry({ token, items, refresh }: {
       )}
 
       {selected && !units && <p role="alert" className="text-sm text-red-700">{t(unit === 'piece' || amount.small ? 'Enter a positive whole number.' : 'Enter a positive amount with up to 3 decimals.')}</p>}
+      {unknown && entryMode==='update' && <button type="button" className="link-code" onClick={()=>{setEntryMode("setup");setMessage("");setUnknown(false)}}>{t("Link this barcode to a product")}</button>}
       {message && (
         <p
           role="status"

@@ -29,7 +29,7 @@ Features 1–14 are integrated. Feature 11 is simulation-only. The main applicat
 - Store uploaded verification documents via a `DocumentStorage` adapter (local `UPLOAD_DIR` in dev/demo, S3-compatible / Neon Object Storage in production) gated behind admin authentication.
 - Configure production SMS OTP via a Bangladesh HTTP SMS gateway adapter (e.g., SSLWireless / Alpha SMS via environment configuration, with Twilio as an optional driver). Live vendor credentials and sandbox testing remain deployment-time configuration.
 - Existing accounts were created for the demo. Implement verification from the first registration of each production applicant. Legacy production account migration is outside this release.
-- **Demo registration** uses a fictional identity and a **Demo code**. Show **Demo registration** before the flow begins and **Demo verification** on each simulated result and receipt. Support success, mismatch with retry, and outage with resume. The backend marks each simulated receipt as demo and accepts it only in the demo environment.
+- Registration with LENDEN_ENV=demo uses fictional documents, a test verification flow and a visible verification code. Explain that verification is simulated without exposing account choices.
 
 ### Feature 7. Driver registration and route suggestions
 
@@ -74,13 +74,13 @@ Features 1–14 are integrated. Feature 11 is simulation-only. The main applicat
 
 ## Interface and demo catalogue
 
-- Resolve registration mode before showing sign-in. If the mode lookup fails, keep sign-in available and disable registration. Keep demo shortcuts hidden outside demo mode.
+- Resolve registration mode before showing sign-in. If the mode lookup fails, keep sign-in available and disable registration. Keep credentials empty in all modes.
 - Leave phone, area and address blank until entered. Associate registration and driver inputs with labels. Announce feedback, focus the first server-identified invalid field and return focus to the original trigger when leaving a secondary form.
-- Keep the split desktop layout, two-color headline and three local product photos. At 390 × 844 the full Sign in action fits in both languages. Use touch targets of at least 44px for the language switch, secondary links and more accounts disclosure.
+- Keep the split desktop layout, two-color headline and three local product photos. At 390 × 844 the full Sign in action fits in both languages. Use touch targets of at least 44px for the language switch, secondary links and sign-in controls.
 
 - Keep the same cream and forest-green sidebar across roles. Show Incoming Orders first for trading suppliers, with the pending total from the API and Review order on pending rows. Keep policy settings and product creation collapsed until opened.
 - Fill route date and area from the chosen order or group. Show selected packs against capacity and block empty selections, mismatched dates or areas and excess packs. Suppliers review one pending return at a time. Clear decision inputs when switching cases.
-- Show “Demo account: trading enabled” for trading accounts in demo mode. Present identity, phone and missing documents separately. Preloaded demo access does not establish real verification.
+- Show “Trading enabled” for trading accounts in demo mode. Present identity, phone and missing documents separately. Preloaded demo access does not establish real verification.
 - Keep two admin panes and display Needs review. List required documents as submitted or missing before the decision controls. Retailers need a trade licence, suppliers also need a TIN certificate, and representatives need authorization. Preserve evidence downloads and issuer confirmation for production renewals.
 
 - Keep cream, forest green, the sidebar and grocery photography. Place search, filters and aisles before the compact offer banner. Align per-pack prices, minimum orders and available packs above the cart buttons. Show the offer threshold separately from the minimum order.
@@ -100,7 +100,7 @@ Features 1–14 are integrated. Feature 11 is simulation-only. The main applicat
 
 ## Repeatable demo
 
-Run the isolated demo stack. The signed-out header displays a Demo mode badge. The signed-in workspace keeps the demo banner. Under Try the demo, choose Retailer, Supplier or Admin, or open More demo accounts for Retailer B and Supplier B. Demo access is for prototype presentations by the team. Keep the password private and require manual sign-in. No public access or self-service demo is provided. Selecting a role fills the email and clears the previous password. Use my email restores the personal email only. Supplier selection explains order review and delivery planning. Driver login accepts Bangla or Latin digits for the phone number. Production hides the badge and demo accounts. Demonstrate a new application and provider outage first, then shop across suppliers, process orders, confirm each shop location, sign in as a driver with phone and password, and confirm or dispute actual quantities.
+Run the isolated stack. Sign in manually with the test credentials listed in README.md. No public account shortcuts, account suggestions, environment badges or reset controls appear. Only payment and verification tasks explain their simulated nature.
 
 An admin can confirm **Restore demo stock and offers** (POST /admin/demo/reset) to restore the four starter inventory balances and renew three sample offers. Adjustments appear as demo_reset movements. This preserves orders, sales history, applications and other user records, so alert totals can change. Use a fresh isolated volume for a completely clean walkthrough. Migration 0011 blocks downgrade while reset movements exist.
 
@@ -116,7 +116,7 @@ An admin can confirm **Restore demo stock and offers** (POST /admin/demo/reset) 
 
 ## Handoff and verification status
 
-Backend migrations extend through `ledger_0007` (building on baseline commit `2586b91`). Run the [isolated demo](README.md#run-the-isolated-demo) for demo review, or pair `LENDEN_ENV=production` with [sandbox_providers.py](backend/scripts/sandbox_providers.py) for local production-mode registration testing. Seeded demo logins are `admin@example.com` (Admin), `retailer-a@demo.lenden.invalid` / `retailer-b@demo.lenden.invalid` (Retailers), and `supplier-a@demo.lenden.invalid` / `supplier-b@demo.lenden.invalid` (Suppliers), using `LENDEN_DEMO_PASSWORD`. The API serves its OpenAPI contract (138 paths) at `/openapi.json` and the interactive reference at `/docs`.
+Backend migrations extend through `payment_terms_0016` (building on baseline commit `2586b91`). Run the [isolated demo](README.md#run-the-isolated-demo) for demo review, or pair `LENDEN_ENV=production` with [sandbox_providers.py](backend/scripts/sandbox_providers.py) for local production-mode registration testing. Seeded demo logins are `admin@example.com` (Admin), `retailer-a@demo.lenden.invalid` / `retailer-b@demo.lenden.invalid` (Retailers), and `supplier-a@demo.lenden.invalid` / `supplier-b@demo.lenden.invalid` (Suppliers), using `LENDEN_DEMO_PASSWORD`. The API serves its OpenAPI contract (138 paths) at `/openapi.json` and the interactive reference at `/docs`.
 
 | Features | Demonstration and evidence | Production dependency |
 | --- | --- | --- |
@@ -138,10 +138,12 @@ The pre-Module 3 baseline passed 27 browser tests in Edge on December 14. Covera
 
 Integration checks covered 129 backend tests across runs and 29 passing browser tests. See the [test report](reports/TEST_REPORT.md).
 
-11. **Demo payments and settlement.** Select an order via My Orders → Ledger & payments or Credit ledger. A retailer can simulate one advance before dispatch and subsequent payments after complete inspection. Approval and failure are selectable test outcomes. The backend enforces order ownership, phase, positive BDT amounts, remaining balance and idempotency by request UUID. Held funds release only after matching proof, independent inspection, full acceptance of the allocated units and sufficient invoice value. Shortages, disagreements and excess funds stay for review. Cancellation/rejection shows refund pending. No real refunds or gateway calls are made. Test payments never change official balances, ratings or receipts.
-12. **Credit ledger.** Credit is per supplier order. The initial deadline is 14 calendar days from invoice issue at the end of the due day in Dhaka. Retailers and suppliers see only their own invoices. Historical lateness costs 10 points per invoice, with green from 90 and yellow from 60. Additional verified reports may affect the score. Retailers can request accepted-unit corrections with evidence. Admins review them under Inspections. Other correction types remain available by API.
-13. **Sales heatmap.** Supplier product, brand, category and date filters use recorded sales. At least two distinct shops must contribute to an area or product bucket. Only explicit, revocable retailer permission enables individual drill-down. Map circles use approximate public locality centres for supported names. Unknown areas remain in the list. No entrance pins are used.
-14. **Invoicing and reconciliation.** After a delivery route exists, admin provisions and assigns an independent agent by order ID. After driver proof, the agent signs in by email, records observed quantities and evidence, then the retailer confirms in Credit ledger. Confirmation creates the invoice automatically. The billable count is limited by the accepted, witnessed, proven and received units. The Invoices & payments page includes invoice PDFs, verified receipts, unpaid/partial states, adjustments and unmatched-payment reconciliation. Test confirmations are excluded.
+11. **Payments and settlement.** Choose full online payment, cash on delivery, advance plus cash, advance plus credit or full credit at checkout. Each supplier order snapshots its own terms, initially 20% and 14 days. After supplier acceptance and replacement decisions, the retailer pays the required amount before dispatch. Simulated channels include bKash, Nagad, Rocket, Visa and Mastercard. An idempotent payment request records a held or failed attempt. Complete proof and receipt release the simulated funds. Incomplete deliveries and excess payments require review. Cancellation can show refund pending. The simulator moves no funds. SSLCOMMERZ configuration and validation checks are preparation only. Merchant onboarding, callback handling, hosted checkout, refunds and payouts are not active.
+
+    The driver collects cash at the shop. The driver and retailer enter amounts independently. Both must match the expected cash amount to credit the retailer. The supplier acknowledges handover separately after delivery confirmation. A mismatch enters the admin cash queue. Admin records the reason and requests fresh confirmations, retaining previous entries. Cash never enters online escrow.
+12. **Credit ledger.** Credit is per supplier order. The deadline defaults to 14 days after invoice issue, ending on the due date in Dhaka. Suppliers can set 1–90 days and 1–99% advance for future orders. Click a profile name or photo to see standing. A payment is due soon within three days, overdue from day one, seriously overdue after seven days and critical after 14 days. Over the previous 180 days, delays of 1–3, 4–7, 8–14 and 15+ days deduct 5, 10, 15 and 25 points respectively. Five consecutive on-time settlements recover up to 10 points. A verified receipt denial costs 50. Scores under 40 or outstanding debt over 14 days late pause new credit. Suppliers see the rating and warning on their own orders. Invoice history stays private. The legacy reputation endpoint remains separate. Retailers can request quantity corrections with evidence for admin review.
+13. **Sales heatmap.** Supplier product, brand, category and date filters use recorded sales. At least two distinct shops must contribute to an area or product bucket. Only explicit, revocable retailer permission enables individual drill-down. The map uses approximate neighbourhood centres. Entrance pins help suggest an area during registration and are never returned by the heatmap. Unmapped areas remain in the list.
+14. **Invoicing and reconciliation.** Open an order reference to see its products, history, delivery, payments and invoice. Drivers have a limited assigned-order view. Complete matching driver proof and retailer receipt issue one invoice and add missing stock entries. Disputed, high-risk or mismatched deliveries need independent inspection. Admin assigns the agent under Inspections. After agent evidence, the retailer confirms quantities under Credit ledger. Open an invoice to download the English or Bangla PDF. The payment and ledger views include simulated settlement for new test orders. Accounting records and official receipts exclude test payments. Earlier orders preserve their separate simulator history.
 
 ## Later scope
 
@@ -149,3 +151,39 @@ Integration checks covered 129 backend tests across runs and 29 passing browser 
 16. Administration, permissions and audit history.
 
 Live gateway checkout, provider-held funds, refund processing and actual supplier payouts require a separate provider agreement and verified callbacks. See [decision.md](decision.md) for the design and limits.
+
+## Retailer workflow details
+
+Stock & receipts starts with barcode scanning or manual entry. In Record movement, a recognized scan looks up the shop's saved item and pack size automatically. The scan itself never changes stock. An unknown code can be linked under New product / barcode. One product can have multiple codes for different pack sizes. Camera access requires permission and a secure browser context such as localhost or HTTPS.
+
+Delivery responses expose receipt_state. Normal deliveries move from in_transit to ready to confirmed. For exceptions, review, assigned and witnessed distinguish the steps of independent inspection. The retailer confirms routine deliveries in the order panel, including from Invoices & payments. The supplier can see payment and delivery status but cannot confirm on behalf of the shop. Reopening a confirmed order displays its invoice.
+
+The profile uses green for healthy accounts, orange for upcoming payments or caution, and red for severe overdue, restricted or high-risk accounts. The text and icon remain visible alongside the score.
+
+## 2026-12-15 · Grocery workspace and payment balances
+
+The local catalogue contains 38 packaged products across 11 suppliers. See README.md for logins and the PRAN delivery walkthrough. Stock counts individual sale units. The retailer’s bottom-right scanner opens in place, looks up shop-specific barcodes, supports first-time linking and pack sizes, and requires confirmation for each movement. An unknown barcode must never create stock automatically. Physical package codes must be checked before linking.
+
+Order details, the invoice list, accounting view, bilingual invoice exports and credit balances must agree on remaining amounts. After a ৳200 payment on a ৳240 delivered credit invoice, the next payment defaults to ৳40. After settlement show Paid in full and no payment deadline. Online selections record local transactions only. Cash requires matching collection and receipt amounts.
+
+## 2026-12-15 · Feature 13, Phase 1
+
+Supplier → Sales heatmap offers heat and marker views, map fit, area search and selection, product rankings, units per shop, share of visible sales, reporting shops and sale counts. Filters cover date range, brand, product and category. Dates are inclusive in Asia/Dhaka. Apply the two-shop minimum separately to each area and each product in an area. Hidden areas have no map coordinates or totals. Individual sharing is separate from the aggregate map.
+
+Retailer → Profile → Privacy & Data Sharing provides supplier search and explicit grant or revoke switches. The supplier view remains restricted at the API and navigation layers. Registration suggests a nearby neighbourhood from public centres and accepts manual corrections. The 12 supported Dhaka localities are listed in backend/app/services/neighbourhoods.py. Nearby-centre suggestions are approximate. The local workspace has 38 retailers and 11 suppliers. Phase 2 work is listed in decision.md.
+
+## 2026-12-15 · Feature 13, Phase 2
+
+Sales heatmap supports Today, 7, 30 and 90 days, this month and custom dates. Select an area, add up to two comparisons and export the summary as CSV. Ranges of 1–366 days include daily sales and an immediately preceding comparison of equal length. A gap represents unavailable or suppressed data. Totals may include more sales than the visible daily points. Live offer counts refer to the current catalogue.
+
+Migration campaigns_0018 adds start and area fields to offers plus nullable campaign IDs on order and replacement lines. Both supplier promotion entry points support all, one or several areas. Publication starts no earlier than the submission time. End dates include the chosen local day. Catalogue list and detail, recommendation orders, cart, order edits, replacement proposals and checkout use area-aware pricing. A mismatched expected unit price returns HTTP 409 before orders are committed. Price and eligibility remain server decisions.
+
+GET /supplier/analytics/campaigns/{offer_id} is restricted to the owning supplier. Participating shops and ordered packs cover non-cancelled, non-rejected orders using the campaign and approved replacements. These are order quantities, not fulfilled quantities. Before/during retail unit totals require two shops per matched neighbourhood in both windows. A missing comparison is never treated as zero. Changes are observational. Reporting uses the shop's current registered area.
+
+
+## Area offer suggestions and Features 15–16 · 15 December 2026
+
+- Supplier → My Products or Sales heatmap → Create area offer. Suggest an editable product-specific code and customer-facing offer title. Show a preview, preserve manual edits, and reject a duplicate product code in the editor.
+- Retailer and supplier → Notifications → View all notifications. Search loaded history by text, date, read status or type, load older records, mark one or all read, reopen as unread and follow the relevant record. Use Profile or the bell to control order, stock, delivery, payment, complaint, offer and sound preferences. Security alerts cannot be muted.
+- Admin → Overview, Users & permissions, Business applications, Driver applications, Complaints & disputes, Payments & inspections and Activity log. Support account lookup, role filtering, account details, reasoned access changes, searchable history, CSV export of shown events and a separate review record for suspicious activity.
+- Apply Alembic revision activity_0019 after campaigns_0018. Business inbox endpoints are under /activity with /stream, /read and /preferences. Admin-only endpoints are /admin/accounts, /admin/accounts/{kind}/{uid}, /admin/activity and /admin/activity/{event_id}/review. Inbox reads and changes are recipient-scoped. User and driver IDs have separate namespaces. Historical transactions are retained. Audit history begins with installation.

@@ -110,6 +110,7 @@ class InvoiceItem(Base):
 
 
 class PaymentRecord(Base):
+    channel: Mapped[str | None] = mapped_column(String(20))
     __tablename__ = "payment_records"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_payment_records_positive_amount"),

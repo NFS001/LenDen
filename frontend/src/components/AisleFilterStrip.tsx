@@ -21,6 +21,19 @@ interface AisleFilterStripProps {
 const TILE_PASTELS = ["#edf2e4", "#f4ebe5", "#f3efe0", "#e9f0ec"];
 
 const CATEGORY_IMAGES: Record<string, string> = {
+  "Rice & Grains": "/products/market/muri.jpeg",
+  "Cooking Oil": "/products/market/oil.webp",
+  "Salt & Sugar": "/products/market/sugar.webp",
+  "Flour & Baking": "/products/market/atta.webp",
+  "Biscuits & Snacks": "/products/potata.png",
+  "Sauces": "/products/market/tomato.webp",
+  "Spices": "/products/market/turmeric.jpeg",
+  "Noodles": "/products/market/maggi4.webp",
+  "Tea & Coffee": "/products/market/coffee.webp",
+  "Drinking Water": "/products/market/water.webp",
+  "Personal Care": "/products/market/lux.webp",
+  "Hygiene": "/products/market/lifebuoy.webp",
+  "Laundry": "/products/rin-500g.png",
   Snacks: "/categories/snacks.png",
   Household: "/categories/household.png",
   Beverages: "/categories/beverages.png",
@@ -31,15 +44,25 @@ const INGREDIENTS: Record<string, string> = {
 };
 
 const BRAND_IMAGES: Record<string, string> = {
-  PRAN: "/brands/pran.png",
-  "Demo Orchard": "/brands/orchard.svg",
-  "LenDen Demo Harvest": "/brands/harvest.svg",
-  "LenDen Demo River Pop": "/brands/river-pop.svg",
-  Unilever: "/brands/unilever.png",
+  "PRAN": "/api/market-logos/pran.png",
+  "Unilever": "/api/market-logos/unilever.png",
+  "Fresh": "/api/market-logos/fresh.webp",
+  "ACI": "/api/market-logos/aci.webp",
+  "Square": "/api/market-logos/square.png",
+  "TEER": "/api/market-logos/teer.png",
+  "Nestlé": "/api/market-logos/nestle.png",
+  "Akij": "/api/market-logos/akij.png",
+  "Bombay Sweets": "/api/market-logos/bombay.png",
+  "Ispahani": "/api/market-logos/ispahani.jpeg",
+  "Bashundhara": "/api/market-logos/bashundhara.png",
+  "Orchard": "/brands/orchard.svg",
+  "Harvest": "/brands/harvest.svg",
+  "River Pop": "/brands/river-pop.svg",
+
   Uthan: "/brands/uthan.png",
   Shonar: "/brands/shonar.png",
   Bombay: "/brands/bombay.png",
-  "Bombay Sweets": "/brands/bombay.png",
+
 };
 
 export function AisleFilterStrip({

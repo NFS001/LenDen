@@ -1,0 +1,123 @@
+import {code,openSummary,methods,money} from './orderTools';
+import {useEffect,useState,useRef} from 'react';
+import type {ReactNode} from 'react';
+import {apiRequest} from '../api';
+import {useLocale} from '../locale';
+import {X, ArrowUpRight} from 'lucide-react';
+import './orderSheet.css';
+
+type Row=Record<string,any>;
+export function OrderLink({id,children}:{id:number|string;children?:ReactNode}){
+  return <button type="button" className="order-link" onClick={e=>{e.stopPropagation();openSummary(id)}}>{children||code(id)} <ArrowUpRight size={14}/></button>
+}
+
+export function OrderSheet({token,role}:{token:string;role:string}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [id,select]=useState('');
+  const [row,setRow]=useState<Row>();
+  const [busy,working]=useState(false);
+  const [note,say]=useState('');
+  const [version,reload]=useState(0);
+  const {lang,t}=useLocale();
+  const bn=lang==='bn', driver=role==='driver', retailer=role==='retailer';
+  const base=(driver?'/driver':'')+'/orders/'+id;
+  const request=useRef(crypto.randomUUID());
+  useEffect(()=>{
+    function show(e:Event){
+      select(String((e as CustomEvent).detail));say('');setRow(undefined);reload(x=>x+1);
+      dialog.current?.showModal();dialog.current?.scrollTo(0,0)
+    }
+    window.addEventListener('lenden-order',show);
+    return ()=>window.removeEventListener('lenden-order',show)
+  },[]);
+  useEffect(()=>{
+    if(!id)return;
+    let active=true;
+    apiRequest(base+'/summary',{token}).then(data=>{if(active){setRow(data);request.current=crypto.randomUUID()}})
+      .catch(e=>{if(active)say(e.message)});
+    return ()=>{active=false}
+  },[base,id,token,version]);
+  async function send(path:string,body:Row){
+    working(true);say('');
+    try{
+      const data=await apiRequest(path,{token,method:'POST',body:JSON.stringify(body)});
+      say(data.review?t('Amounts differ. Sent for review.'):t('Record saved'));
+      setRow(undefined);reload(x=>x+1);window.dispatchEvent(new Event('lenden-finance'));
+    }catch(e:any){say(e.message)}finally{working(false)}
+  }
+  const o=row?.order, p=row?.payment, cash=row?.cash, inv=row?.invoice;
+  const stage=row?.delivery.stage;
+  const descriptions:Record<string,string>={inventory_received:'Added to stock',order_placed:'Order placed',fulfilment_recorded:'Supplier confirmed quantities',pending:'Waiting for supplier',partially_fulfilled:'Partially accepted',delivered_in_inspection:'Delivered · awaiting confirmation',on_route:'On the way',arrived:'At the shop',replacement_pending:'Replacement proposed',receipt_confirmed:'Receipt confirmed',not_dispatched:'Awaiting dispatch'};
+  const describe=(v:string)=>t(descriptions[v]||v).replaceAll('_',' ');
+  const amount=(v:unknown)=>money(v,bn);
+  const date=(v:string)=>new Date(v).toLocaleDateString(bn?'bn-BD':'en-GB',{timeZone:'Asia/Dhaka',day:'numeric',month:'short',year:'numeric'});
+  const price=p?.phase==='advance' && p.method!=='flex'?p.target:p?.remaining;
+  const canCash=cash && ['arrived','delivered_in_inspection'].includes(stage) && !cash.review && !(role in cash) &&
+    (driver || retailer || (role==='supplier' && cash.matched && row?.confirmed));
+  return <dialog className="order-sheet" ref={dialog} aria-label={t('Order details')} onClose={()=>select('')}>
+    <div className="sheet-title"><h2>{t('Order details')} · {code(id)}</h2><button type="button" onClick={()=>dialog.current?.close()} aria-label={t('Close')}><X/></button></div>
+    {!row && !note && <p>{t('Loading…')}</p>}
+    {row && <>
+      <section><h3>{row.supplier} → {row.shop}</h3>
+        <p>{o&&date(o.created_at)} {o?.retailer_area} · {t(methods[row.method])}</p>
+        <strong>{describe(row.confirmed?'Receipt confirmed':row.delivery.receipt_state==='review'?'Review required':row.inspection&&stage==='delivered_in_inspection'?'Delivered, awaiting inspection':stage==='not_dispatched'?(o?.status||'Awaiting dispatch'):stage)}</strong>
+        {o && row.method.includes('credit') && <p>{t('Payment due {} days after invoice',o.credit_days)}</p>}
+        {o && row.method.startsWith('advance') && <p>{t('Advance')} · {o.advance_percent}%</p>}
+        {row.plan && <p>{code(row.plan,'DLV')} · {row.driver} · {o?.expected_delivery && date(o.expected_delivery)}</p>}
+        {row.delivery.proof && <p>{t('Received by')} {row.delivery.proof.recipient} · {date(row.delivery.proof.delivered_at)}</p>}
+      </section>
+      {row.cargo && <section><h3>{t('Ordered products')}</h3>{row.cargo.map((r:Row,i:number)=><p key={i}>{r.product_name} · {r.packs} × {r.pack_label}</p>)}</section>}
+      {o && <section><h3>{t('Ordered products')}</h3>
+        {o.items.map((i:Row)=><div key={i.id} className="bill-row">
+          {row.products[i.product_id]?.image && <img src={row.products[i.product_id].image} alt=""/>}
+          <div><b>{bn&&row.products[i.product_id]?.bn||i.product_name}</b>
+            <p>{i.quantity} × {amount(i.unit_price)} · {i.pack_label}</p>
+            {o.status!=='pending' && <p>{t('Confirmed packs')} · {i.confirmed_packs}</p>}
+            {i.replacement && <p>{t('Replacement')} · {i.replacement.product_name} × {i.replacement.quantity} · {t(i.replacement.status)}</p>}
+          </div><b>{amount(Number(i.unit_price)*i.quantity)}</b></div>)}
+        <div className="bill-row">{t('Order total')}<b>{amount(o.requested_total)}</b></div>
+        {o.status!=='pending'&&<div className="bill-row">{t('Confirmed value')}<b>{amount(o.confirmed_total)}</b></div>}
+      </section>}
+      {retailer && !inv && stage==='delivered_in_inspection' && <section>
+        {row.delivery.receipt_state==='review'?<p>{t('This delivery needs an independent review. Contact the administrator.')}</p>:row.inspection?<p>{t(row.delivery.receipt_state==='witnessed'?'Complete the inspection in Credit ledger.':'Waiting for the assigned inspector.')}</p>:<>
+          <p>{t('Confirm only if all items arrived in good condition. This adds them to stock and issues the invoice.')}</p>
+          <button className="confirm" disabled={busy} onClick={()=>send('/retailer'+base+'/confirm-delivery',{})}>{t('Confirm complete delivery')}</button>
+          <p>{t('Missing or damaged items? Open Complaints for review.')}</p></>}
+      </section>}
+      {p && <section className="pay-box">
+        <h3>{t('Payment summary')}</h3>
+        {p.payments.some((payment:Row)=>payment.status==='Held') && !p.review && <p className="hold-note">{t('The online payment is held until the shop confirms complete delivery.')}</p>}
+        {p.payments.map((v:Row)=><details key={v.reference}><summary>{v.channel||t('Online')} · {t(v.phase==='advance'&&row.method==='online'?'Full payment':v.phase)} · {amount(v.amount)} · <strong className="payment-state" data-status={v.status}>{t(v.status)}</strong></summary>{v.reference.replace(/^SIM-/,'PAY-')}</details>)}
+        <div className="bill-row">{t('Remaining balance')}<b>{amount(p.remaining)}</b></div>
+        {inv && Number(row.balance.outstanding)===0 && <strong className="paid-note">{t('Paid in full')}</strong>}
+        {o.status==='pending' && p.method!=='flex' && <p>{t('Waiting for supplier confirmation')}</p>}
+        {p.review && <p>{t('Payment needs review')}</p>}
+        {retailer && p.phase && <form key={p.phase+":"+price} onSubmit={e=>{
+          e.preventDefault();const form=new FormData(e.currentTarget);
+          void send('/demo'+base+'/payments',{phase:p.phase,amount:form.get('amount'),channel:form.get('channel'),request_id:request.current,outcome:'success'})
+        }}>
+          <label>{t(p.phase==='advance'&&p.method!=='online'?'Advance':'Pay now')} (BDT)<input name="amount" type="number" required min=".01" step=".01" max={price} defaultValue={Number(price).toFixed(2)} readOnly={p.phase==='advance'&&p.method!=='flex'}/></label>
+          <label>{t('Payment method')}<select name="channel">{['bKash','Nagad','Rocket','Visa','Mastercard'].map(v=><option key={v}>{v}</option>)}</select></label>
+          <button className="confirm" disabled={busy}>{t('Confirm payment')}</button>
+        </form>}
+      </section>}
+      {cash && <section><h3>{t('Cash on delivery')} · {amount(row.collect)}</h3>
+        <p>{t('Cash goes to the driver. It does not enter escrow.')}</p>
+        <p>{t(cash.review?'Amounts differ. Sent for review.':cash.settled?'Supplier received cash':cash.matched?'Cash confirmed · awaiting handover':'Awaiting cash confirmation')}</p>
+        {['driver','retailer','supplier'].map(k=>cash[k]!=null && <p key={k}>{t(k)} · {amount(cash[k])}</p>)}
+        {canCash && <form onSubmit={e=>{e.preventDefault();void send(base+'/cash',{amount:new FormData(e.currentTarget).get('amount')})}}>
+          <label>{t(driver?'Cash collected':retailer?'Cash paid':'Cash received')} (BDT)<input type="number" name="amount" step=".01" min="0" required/></label>
+          <button disabled={busy} className="confirm">{t('Confirm cash')}</button></form>}
+      </section>}
+      {inv && <section>
+        <h3>{t('Invoice')} · {inv.invoice_number}</h3>{Number(row.balance.outstanding)>0 && <p>{t('Payment deadline')} · {inv.due_date?date(inv.due_date):"—"}</p>}
+        {inv.items.map((v:Row)=><div className="bill-row" key={v.id}>{bn&&row.products[v.product_id]?.bn||v.product_name} · {Number(v.received_units).toLocaleString(bn?"bn-BD":"en-BD")} {t('units')}<b>{amount(v.line_total)}</b></div>)}
+        {[[t('Subtotal'),inv.gross_amount],[t('Discount'),inv.discount_amount],[t('Adjustments'),inv.adjustment_total],[t('Corrections'),inv.quantity_correction_total],[t('Total'),inv.net_total],[t('Paid'),Number(inv.paid_amount)+Number(row.balance.simulation_paid||row.balance.cash_paid||0)],[t('Balance due'),row.balance.outstanding]].map(([k,v])=><div className="bill-row" key={k}>{k}<b>{amount(v)}</b></div>)}
+        <div className="bill-row">{['en','bn'].map(l=><button key={l} type="button" className="confirm" onClick={()=>import('./billPdf').then(m=>m.downloadBill(row,l==='bn')).catch(e=>say(e.message))}>{l==='bn'?'বাংলা PDF':'English PDF'}</button>)}</div>
+      </section>}
+      {row.cargo && <section><h3>{t('Ordered products')}</h3>{row.cargo.map((r:Row,i:number)=><p key={i}>{r.product_name} · {r.packs} × {r.pack_label}</p>)}</section>}
+      {o && <section><h3>{t('Order history')}</h3>{o.history.map((v:Row,i:number)=><p key={i}>{date(v.at)} · {describe(v.event)} · {v.actor_name}</p>)}</section>}
+    </>}
+    {note && <p className="sheet-note" role="status">{note}</p>}
+  </dialog>
+}

@@ -1,0 +1,62 @@
+.area-sales{color:var(--forest);font-size:14px;min-width:0}
+.area-sales h2{font-size:26px;font-weight:700;letter-spacing:-.6px}
+.area-sales h3{font-size:19px;font-weight:650}
+.area-sales p,.area-sales small,.sales-key{font-size:13px;color:#526557}
+.area-sales>div.flex{gap:10px}
+.area-sales>div.flex label{min-width:0;flex:1 1 125px}
+.area-sales input,.area-sales select,.privacy-list input,.pin-panel input[list]{min-width:0;max-width:100%;border-radius:9px;background:#fffef9;border:1px solid #ccd6c9;padding:8px 10px;font-size:14px;height:39px;color:#193f32}
+.area-sales>div.flex button{height:39px;border-radius:9px;font-size:13px;background:#e6eee2;color:var(--forest)}
+.area-sales>div.flex button:first-of-type{background:var(--forest);color:white}
+.sales-overview,.demand-frame,.sales-ranks,.privacy-settings{border-radius:16px;border:1px solid #d8dfce;background:#fffef9}
+.sales-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:14px 0;background:#eaf1e5}
+.sales-overview>div{padding:0 18px;border-left:1px solid #c9d7c5;font-size:13px}
+.sales-overview>div:first-child{border:0}
+.sales-overview b{display:block;font-size:clamp(18px,2vw,25px);overflow-wrap:anywhere}
+.demand-frame{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,32%);overflow:hidden}
+.sales-geo{position:relative;isolation:isolate;min-width:0;background:#eef2e8;display:flex;flex-direction:column}
+.sales-map{min-height:430px;flex:1;background:#e8eade;z-index:0}
+.map-actions{position:absolute;right:12px;top:12px;background:white;display:flex;z-index:1;padding:4px;border-radius:12px;box-shadow:0 2px 10px #12352820}
+.map-actions button{display:flex;align-items:center;gap:5px;font-size:13px;padding:7px 10px;border-radius:8px}
+.map-actions button[aria-pressed=true]{background:var(--forest);color:white}
+.sales-key{display:flex;align-items:center;padding:10px 14px;gap:5px;flex-wrap:wrap}
+.sales-key i{width:17px;height:9px;border-radius:2px}
+.sales-key span{margin-left:auto}
+.demand-glow{pointer-events:none}
+.sales-geo[data-heat=false] .demand-glow{display:none}
+.sales-pin{border:0}
+.sales-pin span{display:block;margin:4px;width:16px;height:16px;border-radius:50%;border:2px solid white;box-shadow:0 1px 5px #13362366}
+.sales-pin span.active,.sales-pin:hover span{outline:3px solid #143c2a;outline-offset:2px}
+.demand-frame aside,.sales-ranks{padding:20px}
+.demand-frame aside h3{font-size:25px}
+.demand-frame aside strong{font-size:17px}
+.demand-frame dl{padding:12px 0;border-bottom:1px solid #dde4d7;margin-bottom:14px}
+.demand-frame dl div,.demand-frame li,.sales-ranks header,.privacy-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0}
+.demand-frame dt{color:#516555}
+.demand-frame dd,.demand-frame h4{font-weight:650}
+.demand-frame ol{max-height:185px;overflow:auto;font-size:13px;margin-top:7px}
+.sales-ranks header{flex-wrap:wrap}
+.sales-ranks button{display:grid;grid-template-columns:130px 1fr 140px;gap:12px;align-items:center;text-align:left;width:100%;padding:10px;border-radius:8px}
+.sales-ranks button[aria-pressed=true],.sales-ranks button:hover{background:#eaf1e5}
+.sales-ranks b{text-align:right;font-variant-numeric:tabular-nums}
+.area-bar,.area-bar i{display:block;height:7px;background:#e0e8dc;border-radius:6px}
+.area-bar i{background:#347052}
+.privacy-settings{padding:12px;margin:14px 0;font-size:14px}
+.privacy-settings summary{font-weight:600;cursor:pointer}
+.privacy-list p{margin:9px 0;font-size:13px}
+.privacy-list input,.privacy-list button{width:100%}
+.privacy-list>div{max-height:205px;overflow:auto;margin-top:6px}
+.privacy-list button{min-height:41px;text-align:left}
+.privacy-list i{background:#abb6ac;border-radius:20px;width:36px;padding:3px;flex:none}
+.privacy-list i:after{content:'';display:block;border-radius:50%;width:16px;height:16px;background:white}
+.privacy-list [aria-checked=true] i{background:var(--forest)}
+.privacy-list [aria-checked=true] i:after{margin-left:auto}
+@media(max-width:1060px){.demand-frame{grid-template-columns:1fr}.sales-map{min-height:385px}}
+@media(max-width:680px){
+.sales-overview{grid-template-columns:1fr 1fr}
+.sales-ranks button{grid-template-columns:1fr auto;gap:4px}
+.area-bar{grid-column:1/-1;grid-row:2}
+.map-actions{position:static;justify-content:center;border-radius:0}.map-actions button{font-size:12px;padding:7px}
+.sales-key span{margin:0}
+.area-sales>div.flex label{flex-basis:44%}
+.sales-ranks{padding:12px}
+}

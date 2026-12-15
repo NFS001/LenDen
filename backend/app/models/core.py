@@ -15,6 +15,12 @@ PERCENT = Numeric(5, 2)
 
 
 class Business(Base):
+    suspended: Mapped[bool] = mapped_column(server_default="false")
+    session_version: Mapped[int] = mapped_column(server_default="0")
+    permissions: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    preferences: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    advance_percent: Mapped[int] = mapped_column(server_default="20")
+    credit_days: Mapped[int] = mapped_column(server_default="14")
     __tablename__ = "businesses"
     __table_args__ = (
         CheckConstraint("role IN ('retailer', 'supplier', 'admin', 'agent')", name="business_role"),
@@ -95,6 +101,8 @@ class Product(Base):
     pack_label: Mapped[str] = mapped_column(String(80))
     unit: Mapped[str] = mapped_column(server_default="piece")
     units_per_pack: Mapped[int]
+    retail_price: Mapped[Decimal | None] = mapped_column(MONEY)
+    selling_label: Mapped[str | None] = mapped_column(String(24))
     price_per_pack: Mapped[Decimal] = mapped_column(MONEY)
     available_packs: Mapped[int]
     minimum_packs: Mapped[int]
@@ -107,6 +115,8 @@ class Product(Base):
 
 
 class Offer(Base):
+    target_areas: Mapped[list[str]] = mapped_column(JSON, server_default="[]")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __tablename__ = "offers"
     __table_args__ = (
         UniqueConstraint("product_id", "code"),
@@ -138,6 +148,10 @@ class ReorderRecommendation(Base):
 
 
 class Order(Base):
+    advance_percent: Mapped[int] = mapped_column(server_default="20")
+    credit_days: Mapped[int] = mapped_column(server_default="14")
+    payment_method: Mapped[str] = mapped_column(String(24), server_default="flex")
+    cash: Mapped[dict] = mapped_column(JSON, server_default="{}")
     __tablename__ = "orders"
     __table_args__ = (UniqueConstraint("retailer_id", "request_id", "supplier_id"),)
 
@@ -173,6 +187,7 @@ class OrderItem(Base):
     confirmed_packs: Mapped[int] = mapped_column(Integer, default=0)
     list_price: Mapped[Decimal] = mapped_column(MONEY)
     unit_price: Mapped[Decimal] = mapped_column(MONEY)
+    campaign_id: Mapped[int | None]
     offer_code: Mapped[str | None] = mapped_column(String(64))
     offer_label: Mapped[str | None] = mapped_column(String(100))
     offer_percent: Mapped[Decimal | None] = mapped_column(PERCENT)
@@ -191,6 +206,7 @@ class Replacement(Base):
     quantity: Mapped[int]
     list_price: Mapped[Decimal] = mapped_column(MONEY)
     unit_price: Mapped[Decimal] = mapped_column(MONEY)
+    campaign_id: Mapped[int | None]
     offer_code: Mapped[str | None] = mapped_column(String(64))
     offer_label: Mapped[str | None] = mapped_column(String(100))
     offer_percent: Mapped[Decimal | None] = mapped_column(PERCENT)

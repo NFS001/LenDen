@@ -1,6 +1,9 @@
+import {RetailerPermissions} from './AnalyticsHeatmapTab';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, X } from 'lucide-react';
+import {OrderLink} from './OrderSheet';
+import {money} from './orderTools';
+import { Camera, X, ShieldCheck, AlertTriangle, CircleAlert } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useLocale } from '../locale';
 import { shopCode } from './shopCode';
@@ -41,13 +44,29 @@ export function PhotoField({file,onChange,existing}:{file:File|null;onChange:(fi
   </div>;
 }
 
+import {NoticeSettings} from './Activity';
 export function AccountBadge({role,token,email,shopId}:{role:string;token:string;email:string;shopId?:number}){
   const {t}=useLocale();
   const path=role==='driver'?'/driver/profile':'/account/profile';
+  const [score,setScore]=useState<Record<string,any>>();
+  const level=score?.restricted||score?.serious||score?.serious_receipt_warning||score?.rating<60||score?.warning==='Seriously overdue'?'red':
+    score?.overdue>0||score?.rating<90||score?.warning==='Due soon'?'amber':'green';
+  const Indicator=level==='red'?CircleAlert:level==='amber'?AlertTriangle:ShieldCheck;
+  const flag=score?.warning==='Due soon'||score?.overdue>0?score?.warning:role==='supplier'?(level==='green'?'Good standing':level==='amber'?'Caution':'High risk'):score?.flag;
+  useEffect(()=>{
+    if(!['retailer','supplier'].includes(role))return;
+    let active=true;
+    const load=()=>apiRequest('/account/standing',{token}).then(data=>{if(active)setScore(data)}).catch(()=>{});
+    void load();
+    window.addEventListener('lenden-finance',load);window.addEventListener('focus',load);
+    return ()=>{active=false;window.removeEventListener('lenden-finance',load);window.removeEventListener('focus',load)};
+  },[token,role]);
   const [profile,setProfile]=useState<Profile>();
   const [file,setFile]=useState<File|null>(null);
   const [remove,setRemove]=useState(false);
   const [error,setError]=useState('');
+  const [settings,setSettings]=useState(false);
+  const [sharing,setSharing]=useState(false);
   const [saving,setSaving]=useState(false);
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -55,7 +74,7 @@ export function AccountBadge({role,token,email,shopId}:{role:string;token:string
     apiRequest<Profile>(path,{token}).then(p=>{if(live)setProfile(p);}).catch(()=>{if(live)setError('Unable to load profile.');});
     return ()=>{live=false;};
   },[token,path]);
-  const name=profile?.name || email;
+  const name=profile?.name || (email.includes("@demo.")?t(role):email);
   const initials=name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
   const photo=profile?.photo?'data:image/jpeg;base64,'+profile.photo:null;
   async function save(){
@@ -67,18 +86,44 @@ export function AccountBadge({role,token,email,shopId}:{role:string;token:string
     }catch(e){setError(e instanceof Error?e.message:'Try again.');}finally{setSaving(false);}
   }
   return <div className="nav-account account-badge">
-    <button type="button" className="avatar" aria-label={t('Edit profile photo')} onClick={()=>{
+    <button type="button" className="avatar" data-supplier={role==="supplier"} aria-label={t('Edit profile photo')} onClick={()=>{
       setRemove(false);setFile(null);if(profile)setError('');dialog.current?.showModal();
     }}>
       {photo?<img src={photo} alt={t('Profile photo')}/>:initials}
       <span><Camera size={13}/></span>
     </button>
-    <strong>{name}</strong>
-    <small>{t(role)}{profile?.business && profile.business!==name?' · '+profile.business:''}</small>
-    {email!==name && <small>{email}</small>}
+    <button className="profile-name" type="button" onClick={()=>{setFile(null);setRemove(false);dialog.current?.showModal()}}>
+      {name}{score && <span className="credit-tag" data-level={level}><Indicator size={15} aria-hidden/>{t(flag)} · {score.rating}/100</span>}</button>
+    {role!=='supplier' && role!=='retailer' && <small>{t(role)}</small>}
+    {email!==name && !email.includes("@demo.") && !email.endsWith("@lenden.test") && <small>{email}</small>}
     {role==='retailer' && shopId && <small>{t('Shop ID')} · {shopCode(shopId)}</small>}
     {createPortal(<dialog className="profile-dialog" ref={dialog} aria-label={t('Edit profile photo')}>
       <div className="desk-heading"><h3>{name}</h3><button disabled={saving} onClick={()=>dialog.current?.close()} aria-label={t('Close')}><X size={18}/></button></div>
+      {score && <div className="account-score" data-level={level}>
+        <div className="standing-head">
+          <Indicator size={25} aria-hidden/>
+          <div><strong>{t(role==='retailer'?'Credit standing':'Delivery standing')}</strong>
+          <p>{t(flag)}{score.warning!==flag && role==='retailer'?' · '+t(score.warning):''}</p></div>
+          <b>{score.rating}<small>/100</small></b>
+        </div>
+        <meter min="0" max="100" value={score.rating} aria-label={t('Account rating')}/>
+        {role==='supplier' && level!=='green' && <p>{t(score.warning)}</p>}
+        {role==='retailer' && <>
+          <p>{t('Outstanding')} {money(score.due)} · {t('Overdue')} {money(score.overdue)}</p>
+          {score.restricted && <p>{t('Credit paused. Prepayment and cash on delivery are available.')}</p>}
+          {score.serious && <p>{t('Verified receipt dispute')} · −50</p>}
+          {score.history.map((r:any)=><p key={r.order}><OrderLink id={r.order}>{r.invoice}</OrderLink> · {r.days} {t('days late')} · {r.points}</p>)}
+          <small>{t('On-time payments')} · {score.streak}/5 · {t('Earn up to 10 points. Late payments count for 180 days.')}</small>
+        </>}
+      </div>}
+      {['supplier','retailer'].includes(role)&&<details className="privacy-settings" onToggle={e=>setSettings(e.currentTarget.open)}>
+        <summary>{t('Notification settings')}</summary>
+        {settings&&<NoticeSettings token={token}/>}
+      </details>}
+      {role==='retailer' && shopId && <details className="privacy-settings" onToggle={e=>setSharing(e.currentTarget.open)}>
+        <summary>{t('Privacy & Data Sharing')}</summary>
+        {sharing && <RetailerPermissions token={token}/>}
+      </details>}
       <PhotoField existing={remove?null:photo} file={file} onChange={f=>{setFile(f);setRemove(!f);}}/>
       {remove && <p>{t('Your initials will appear instead.')}</p>}
       {error && <p role="alert">{t(error)}</p>}

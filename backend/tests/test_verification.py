@@ -101,6 +101,7 @@ def test_catalogue_inactive_empty_invalid_and_complete_details(demo):
         "supplier_reputation": {"business_id": lime.supplier_id, "business_name": "LenDen Demo Beverage Supply",
                                 "rating": 100, "flag": "green", "warning": "Good standing.",
                                 "categories": [], "serious_receipt_warning": False},
+        "advance_percent": 20, "credit_days": 14, "selling_label": None, "retail_price": None,
         "id": lime.id, "sku": "DEMO-LIME", "name": "Demo Lime Soda", "category": "Beverages",
         "name_bn": "লেবুর সোডা", "image_path": "/products/lime.webp",
         "brand_id": lime.brand_id, "brand": "LenDen Demo River Pop",
@@ -407,7 +408,7 @@ def test_database_constraints_and_seed_preserve_rows_and_relationships(demo):
     pending = next(item for item in client.get(RETAILER, headers=ra).json()["items"] if item["status"] == "pending")
     assert client.post(f"{RETAILER}/{pending['id']}/cancel", headers=ra).status_code == 200
     with Session(engine) as db, db.begin():
-        assert db.scalars(text("SELECT version_num FROM alembic_version")).all() == ["ledger_0007"]
+        assert db.scalars(text("SELECT version_num FROM alembic_version")).all() == ["activity_0019"]
         assert db.scalar(text("SELECT current_schema()")).startswith("lenden_test_")
         lime = product(demo, "DEMO-LIME")
         item = db.get(OrderItem, pending["items"][0]["id"])

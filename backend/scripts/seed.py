@@ -257,7 +257,11 @@ def main():
     if password.startswith("REPLACE_"):
         raise SystemExit("Replace the DEMO_PASSWORD placeholder in .env first.")
     with Session(get_engine()) as session, session.begin():
-        seed_demo(session, password)
+        if os.environ.get("LENDEN_CATALOGUE") == "market":
+            from scripts.market import market
+            market(session, password)
+        else:
+            seed_demo(session, password)
     print("LenDen demo records are ready. Previously seeded records were preserved.")
 
 

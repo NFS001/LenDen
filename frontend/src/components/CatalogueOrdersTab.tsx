@@ -1,3 +1,5 @@
+import {OrderLink} from './OrderSheet';
+import {methods, code, openSummary} from './orderTools';
 import { useEffect, useRef, useState } from "react";
 import {
   Search,
@@ -20,6 +22,7 @@ import { apiRequest, parseJwtPayload } from "../api";
 import { AisleFilterStrip } from "./AisleFilterStrip";
 
 interface Props {
+  focus?:string;
   token: string;
   role: string;
   view: 'catalogue' | 'cart' | 'orders';
@@ -39,10 +42,11 @@ interface CartItem {
   price?: number;
   offers?: { minimum_packs: number; percent_off: number }[];
   supplier?: string;
+  advance_percent?:number; credit_days?:number;
   image_path?: string | null;
 }
 
-export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, onPackCount }: Props) {
+export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLedger, onPackCount }: Props) {
   const { lang, t } = useLocale();
   const [offerIdx, setOfferIdx] = useState(0);
   const [offerPaused, setOfferPaused] = useState(false);
@@ -77,7 +81,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
   const [loading, setLoading] = useState(true);
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(focus||"");
   const [category, setCategory] = useState("");
   const [availableOnly, setAvailableOnly] = useState(false);
 
@@ -185,14 +189,21 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
     return () => { orderRequest.current++; detailRequest.current++; };
   }, [token, role, orderGroup, orderPage, view]);
 
+  const cartProducts=cart.map(row=>row.product_id).filter(Boolean).join(',');
   useEffect(() => {
     if (view !== 'cart' || role !== 'retailer') return;
     let active = true;
+    for(const id of cartProducts.split(',').filter(Boolean)){
+      apiRequest('/catalogue/products/'+id,{token}).then(p=>{
+        if(active)setCart(old=>old.map(line=>line.product_id===p.id?{...line,
+          offers:p.offers,price:Number(p.price_per_pack),minimum:p.minimum_packs,maximum:p.available_packs}:line));
+      }).catch(e=>{if(active)setErr(e.message)});
+    }
     apiRequest('/retailer/recommendations', {token}).then(recs => {
       if (active) setRecommendations(Array.isArray(recs) ? recs : recs.items || []);
     }).catch(() => { if (active) setRecommendations([]); });
     return () => { active = false; };
-  }, [token, role, view]);
+  }, [token, role, view,cartProducts]);
 
   useEffect(() => {
     let active = true;
@@ -239,7 +250,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
           maximum: p.available_packs,
           price: Number(p.price_per_pack),
           offers: p.offers,
-          supplier: p.supplier,
+          supplier: p.supplier, advance_percent:p.advance_percent, credit_days:p.credit_days,
           image_path: p.image_path,
           quantity: Math.max(
             p.minimum_packs,
@@ -277,7 +288,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
           ),
           price: Number(product.price_per_pack),
           offers: product.offers,
-          supplier: product.supplier,
+          supplier: product.supplier, advance_percent:product.advance_percent, credit_days:product.credit_days,
           image_path: product.image_path,
         },
       ]);
@@ -292,12 +303,13 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
         .filter((o) => row.quantity >= o.minimum_packs)
         .map((o) => Number(o.percent_off)),
     );
-    const unitPrice = Math.round((row.price || 0) * (100 - discount)) / 100;
+    const unitPrice = Math.round(Math.round((row.price||0)*100) * (10000-Math.round(discount*100)) / 10000) / 100;
     return { discount, unitPrice, total: unitPrice * row.quantity };
   }
   const subtotal = cart.reduce((sum, row) => sum + linePricing(row).total, 0);
 
   const [placing, setPlacing] = useState(false);
+  const [paymentMethod,chooseMethod]=useState("cod");
   const checkout = useRef({ items: "", id: "" });
   const retryKey = cartKey && cartKey + "_request";
   async function placeOrder() {
@@ -306,12 +318,11 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
     setErr(null);
     setMsg(null);
     try {
-      const items = cart.map((c) =>
-        c.recommendation_id
+      const items = cart.map((c) => ({expected_unit_price:linePricing(c).unitPrice.toFixed(2),
+        ...(c.recommendation_id
           ? { recommendation_id: c.recommendation_id, quantity: c.quantity }
-          : { product_id: c.product_id, quantity: c.quantity },
-      );
-      const key = JSON.stringify(items);
+          : { product_id: c.product_id, quantity: c.quantity })}));
+      const key = JSON.stringify([items,paymentMethod]);
       if (checkout.current.items !== key) {
         let previous;
         try {
@@ -332,7 +343,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
         method: "POST",
         token,
         body: JSON.stringify({
-          request_id: checkout.current.id,
+          request_id: checkout.current.id, payment_method: paymentMethod,
           items,
         }),
       });
@@ -341,7 +352,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
         t(
           "Created {} order(s): {}",
           created.length,
-          created.map((o: any) => "#" + o.id).join(", "),
+          created.map((o: any) => [code(o.id),o.supplier_name].filter(Boolean).join(" · ")).join(", "),
         ), "orders",
       );
       checkout.current = { items: "", id: "" };
@@ -427,7 +438,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
         body: JSON.stringify({ items }),
       });
       setSelectedOrder(updated);
-      setMsg(t("Order #{} updated.", selectedOrder.id));
+      setMsg(t("{} updated.", code(selectedOrder.id)));
       loadRetailerData();
     } catch (e: any) {
       setErr(e.message);
@@ -447,7 +458,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
         },
       );
       setSelectedOrder(updated);
-      setMsg(t("Order #{} cancelled.", selectedOrder.id));
+      setMsg(t("{} cancelled.", code(selectedOrder.id)));
       loadRetailerData();
     } catch (e: any) {
       setErr(e.message);
@@ -493,9 +504,9 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
   const currentSpotlight = activeOffers.length > 0 ? activeOffers[offerIdx % activeOffers.length] : null;
 
   function offerPoster(sku: string, fallback?: string | null) {
-    if (sku.startsWith("DEMO-RIN")) return "/products/offer-rin.jpg";
-    if (sku === "DEMO-POTATA") return "/products/offer-potata.jpg";
-    if (sku === "DEMO-LIME") return "/products/offer-lime.jpg";
+    if (sku.startsWith("LD-RIN")) return "/products/offer-rin.jpg";
+    if (sku === "LD-POTATA") return "/products/offer-potata.jpg";
+    if (sku === "LD-LIME") return "/products/offer-lime.jpg";
     return fallback || "/products/offer-lime.jpg";
   }
 
@@ -669,7 +680,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
                   {Number(so.percent_off)}% {t("off")}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-white/15 text-[#fffae8] text-xs font-medium">
-                  {so.minimum_packs}+ {t("packs")}
+                  {so.target_areas?.length ? t("Local offer")+" · " : ""}{so.minimum_packs}+ {t("packs")}
                 </span>
                 <span className="text-xs text-[#dbe7d8] font-mono">{so.code}</span>
               </div>
@@ -788,7 +799,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
                   </p>
                   {p.offers.map((o: any) => (
                     <small key={o.code} className="deal">
-                      {o.minimum_packs}+ {t("packs")} · {Number(o.percent_off)}% {t("off")}
+                      {o.label} · {o.target_areas?.length ? t("Local offer")+" · " : ""}{o.minimum_packs}+ {t("packs")} · {Number(o.percent_off)}% {t("off")}
                     </small>
                   ))}
                   {timing?.label && (
@@ -812,6 +823,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
                       <strong>{money(offerPrice)} <small>/ {t("pack")}</small></strong>
                       {bestOffer && <s>{money(basePrice)}</s>}
                     </div>
+                    {p.retail_price && <p className="retail-price">{t('Suggested retail')} · {money(Number(p.retail_price))} / {t(p.selling_label)}</p>}
                     <p>{p.minimum_packs === 1 ? t("Minimum 1 pack") : t("Minimum {} packs", p.minimum_packs)}</p>
                     <p>{p.available_packs === 1 ? t("1 pack available") : t("{} packs available", p.available_packs)}</p>
                   </div>
@@ -838,9 +850,9 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
             );
           })}
       </div>
-      {products.some((p) => p.sku.startsWith("DEMO-")) && (
+      {products.some((p) => p.image_path) && (
         <p className="photo-credit">
-          {t("Demo catalogue · sample prices")} ·{" "}
+
           <a href="/products/credits.html" target="_blank" rel="noreferrer">
             {t("Photo credits")}
           </a>
@@ -986,10 +998,16 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
             {cart.length > 0 && <div className="checkout-summary">
               <h3>{t('Order summary')}</h3>
               {[...groups].map(([supplier,indices])=><p key={supplier}>
-                <span>{supplier}</span>
+                <span>{supplier}
+                  {paymentMethod.startsWith("advance") && cart[indices[0]].advance_percent && <small className="block">{t("Advance")} · {cart[indices[0]].advance_percent}%</small>}
+                  {paymentMethod.includes("credit") && cart[indices[0]].credit_days && <small className="block">{t("Payment due {} days after invoice",cart[indices[0]].credit_days)}</small>}
+                </span>
                 <strong>{money(indices.reduce((sum,i)=>sum+linePricing(cart[i]).total,0))}</strong>
               </p>)}
               <p className="checkout-total"><strong>{t("Subtotal")}</strong><strong>{money(subtotal)}</strong></p>
+              <div className="terms-choice"><label>{t("Payment terms")}
+                <select value={paymentMethod} onChange={e=>chooseMethod(e.target.value)}>{Object.entries(methods).filter(([k])=>k!=="flex").map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}</select>
+                </label><small>{t(paymentMethod==="cod"?"Pay your driver when the order arrives.":paymentMethod==="credit"?"Pay by the invoice deadline.":"Pay each supplier after they confirm your order.")}</small></div>
               <button disabled={placing} onClick={placeOrder} className="add">
                 <ShoppingBasket size={17}/>{placing ? t('Placing Order...') : t('Place order')} · {money(subtotal)}
               </button>
@@ -1103,14 +1121,14 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
                     <button className="order-summary" aria-expanded={isSelected}
                       onClick={()=>{
                         if (isSelected) {detailRequest.current++; setSelectedOrder(null);}
-                        else void openOrder(o.id);
+                        else {void openOrder(o.id);openSummary(o.id);}
                       }}>
                       <span className="order-identity">
-                        <strong>{t('Order #')}{o.id}</strong>
+                        <strong>{code(o.id)}</strong>
                         <small>{new Date(o.created_at).toLocaleDateString(lang==='bn'?'bn-BD':'en-GB',{day:'numeric',month:'short',year:'numeric'})}</small>
                       </span>
                       <span className="order-products">
-                        <strong>{filterData.suppliers.find(s=>s.id===o.supplier_id)?.name || t('Supplier #{}',o.supplier_id)}</strong>
+                        <strong>{o.supplier_name || filterData.suppliers.find(s=>s.id===o.supplier_id)?.name || t("Supplier")}</strong>
                         <small>{o.items.map((item:any)=>item.product_name).join(', ')}</small>
                       </span>
                       <span className={'order-status '+badgeStyle}>{statusLabel(o.status)}</span>
@@ -1122,8 +1140,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
                 <div className="flex flex-wrap justify-between items-center gap-3">
                   <span className="text-sm font-semibold">
                     {" "}
-                    {t("Order #")}
-                    {selectedOrder.id} {o.expected_delivery && ' · '+t('Expected delivery')+' '+o.expected_delivery}
+                    <OrderLink id={o.id}/> {o.expected_delivery && ' · '+t('Expected delivery')+' '+o.expected_delivery}
                   </span>
                   <button className="language" onClick={()=>openLedger(o.id)}>{t('Ledger & payments')}</button>
                   <button className="language" onClick={buyAgain}>
@@ -1237,7 +1254,7 @@ export function CatalogueOrdersTab({ token, role, view, navigate, openLedger, on
                       {" "}
                       {t("Stage:")}{" "}
                       <span className="font-medium">
-                        {statusLabel((deliveryInfo.stage || "not_dispatched").replaceAll("_"," "))}
+                        {deliveryInfo.receipt_state==="confirmed"?t("Delivered"):deliveryInfo.receipt_state==="ready"?t("Delivered · awaiting confirmation"):statusLabel((deliveryInfo.stage || "not_dispatched").replaceAll("_"," "))}
                       </span>
                       {deliveryInfo.proof?.driver_reference
                         ? ` • Driver: ${deliveryInfo.proof.driver_reference}`

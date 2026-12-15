@@ -132,7 +132,12 @@ def create_promotion(product_id: PathID, data: PromotionFields, session: Databas
     product = owned_product(session, supplier.id, product_id)
     if data.expires_at <= datetime.now(timezone.utc):
         raise HTTPException(422, "Promotion expiry must be in the future")
-    offer = Offer(product_id=product.id, **data.model_dump())
+    now = datetime.now(timezone.utc)
+    if data.starts_at and data.starts_at >= data.expires_at:
+        raise HTTPException(422, "The offer must end after it starts.")
+    values = data.model_dump()
+    values["starts_at"] = max(data.starts_at or now, now)
+    offer = Offer(product_id=product.id, **values)
     session.add(offer)
     save(session, "Promotion code already exists for this product")
     return offer
@@ -154,7 +159,23 @@ def update_promotion(
         raise HTTPException(404, "Promotion not found")
     if data.expires_at <= datetime.now(timezone.utc):
         raise HTTPException(422, "Promotion expiry must be in the future")
-    for key, value in data.model_dump().items():
+    now = datetime.now(timezone.utc)
+    values = data.model_dump(exclude_unset=True)
+    start = values.get("starts_at", offer.starts_at)
+    if not offer.target_areas and data.target_areas and (not offer.starts_at or offer.starts_at <= now):
+        raise HTTPException(409, "Create a new area offer to keep this promotion's order history separate.")
+    if offer.target_areas and offer.expires_at <= now:
+        raise HTTPException(409, "This campaign has ended. Create a new offer.")
+    if offer.starts_at and offer.starts_at <= now and offer.target_areas:
+        if any(getattr(offer, k) != v for k, v in values.items() if k != "expires_at"):
+            raise HTTPException(409, "This area campaign has started. Only its end date can change.")
+    elif "starts_at" in values and start != offer.starts_at:
+        if offer.starts_at and offer.starts_at <= now:
+            raise HTTPException(409, "The start of a running campaign cannot change.")
+        start = values["starts_at"] = max(start or now, now)
+    if start and start >= data.expires_at:
+        raise HTTPException(422, "The offer must end after it starts.")
+    for key, value in values.items():
         setattr(offer, key, value)
     save(session, "Promotion code already exists for this product")
     return offer
@@ -168,6 +189,10 @@ def delete_promotion(product_id: PathID, offer_id: PathID, session: Database, su
     offer = session.scalar(select(Offer).filter_by(id=offer_id, product_id=product.id).with_for_update())
     if offer is None:
         raise HTTPException(404, "Promotion not found")
-    session.delete(offer)
+    if offer.target_areas and offer.starts_at and offer.starts_at <= datetime.now(timezone.utc):
+        # Retain historical results when a published campaign is stopped.
+        offer.expires_at = min(offer.expires_at, datetime.now(timezone.utc))
+    else:
+        session.delete(offer)
     session.commit()
     return None

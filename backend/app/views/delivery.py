@@ -34,6 +34,7 @@ class ProofView(ProofInput):
 
 
 class DeliveryView(BaseModel):
+    receipt_state: str
     order_id: int
     stage: str
     proof: ProofView | None

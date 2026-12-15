@@ -15,7 +15,7 @@ def today():
 
 def reserve(session, supplier_id, driver_id, day, packs, plan_id=None):
     driver = session.scalar(select(FleetDriver).filter_by(id=driver_id, supplier_id=supplier_id,
-                            status="approved").with_for_update())
+                            status="approved", suspended=False).with_for_update())
     if not driver or not driver.password_hash or (driver.is_sample and registration_mode() != "demo"):
         raise HTTPException(404, "Approved driver not found.")
     if not driver.available or driver.expires < max(day, today()) or day < today():
@@ -38,7 +38,7 @@ def fleet_snapshot(session, supplier, orders):
             DeliveryPlan.delivery_date >= today())):
         busy.setdefault(key, []).append(day)
     drivers = [dict(id=d.id, name=d.name or ("•••• " + d.phone[-4:]), vehicle=d.vehicle, plate=d.plate,
-                    status=d.status, available=d.available and bool(d.password_hash), activation=not d.password_hash,
+                    status=d.status, available=not d.suspended and d.available and bool(d.password_hash), activation=not d.password_hash,
                     phone=d.phone[3:] if d.is_sample else None, capacity=d.capacity, expires=d.expires,
                     reason=d.reason, sample=d.is_sample, booked=busy.get(d.id, [])) for d in rows]
     routes = suggest(orders, drivers)

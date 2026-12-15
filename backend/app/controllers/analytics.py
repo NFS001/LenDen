@@ -25,6 +25,12 @@ CategoryFilter = Annotated[str | None, Query(max_length=80)]
 AreaName = Annotated[str, Path(min_length=1, max_length=100)]
 
 
+@router.get("/locations/neighbourhoods")
+def neighbourhoods():
+    from app.services.neighbourhoods import DHAKA_AREAS
+    return DHAKA_AREAS
+
+
 @router.get("/retailer/analytics/permissions", response_model=list[AnalyticsPermissionView])
 def list_permissions(session: Database, retailer: Retailer):
     return service.list_permissions(session, retailer)
@@ -79,3 +85,9 @@ def list_shops(session: Database, supplier: Supplier):
 @router.get("/supplier/analytics/shops/{retailer_id}", response_model=PermittedShopDetail)
 def shop_detail(retailer_id: PathID, session: Database, supplier: Supplier):
     return service.permitted_shop_detail(session, supplier, retailer_id)
+
+
+@router.get("/supplier/analytics/campaigns/{offer_id}")
+def campaign_performance(offer_id: PathID, session: Database, supplier: Supplier):
+    from app.services.campaigns import campaign_report
+    return campaign_report(session, supplier, offer_id)

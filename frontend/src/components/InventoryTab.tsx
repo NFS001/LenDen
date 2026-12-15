@@ -5,19 +5,25 @@ import { useLocale } from '../locale';
 import { useEffect, useState } from 'react';
 import { Package, Search, RotateCw, ShoppingBag, Plus, Minus, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { apiRequest } from '../api';
+import { code, methods } from './orderTools';
 import { StockEntry } from './StockEntry';
 import { DeliveryReceipts } from './DeliveryReceipts';
 import { AisleFilterStrip } from './AisleFilterStrip';
 
 interface Props {
+  focus?:string;
   token: string;
 }
 
-export function InventoryTab({ token }: Props) {
+export function InventoryTab({ focus, token }: Props) {
   const { t, lang } = useLocale();
   const [items, setItems] = useState<any[]>([]);
+  useEffect(()=>{
+    if(focus)document.getElementById('stock-'+focus)?.scrollIntoView({block:'center'});
+  },[focus,items.length]);
   const [loadingItems, setLoadingItems] = useState(false);
   const [qtyByItem, setQtyByItem] = useState<Record<number, Amount>>({});
+  const [restockTerms,setRestockTerms]=useState("cod");
   const [search, setSearch] = useState('');
   const [busyItem, setBusyItem] = useState<number | null>(null);
   const [notice, setNotice] = useState<{id:number; text:string; error?:boolean} | null>(null);
@@ -55,6 +61,9 @@ export function InventoryTab({ token }: Props) {
 
   useEffect(() => {
     loadInventory();
+    const reload = () => void loadInventory();
+    window.addEventListener('lenden-stock', reload);
+    return () => window.removeEventListener('lenden-stock', reload);
   }, [token, lang]);
 
   async function recordMovement(item: any, amount: Amount, kind: 'sales' | 'damage') {
@@ -87,12 +96,12 @@ export function InventoryTab({ token }: Props) {
         method: 'POST',
         token,
         body: JSON.stringify({
-          request_id: crypto.randomUUID(),
+          request_id: crypto.randomUUID(), payment_method:restockTerms,
           items: [{ product_id: alert.product_id, quantity: chosenPacks }],
         }),
       });
       const created = Array.isArray(res) ? res : res.orders || [res];
-      const orderIds = created.map((o: any) => `#${o.id}`).join(', ');
+      const orderIds = created.map((o: any) => code(o.id)).join(', ');
       setMsg(t("Placed order {} for {} pack(s) of {}.", orderIds, chosenPacks, productName));
       loadInventory();
     } catch (e: any) {
@@ -114,7 +123,7 @@ export function InventoryTab({ token }: Props) {
   });
 
   return (
-    <div className="stock-room space-y-5">
+    <div className="stock-room space-y-3">
       <div className="stock-heading">
         <div>
           <h2>{t('Inventory & receipts')}</h2>
@@ -124,13 +133,45 @@ export function InventoryTab({ token }: Props) {
           <button className="stock-refresh" aria-label={t('Refresh Inventory')} disabled={loadingItems} onClick={()=>{void loadInventory(); setDeliveryRefresh(r=>r+1)}}>
             <RotateCw size={17} className={loadingItems ? 'animate-spin' : ''}/>
           </button>
-          <button className="stock-primary" onClick={()=>document.getElementById('stock-entry')?.scrollIntoView({block:'start'})}>
-            <Plus size={17}/>{t('Stock entry')}
-          </button>
+
         </div>
       </div>
       {err && <p role="alert" className="text-red-800">{err}</p>}
       {msg && <p role="status" className="text-emerald-800">{msg}</p>}
+      <div id="stock-entry">
+        <StockEntry token={token} items={items} refresh={loadInventory}/>
+      </div>
+
+      <div className="stock-sheet bg-white border border-slate-200">
+        <div className="stock-tools">
+          <label><Search size={17}/><input type="search" value={search} onChange={e=>setSearch(e.target.value)}
+            placeholder={t('Search products or SKU')} aria-label={t('Search products or SKU')}/></label>
+          <span>{t('{} shown',filteredItems.length)}</span>
+        </div>
+        <details className="stock-filter">
+          <summary>{t('Filter by category or brand')} {invCategory || invBrand ? ' · '+(invCategory || catalogBrands.find(b=>String(b.id)===invBrand)?.name || invBrand) : ''}</summary>
+        <AisleFilterStrip
+          categories={invCategories}
+          brands={catalogBrands}
+          selectedCategory={invCategory}
+          selectedBrand={invBrand}
+          hasOtherFilters={Boolean(search)}
+          onSelectCategory={(cat) => {
+            setInvBrand('');
+            setInvCategory(cat);
+          }}
+          onSelectBrand={(brandKey) => {
+            setInvCategory('');
+            setInvBrand(brandKey);
+          }}
+          onClear={(jumpToResults) => {
+            if (jumpToResults) document.querySelector<HTMLDetailsElement>('.stock-filter')?.removeAttribute('open');
+            setSearch('');
+            setInvCategory('');
+            setInvBrand('');
+          }}
+        />
+        </details>
       <details className="stock-restock">
         <summary>
           {alerts.length ? <AlertTriangle size={18}/> : <CheckCircle2 size={18}/>}
@@ -143,6 +184,11 @@ export function InventoryTab({ token }: Props) {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-3">
+            <label className="restock-terms md:col-span-2">{t('Payment terms')}
+              <select value={restockTerms} onChange={e=>setRestockTerms(e.target.value)}>
+                {Object.entries(methods).filter(([key])=>key!=='flex').map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}
+              </select>
+            </label>
             {alerts.map((a) => {
               const matched = items.find((it) => it.item_id === a.item_id);
               const productName = matched?.displayName || t("Product #{}", a.product_id);
@@ -211,36 +257,6 @@ export function InventoryTab({ token }: Props) {
           </div>
         )}
       </details>
-      <div className="stock-sheet bg-white border border-slate-200">
-        <div className="stock-tools">
-          <label><Search size={17}/><input type="search" value={search} onChange={e=>setSearch(e.target.value)}
-            placeholder={t('Search products or SKU')} aria-label={t('Search products or SKU')}/></label>
-          <span>{t('{} shown',filteredItems.length)}</span>
-        </div>
-        <details className="stock-filter">
-          <summary>{t('Filter by category or brand')} {invCategory || invBrand ? ' · '+(invCategory || catalogBrands.find(b=>String(b.id)===invBrand)?.name || invBrand) : ''}</summary>
-        <AisleFilterStrip
-          categories={invCategories}
-          brands={catalogBrands}
-          selectedCategory={invCategory}
-          selectedBrand={invBrand}
-          hasOtherFilters={Boolean(search)}
-          onSelectCategory={(cat) => {
-            setInvBrand('');
-            setInvCategory(cat);
-          }}
-          onSelectBrand={(brandKey) => {
-            setInvCategory('');
-            setInvBrand(brandKey);
-          }}
-          onClear={(jumpToResults) => {
-            if (jumpToResults) document.querySelector<HTMLDetailsElement>('.stock-filter')?.removeAttribute('open');
-            setSearch('');
-            setInvCategory('');
-            setInvBrand('');
-          }}
-        />
-        </details>
         <div className="stock-columns" aria-hidden="true">
           <span>{t('Product')}</span><span>{t('On Hand')}</span><span>{t('Quantity')}</span><span>{t('Record movement')}</span>
         </div>
@@ -253,13 +269,13 @@ export function InventoryTab({ token }: Props) {
           const disabled = !qty || qty > it.quantity || busyItem !== null;
           const issue = !qty ? t(it.unit==='piece' || amount.small ? 'Enter a positive whole number.' : 'Enter a positive amount with up to 3 decimals.')
             : qty>it.quantity && it.quantity>0 ? t('Not enough stock.') : '';
-          return <div key={id} className="stock-line">
+          return <div key={id} id={'stock-'+id} data-focus={String(id)===focus} className="stock-line" >
             <div className="stock-product">
               {it.image_path ? <img alt="" src={it.image_path}/> : <Package size={26}/>}
               <div><strong>{it.displayName}</strong><small>{it.sku || t('Store product')} {it.pack_label && ' · '+it.pack_label}</small></div>
             </div>
             <div className="stock-count">
-              <strong>{it.quantity} {t(unitLabel(it.unit))}</strong>
+              <strong>{it.quantity} {t(it.selling_label || unitLabel(it.unit))}</strong>
               {(!it.quantity || low) && <small>{t(it.quantity ? 'Restock needed' : 'Out of stock')}</small>}
             </div>
             <StockAmount amount={amount} unit={it.unit} label={t('Quantity')+' · '+it.displayName}
@@ -273,10 +289,6 @@ export function InventoryTab({ token }: Props) {
         })}
         {!filteredItems.length && <p className="p-5 text-sm" role="status">{loadingItems ? t('Loading...') : items.length ? t('No matching products. Clear your search or filters.') : t('No inventory items yet. Receive a delivered order line below to add stock to your store.')}</p>}
       </div>
-      <div id="stock-entry">
-        <StockEntry token={token} items={items} refresh={loadInventory}/>
-      </div>
-
       <DeliveryReceipts token={token} refresh={loadInventory} revision={deliveryRefresh}/>
     </div>
   );

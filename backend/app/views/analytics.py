@@ -24,11 +24,14 @@ class AnalyticsPermissionView(BaseModel):
 class AreaDemandBucket(BaseModel):
     area: str
     suppressed: bool
+    centre: tuple[float, float] | None = None
     suppression_reason: str | None = None
     distinct_shop_count: int | None = None
     total_units_sold: int | None = None
     movement_count: int | None = None
     intensity: float | None = None
+    previous_units: int | None = None
+    daily: dict[date, int] = {}
 
 
 class HeatmapResponse(BaseModel):

@@ -2,7 +2,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from app.services.neighbourhoods import DHAKA_AREAS, canonical
+from pydantic import field_validator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 
 def label(length):
@@ -43,6 +44,17 @@ class ProductResult(ProductFields):
 
 
 class PromotionFields(BaseModel):
+    target_areas: list[str] = Field(default_factory=list, max_length=12)
+    starts_at: AwareDatetime | None = None
+
+    @field_validator("target_areas")
+    @classmethod
+    def validate_areas(cls, values):
+        areas = list(dict.fromkeys(canonical(value) for value in values))
+        if any(area not in DHAKA_AREAS for area in areas):
+            raise ValueError("Choose supported neighbourhoods.")
+        return areas
+
     model_config = ConfigDict(extra="forbid")
     code: Annotated[str, label(64)]
     label: Annotated[str, label(100)]
@@ -52,6 +64,8 @@ class PromotionFields(BaseModel):
 
 
 class OfferManageView(BaseModel):
+    target_areas: list[str]
+    starts_at: datetime | None
     model_config = ConfigDict(from_attributes=True)
     id: int
     code: str

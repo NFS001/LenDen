@@ -22,6 +22,7 @@ PROVIDER = "lenden-simulator"
 
 class Charge(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    channel: Literal["bKash","Nagad","Rocket","Visa","Mastercard"] = "bKash"
     request_id: UUID
     amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
     phase: Literal["advance", "balance"]
@@ -56,7 +57,7 @@ def simulated_records(session, order):
 
 
 def release(session, order, invoice):
-    if registration_mode() != "demo" or not complete(session, order, invoice):
+    if order.cash.get("review") or registration_mode() != "demo" or not complete(session, order, invoice):
         return
     payments = [p for p in simulated_records(session, order) if p.confirmation_status == "test_confirmed"]
     if sum(p.amount for p in payments) > invoice.net_total - invoice.paid_amount:
@@ -82,10 +83,19 @@ def summary(session, order):
             phase = "balance"
         elif not invoice and not paid and order.delivery_stage == "not_dispatched" and order.status != "replacement_pending":
             phase = "advance"
-    return dict(simulation=True, order_id=order.id, phase=phase,
-                deadline=invoice.due_date if invoice else None, remaining=0 if closed else due,
+    target = total if order.payment_method == "online" else (total * order.advance_percent / 100).quantize(Decimal("0.01"))
+    if order.payment_method != "flex":
+        if phase == "advance" and (order.status == "pending" or order.payment_method in ("cod","credit")):
+            phase = None
+        if phase == "balance" and order.payment_method not in ("advance_credit","credit"):
+            phase = None
+    cash_paid = Decimal(order.cash["retailer"]) if order.cash.get("matched") else Decimal(0)
+    return dict(method=order.payment_method, cash=order.cash, target=target, paid=paid, cash_paid=cash_paid,
+                cash_due=due if order.payment_method in ("cod","advance_cod") and not closed else None,
+                simulation=True, order_id=order.id, phase=phase,
+                deadline=invoice.due_date if invoice else None, remaining=0 if closed else max(Decimal(0),due-cash_paid),
                 review=bool((invoice and not ready) or paid > total or (closed and paid)),
-                payments=[dict(reference=p.payment_reference, amount=p.amount, phase=p.payment_phase,
+                payments=[dict(channel=p.channel, reference=p.payment_reference, amount=p.amount, phase=p.payment_phase,
                     status="Failed" if p.confirmation_status == "failed" else
                     "Released" if p.reconciled_at else "Refund pending" if closed else "Held")
                     for p in records])
@@ -105,17 +115,21 @@ def pay(order_id: PathID, data: Charge, session: Database, retailer: Retailer):
     previous = session.scalar(select(PaymentRecord).filter_by(payment_reference=reference))
     status = "test_confirmed" if data.outcome == "success" else "failed"
     if previous:
+        if previous.channel and previous.channel != data.channel:
+            raise HTTPException(409, "Payment channel changed.")
         if (previous.provider, previous.is_test, previous.amount, previous.payment_phase,
             previous.confirmation_status) != (PROVIDER, True, data.amount, data.phase, status):
             raise HTTPException(409, "Request already processed with different details.")
         return summary(session, order)
     invoice = session.scalar(select(Invoice).filter_by(supplier_order_id=order.id).with_for_update())
     state = summary(session, order)
+    if data.phase == "advance" and order.payment_method != "flex" and data.amount != state["target"]:
+        raise HTTPException(409, "Pay the confirmed advance amount.")
     if state["phase"] != data.phase or data.amount > state["remaining"]:
         raise HTTPException(409, "Check the order stage and remaining amount.")
     session.add(PaymentRecord(supplier_order_id=order.id, retailer_id=order.retailer_id,
         supplier_id=order.supplier_id, provider=PROVIDER, payment_reference=reference,
-        amount=data.amount, currency="BDT", payment_phase=data.phase, is_test=True,
+        channel=data.channel, amount=data.amount, currency="BDT", payment_phase=data.phase, is_test=True,
         confirmation_status=status, confirmed_at=datetime.now(UTC) if status=="test_confirmed" else None))
     session.flush()
     release(session, order, invoice)

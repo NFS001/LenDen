@@ -1,0 +1,32 @@
+.insight-box,.campaign-dialog,.campaign-form{background:#fffef9;border:1px solid #d5decc;color:#174733;border-radius:16px;padding:18px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);font-size:14px;min-width:0}
+.campaign-dialog{margin:auto;width:min(540px,94vw);max-height:90dvh;overflow:auto}
+.campaign-dialog:not([open]){display:none}
+.campaign-dialog::backdrop{background:#102d2180}
+.campaign-dialog .campaign-form{padding:0;border:none}
+.insight-box header,.campaign-dialog header,.existing-offer,.sales-plot>div,.target-list,.compare-row,.period-choices{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.insight-box header,.campaign-dialog header,.sales-plot>div{justify-content:space-between}
+.insight-box h3,.campaign-dialog h3{font-size:19px;font-weight:650}
+.insight-box p,.campaign-form p{color:#526557;font-size:13px;line-height:1.55}
+.campaign-form [role=alert]{color:#9e391f}
+.campaign-form [role=status]{color:#195932;background:#e3f2df;padding:10px;border-radius:9px}
+.campaign-form label,.campaign-form legend{display:grid;gap:4px;font-size:13px;font-weight:600;min-width:0}
+.campaign-form fieldset{min-width:0}
+.campaign-form :is(input,select),.insight-box select{min-width:0;width:100%;max-width:100%;border:1px solid #bdcdbd;background:#fff;border-radius:9px;font-size:14px;padding:8px;height:40px;font-weight:400}
+.campaign-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.target-list{margin-top:6px;gap:5px}
+.target-list button,.period-choices button,.outline-act,.compare-row button,.existing-offer button,.campaign-dialog header button{border:1px solid #cfdacb;background:#fffef9;padding:7px 10px;border-radius:9px;font-weight:550;font-size:13px}
+.target-list button[aria-pressed=true],.period-choices button:hover,.publish-offer{background:#154c37;color:white;border-color:#154c37}
+.publish-offer{padding:11px 16px;border-radius:10px;font-weight:600}
+.demand-frame aside>.publish-offer{margin:0 0 15px;width:100%}
+.existing-offer span{flex:1 1 160px}
+.campaign-form fieldset:disabled{opacity:.72}
+.sales-insight{border-left:3px solid #447557;padding:8px 13px;background:#eff4e8}
+.compare-row select{width:auto}
+.sales-plot svg{width:100%;height:auto;touch-action:pan-y}
+.sales-plot>div{font-size:12px}
+.sales-plot input[type=range]{height:16px;padding:0;width:100%;accent-color:#165339}
+.sales-scroll{overflow:auto}
+.sales-scroll table{width:100%;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.sales-scroll :is(th,td){padding:10px 8px;border-bottom:1px solid #e1e6dc;text-align:right}
+.sales-scroll th:first-child{text-align:left}
+@media(max-width:600px){.campaign-form,.insight-box{padding:12px}.campaign-fields{grid-template-columns:1fr}.sales-plot>div b{order:3;width:100%;text-align:center}.period-choices button{padding:7px}.sales-plot svg{min-height:80px}}

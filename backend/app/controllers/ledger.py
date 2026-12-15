@@ -146,7 +146,8 @@ def ledger_page(
     total = 0
     balances = defaultdict(lambda: ZERO)
     for invoice in session.scalars(query.order_by(Invoice.id.desc())):
-        facts = ledger.financials(session, invoice)
+        from app.services.standing import projected
+        facts = projected(session, invoice)
         if overdue is not None and bool(facts["overdue_amount"]) != overdue:
             continue
         balances[getattr(invoice, partner.key)] += facts["outstanding"]
@@ -163,7 +164,8 @@ def ledger_page(
 
 @router.get("/ledger/{invoice_id}", response_model=CreditEntry)
 def ledger_detail(invoice_id: PathID, session: Database, actor: Trader):
-    return ledger.financials(session, owned_invoice(session, actor, invoice_id))
+    from app.services.standing import projected
+    return projected(session, owned_invoice(session, actor, invoice_id))
 
 
 @router.post(

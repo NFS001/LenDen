@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.core import Business, Order
 from app.models.ledger import LateIncident
-from scripts.seed import seed_demo
+
 
 
 def test_upgrade_preserves_base_and_legacy_invoices(demo):
@@ -27,7 +27,14 @@ def test_upgrade_preserves_base_and_legacy_invoices(demo):
             config.attributes["connection"] = conn
             command.upgrade(config, "profile_photos_0015")
             with Session(conn) as session, session.begin():
-                seed_demo(session, password)
+                # Insert against the historical columns, before payment terms exist.
+                session.execute(text("""insert into businesses
+                    (name,email,password_hash,role,verified,allows_pending_edits,allows_pending_cancellations)
+                    values ('Shop','shop@example.org','disabled','retailer',true,true,true),
+                           ('Supply','supply@example.org','disabled','supplier',true,true,true)"""))
+                session.execute(text("""insert into orders
+                    (retailer_id,supplier_id,request_id,request_hash,status,delivery_stage)
+                    values (1,2,:key,'fixture','pending','not_dispatched')"""), {"key":uuid4()})
                 orders = session.execute(select(Order.id, Order.status).order_by(Order.id)).all()
                 accounts = session.scalars(select(Business.id).order_by(Business.id)).all()
             command.upgrade(config, "module3_invoicing_0006")
@@ -40,7 +47,7 @@ def test_upgrade_preserves_base_and_legacy_invoices(demo):
             )
             conn.commit()
             command.upgrade(config, "head")
-            assert conn.scalar(text("select version_num from alembic_version")) == "ledger_0007"
+            assert conn.scalar(text("select version_num from alembic_version")) == "activity_0019"
             assert conn.execute(select(Order.id, Order.status).order_by(Order.id)).all() == orders
             assert conn.scalars(select(Business.id).order_by(Business.id)).all() == accounts
             assert (

@@ -39,10 +39,11 @@ def assign(session, order_id, admin, agent_id):
     stop = session.scalar(select(DeliveryStop).where(DeliveryStop.order_id == order_id))
     if not stop:
         raise HTTPException(409, "Create the supplier delivery stop first.")
-    session.get(DeliveryPlan, stop.plan_id, with_for_update=True)
+    if agent_id:
+        session.get(DeliveryPlan, stop.plan_id, with_for_update=True)
     order = order_for(session, order_id, admin, lock=True)
-    agent = session.get(Business, agent_id)
-    if not agent or agent.role != "agent" or not agent.verified:
+    agent = session.get(Business, agent_id) if agent_id else None
+    if agent_id and (not agent or agent.role != "agent" or not agent.verified):
         raise HTTPException(422, "Select a provisioned delivery agent.")
     previous = session.get(Inspection, order_id)
     if previous:
@@ -51,7 +52,7 @@ def assign(session, order_id, admin, agent_id):
         return previous
     if session.scalar(select(Invoice.id).where(Invoice.supplier_order_id == order.id)):
         raise HTTPException(409, "This order already has a historical invoice.")
-    inspection = Inspection(order_id=order.id, stop_id=stop.id, agent_id=agent.id, assigned_by=admin.id)
+    inspection = Inspection(order_id=order.id, stop_id=stop.id, agent_id=agent_id, assigned_by=admin.id if agent_id else None)
     allocations = session.scalars(
         select(StockAllocation)
         .join(OrderItem)

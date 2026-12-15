@@ -38,6 +38,39 @@ def test_simulator(demo, units, monkeypatch):
         assert balance.json()["payments"][-1]["status"] == "Released"
     else:
         assert balance.status_code == 409 and state["review"]
-    assert float(client.get("/ledger",headers=who["r"]).json()["total_outstanding"]) == units*100
+    assert float(client.get("/ledger",headers=who["r"]).json()["total_outstanding"]) == (0 if units==10 else units*100)
     monkeypatch.setattr("app.controllers.demo_payments.registration_mode",lambda:"production")
     assert post().status_code == 404
+
+
+@pytest.mark.parametrize("total,first", [(432,200),(650,650)])
+def test_legacy_ledger_matches_partial_and_full_payment(demo, total, first):
+    from decimal import Decimal
+    from sqlalchemy.orm import Session
+    from app.models.core import Product
+    client, engine, password = demo
+    who = actors(client, engine, password)
+    with Session(engine) as session:
+        session.get(Product, who["product"]).price_per_pack = Decimal(total)/10
+        session.commit()
+    order, = client.post("/retailer/orders", headers=who["r"], json={
+        "request_id":str(uuid4()), "items":[{"product_id":who["product"],"quantity":10}]
+    }).json()
+    oid = order["id"]
+    _, aid = dispatch(client, engine, who, "payment", delivered=10, order_id=oid)
+    statements(client, who, oid, aid, 10, 10, "correct","accepted")
+    for amount in [first, total-first]:
+        if not amount:
+            continue
+        body = dict(request_id=str(uuid4()), amount=str(amount), phase="balance", outcome="success")
+        for _ in range(2):
+            response = client.post(f"/demo/orders/{oid}/payments",headers=who["r"],json=body)
+            assert response.is_success, response.text
+        expected = total-first if amount==first else 0
+        for headers in (who["r"], who["s"]):
+            row=client.get("/ledger",headers=headers).json()["items"][0]
+            assert Decimal(row["outstanding"])==expected
+            assert row["status"]==("partially_paid" if expected else "paid")
+            summary=client.get(f"/orders/{oid}/summary",headers=headers).json()
+            assert Decimal(summary["balance"]["outstanding"])==expected
+            assert Decimal(summary["balance"]["simulation_paid"])==total-expected

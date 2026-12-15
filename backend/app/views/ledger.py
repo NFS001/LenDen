@@ -140,7 +140,7 @@ class InspectionView(BaseModel):
     stop_id: int
     retailer_id: int
     supplier_id: int
-    agent_id: int
+    agent_id: int | None
     assigned_at: datetime
     witnessed_at: datetime | None
     confirmed_at: datetime | None
@@ -151,6 +151,8 @@ class InspectionView(BaseModel):
 
 
 class CreditEntry(BaseModel):
+    cash_paid: Decimal = Decimal(0)
+    simulation_paid: Decimal = Decimal(0)
     invoice_id: int
     invoice_number: str
     order_id: int

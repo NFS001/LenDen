@@ -2,22 +2,14 @@ import { PhotoField } from './ProfilePhoto';
 import { encodePhoto } from './workspaceTools';
 import { DriverRegistration } from './Fleet';
 import { useLocale } from '../locale';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LocationPicker, SavedPin, type Pin } from './LocationMap';
-import { MapPin, ArrowLeft, ChevronDown, PackageOpen, ShieldCheck, Store, Truck } from 'lucide-react';
+import { MapPin, ArrowLeft, Truck } from 'lucide-react';
 import { ApiError, apiRequest } from '../api';
 
 function normalizeDigits(value: string) {
   return value.replace(/[০-৯]/g, digit => String(digit.charCodeAt(0) - '০'.charCodeAt(0)));
 }
-
-const demoAccounts = [
-  { label: 'Retailer', email: 'retailer-a@demo.lenden.invalid', Icon: Store },
-  { label: 'Supplier', email: 'supplier-a@demo.lenden.invalid', Icon: PackageOpen },
-  { label: 'Admin', email: 'admin@example.com', Icon: ShieldCheck },
-  { label: 'Retailer B', email: 'retailer-b@demo.lenden.invalid', Icon: Store },
-  { label: 'Supplier B', email: 'supplier-b@demo.lenden.invalid', Icon: PackageOpen },
-];
 
 interface AuthPanelProps {
   registrationMode: string;
@@ -40,9 +32,6 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
   const registerLink = useRef<HTMLButtonElement>(null);
   const driverLink = useRef<HTMLButtonElement>(null);
   const previousMode = useRef(mode);
-  const [savedEmail, setSavedEmail] = useState<string | null>(null);
-  const supplierDemo = savedEmail !== null && email.startsWith('supplier-');
-
   useLayoutEffect(() => {
     const previous = previousMode.current;
     previousMode.current = mode;
@@ -90,27 +79,6 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
     setDriverPassword('');
   }
 
-  function chooseAccount(address: string | null) {
-    const restore = address === null || (savedEmail !== null && email === address);
-    if (address === null) document.getElementById('auth-email')?.focus();
-    setEmail(restore ? savedEmail ?? '' : address);
-    setSavedEmail(restore ? null : savedEmail ?? email);
-    setPassword('');
-    setError(null);
-    setSuccess(null);
-  }
-
-  function accountButton({ label, email: address, Icon }: typeof demoAccounts[number]) {
-    return (
-      <button key={address} type="button" disabled={loading}
-        aria-pressed={savedEmail !== null && email === address}
-        onClick={() => chooseAccount(address)}>
-        <Icon size={18} aria-hidden="true" />
-        {t(label)}
-      </button>
-    );
-  }
-
   const [reg, setReg] = useState({
     account_type: 'retailer',
     business_name: '',
@@ -126,6 +94,17 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
     tin: '',
   });
   const [pin, setPin] = useState<Pin | null>(null);
+  const [centres,setCentres]=useState<Record<string,[number,number]>>({});
+  useEffect(()=>{
+    apiRequest('/locations/neighbourhoods').then(setCentres).catch(()=>setCentres({}));
+  },[]);
+  function confirmEntrance(point:Pin){
+    setPin(point);setEditingPin(false);
+    const closest=Object.entries(centres).map(([name,[lat,lng]])=>({
+      name,km:Math.hypot((point.latitude-lat)*111,(point.longitude-lng)*102)
+    })).sort((a,b)=>a.km-b.km)[0];
+    if(closest && closest.km<=2)setReg(prev=>({...prev,area:closest.name}));
+  }
   const [editingPin, setEditingPin] = useState(false);
   const [repLinkMode, setRepLinkMode] = useState<'none' | 'invite' | 'phone'>('none');
 
@@ -166,7 +145,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
       setSuccess(
         t("Registered {}. Sign in to complete verification.", res.email || reg.email)
       );
-      setSavedEmail(null);
+
       setEmail(reg.email);
       setPassword(reg.password);
       setPhoto(null);
@@ -201,19 +180,6 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
 
   return (
     <div className="entry-card" onChange={() => { if (error) setError(null); }}>
-      {mode === 'login' && registrationMode === 'demo' && (
-        <section className="demo-choices" aria-labelledby="demo-title">
-          <h2 id="demo-title">{t('Try the demo')}</h2>
-          <p aria-live="polite">{t(supplierDemo
-            ? 'Supplier email filled. Sign in to review orders and plan deliveries.'
-            : 'Pick a role to fill in the email, then enter the demo password.')}</p>
-          <div className="demo-roles">{demoAccounts.slice(0,3).map(accountButton)}</div>
-          <details>
-            <summary><ChevronDown size={15} aria-hidden="true" />{t('More demo accounts')}</summary>
-            <div className="demo-roles">{demoAccounts.slice(3).map(accountButton)}</div>
-          </details>
-        </section>
-      )}
       {mode !== 'login' && (
         <button disabled={loading} className="auth-back" type="button" onClick={() => switchMode('login')}>
           <ArrowLeft size={16} />{t('Back to sign in')}
@@ -221,12 +187,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
       )}
       <div className="auth-title">
         <h2 tabIndex={-1} ref={heading}>{t(mode === 'login' ? 'Sign in' : mode === 'driver' ? 'Driver login'
-        : registrationMode === 'demo' ? 'Demo registration' : 'Register business')}</h2>
-        {mode === 'login' && savedEmail !== null && (
-          <button type="button" disabled={loading} onClick={() => chooseAccount(null)}>
-            {t('Use my email')}
-          </button>
-        )}
+        : 'Register business')}</h2>
       </div>
       {registrationMode === 'unavailable' && <p role="alert">{t('Registration is unavailable. Refresh to retry.')}</p>}
       {error && (
@@ -245,18 +206,14 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
           <form aria-describedby={error ? "auth-error" : undefined} onSubmit={handleLogin} className="sign-in-form">
             <label>
               {t('Email')}
-              <input {...fieldProps('email')} type="email" required autoComplete="username" value={email}
+              <input {...fieldProps('email')} type="email" required autoComplete="off" value={email}
                 onChange={e => {
-                  if (savedEmail !== null) {
-                    setSavedEmail(null);
-                    setPassword('');
-                  }
                   setEmail(e.target.value);
                 }} />
             </label>
             <label>
               {t('Password')}
-              <input {...fieldProps('password')} type="password" required autoComplete="current-password" value={password}
+              <input {...fieldProps('password')} type="password" required autoComplete="off" value={password}
                 onChange={e => setPassword(e.target.value)} placeholder={t('Enter account password')} />
             </label>
             <button type="submit" disabled={loading}>
@@ -266,7 +223,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
           <div className="auth-links">
             <button type="button" ref={registerLink} disabled={registrationMode === 'unavailable' || loading}
               onClick={() => switchMode('register')}>
-              {t(registrationMode === 'demo' ? 'Demo registration' : 'Register business')}
+              {t('Register business')}
             </button>
             <button type="button" ref={driverLink} disabled={loading} onClick={() => switchMode('driver')}>
               <Truck size={16} aria-hidden="true" />{t('Driver login')}
@@ -277,7 +234,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
 
       {mode === 'register' && (
         <form aria-describedby={error ? "auth-error" : undefined} onSubmit={handleRegister} className="registration-form grid grid-cols-2 gap-3">
-          {registrationMode === 'demo' && <p className="col-span-2">{t("Demo registration · Use fictional business details and sample documents.")}</p>}
+          {registrationMode === 'demo' && <p className="col-span-2">{t("Use non-sensitive documents for registration.")}</p>}
           <div className="col-span-2">
             <label htmlFor="auth-account_type" className="block text-xs font-medium text-slate-700 mb-1">{t("Account Type")}</label>
             <select {...fieldProps('account_type')}
@@ -384,7 +341,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
             />
           </div>
-          <div>
+          <div hidden={!!pin && !editingPin && repLinkMode==='none' && reg.account_type==='retailer'}>
             <label htmlFor="auth-area" className="block text-xs font-medium text-slate-700 mb-1">{t("Area")}</label>
             <input {...fieldProps('area')} minLength={2} maxLength={100} placeholder={t("e.g. Gulshan")}
               required
@@ -430,8 +387,12 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
                 </button>}
               </div>
               {editingPin ? <LocationPicker value={pin}
-                onConfirm={point=>{setPin(point);setEditingPin(false);}} onCancel={()=>setEditingPin(false)}/>
-                : pin ? <SavedPin pin={pin}/> : <p>{t('Optional now. Confirm before dispatch.')}</p>}
+                onConfirm={confirmEntrance} onCancel={()=>setEditingPin(false)}/>
+                : pin ? <><SavedPin pin={pin}/><label>{t('Confirm neighbourhood')}
+                  <input required minLength={2} maxLength={100} list="dhaka-localities" className="w-full" value={reg.area}
+                    onChange={e=>setReg({...reg,area:e.target.value})}/>
+                  <datalist id="dhaka-localities">{Object.keys(centres).map(name=><option key={name}>{name}</option>)}</datalist>
+                </label></> : <p>{t('Optional now. Confirm before dispatch.')}</p>}
             </div>
           )}
           <button
@@ -448,12 +409,12 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
         <form aria-describedby={error ? "auth-error" : undefined} onSubmit={handleDriverSubmit} className="space-y-4">
           <p className="text-sm text-slate-600">{t('Sign in to see your assigned shops and delivery route.')}</p>
           <label className="block text-sm">{t('Driver phone')}
-            <input {...fieldProps('phone')} required type="tel" autoComplete="username" value={driverPhone}
+            <input {...fieldProps('phone')} required type="tel" autoComplete="off" value={driverPhone}
               onChange={e=>setDriverPhone(normalizeDigits(e.target.value))} placeholder="01XXXXXXXXX"
               className="block w-full mt-1 px-3 py-2 border rounded-lg"/>
           </label>
           <label className="block text-sm">{t('Password')}
-            <input {...fieldProps('password')} required type="password" autoComplete="current-password" value={driverPassword}
+            <input {...fieldProps('password')} required type="password" autoComplete="off" value={driverPassword}
               onChange={e=>setDriverPassword(e.target.value)} className="block w-full mt-1 px-3 py-2 border rounded-lg"/>
           </label>
           <button

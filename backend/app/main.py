@@ -2,19 +2,23 @@ import asyncio
 from contextlib import asynccontextmanager
 import logging
 
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI, HTTPException, Request
 from app.core.auth import Database
 from app.core.environment import registration_mode
 from app.controllers.verification import Admin
 import os
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.core import db
 from app.services.identity import expire_receipts
+from app.services.activity import sweep_activity
+from app.controllers.activity import router as activity_router
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.controllers.demo_payments import router as demo_payment_router
+from app.controllers.purchases import router as purchases_router
 from app.controllers.profile import router as profile_router
 from app.controllers.analytics import router as analytics_router
 from app.controllers.auth import router as auth_router
@@ -38,6 +42,8 @@ from app.controllers.verification import admin_router, registration_router, veri
 def sweep_receipts():
     with Session(db.get_engine()) as session, session.begin():
         expire_receipts(session)
+    with Session(db.get_engine()) as session, session.begin():
+        sweep_activity(session)
 
 
 @asynccontextmanager
@@ -48,8 +54,8 @@ async def lifespan(app):
         while not stopped.is_set():
             try:
                 await asyncio.to_thread(sweep_receipts)
-            except SQLAlchemyError:
-                logging.getLogger(__name__).exception("Receipt cleanup failed. Retrying in one minute.")
+            except Exception:
+                logging.getLogger(__name__).exception("Scheduled receipt or activity check failed. Retrying in one minute.")
             try:
                 await asyncio.wait_for(stopped.wait(), timeout=60)
             except TimeoutError:
@@ -64,7 +70,9 @@ async def lifespan(app):
 
 
 app = FastAPI(title="LenDen", version="0.1.0", lifespan=lifespan)
+app.mount("/market-logos", StaticFiles(directory=Path(__file__).parent/"market_logos"))
 app.include_router(auth_router)
+app.include_router(activity_router)
 app.include_router(profile_router)
 app.include_router(registration_router)
 app.include_router(verification_router)
@@ -82,6 +90,7 @@ app.include_router(location_router)
 app.include_router(routing_router)
 app.include_router(fleet_router)
 app.include_router(delivery_router)
+app.include_router(purchases_router)
 app.include_router(ledger_router)
 app.include_router(demo_payment_router)
 app.include_router(analytics_router)
@@ -106,6 +115,8 @@ def reset_demo(session: Database, admin: Admin):
     password = os.environ.get("DEMO_PASSWORD", "")
     if not 12 <= len(password) <= 256:
         raise HTTPException(503, "Demo seed configuration is missing.")
+    if os.getenv("LENDEN_CATALOGUE") == "market":
+        raise HTTPException(404, "Unavailable")
     from scripts.seed import seed_demo
     seed_demo(session, password, reset_by=admin)
     session.commit()

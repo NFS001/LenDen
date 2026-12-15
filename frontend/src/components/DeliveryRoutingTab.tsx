@@ -1,3 +1,5 @@
+import {OrderLink} from './OrderSheet';
+import {code} from './orderTools';
 import { FleetPanel, type Fleet, type Driver } from './Fleet';
 import { shopCode } from './shopCode';
 import { useLocale } from '../locale';
@@ -17,17 +19,6 @@ interface StopConfig {
   selected: boolean;
   priority: boolean;
 }
-
-const DUMMY_TRACKING = {
-  order_id: 999,
-  stage: 'on_route',
-  proof: {
-    driver_reference: 'DRV-DHAKA-DEMO-01',
-    recipient: 'Pending handover upon arrival',
-    delivered_at: null,
-    quantities: [{ line_id: 1, product_id: 9, units: 20 }],
-  },
-};
 
 export function DeliveryRoutingTab({ shopId, token, role }: Props) {
   const { t } = useLocale();
@@ -67,7 +58,6 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
   const [orders, setOrders] = useState<any[]>([]);
   const [trackOrderId, setTrackOrderId] = useState('');
   const [trackData, setTrackData] = useState<any>(null);
-  const [isDummyTrack, setIsDummyTrack] = useState(false);
   const [issueText, setIssueText] = useState('');
 
   const [msg, setMsg] = useState<string | null>(null);
@@ -328,7 +318,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
         token,
         body: JSON.stringify({ stage }),
       });
-      setMsg(t("Order #{} updated to {}.", orderId, stage.replace('_', ' ')));
+      setMsg(t("{} updated to {}.", code(orderId), t(stage.replaceAll("_"," "))));
       loadDriverDeliveries();
     } catch (e: any) {
       setErr(t(e.message));
@@ -361,7 +351,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
         body: JSON.stringify({ recipient, quantities }),
       });
       setProofOrderId(null);
-      setMsg(t("Delivery completed and proof recorded for Order #{}.", stop.order_id));
+      setMsg(t("Proof saved for {}. Waiting for the shop to confirm delivery.", code(stop.order_id)));
       loadDriverDeliveries();
     } catch (e: any) {
       setErr(t(e.message));
@@ -372,7 +362,6 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
     const target = oid || trackOrderId;
     if (!target) return;
     setErr(null);
-    setIsDummyTrack(false);
     try {
       const path =
         role === 'supplier'
@@ -388,7 +377,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
 
   async function reportMissingOrIncorrect(e: React.FormEvent) {
     e.preventDefault();
-    if (!trackData || isDummyTrack || !issueText.trim()) return;
+    if (!trackData || !issueText.trim()) return;
     setErr(null);
     setMsg(null);
     try {
@@ -438,14 +427,14 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
     : selectedPacksTotal > Number(capacityPacks) ? t('Selected packs exceed vehicle capacity.')
     : '';
 
-  const stage = trackData?.stage || 'not_dispatched';
+  const stage = trackData?.receipt_state==='confirmed'?'delivered':trackData?.stage || 'not_dispatched';
   const inspecting = stage === 'delivered_in_inspection';
   const stepMeta = [
     { key: 'not_dispatched', label: t('Preparing dispatch'), Icon: Package },
     { key: 'on_route', label: t('On route'), Icon: Truck },
     { key: 'arrived', label: t('Arrived'), Icon: MapPin },
     inspecting
-      ? { key: stage, label: t('Delivered, awaiting inspection'), Icon: Clock }
+      ? { key: stage, label: t(trackData?.receipt_state==='ready'?'Delivered · awaiting confirmation':'Delivered, awaiting inspection'), Icon: Clock }
       : { key: 'delivered', label: t('Delivered'), Icon: CheckCircle2 },
   ];
   const currentIdx = stepMeta.findIndex(step => step.key === stage);
@@ -548,12 +537,13 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                                   });
                                 }}
                               />
-                              <span className="font-medium"> {t("Order #")}{o.order_id} — {o.retailer_name}
+                              <span className="font-medium"> {code(o.order_id)} — {o.retailer_name}
                                 <small className="block">{shopCode(o.retailer_id)}</small>
                               </span>
                             </span>
                             <span className="text-slate-500">{o.packs} {t("packs")}</span>
                           </label>
+                          <OrderLink id={o.order_id}>{t("Order details")}</OrderLink>
                           {cfg.selected && (
                             <div className="flex flex-wrap gap-2 items-center justify-between">
                               {o.latitude != null && o.longitude != null ? <SavedPin pin={o}/> :
@@ -622,7 +612,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
           <div className="plan-list">
             {!plans.length && <p>{t('No delivery plans created yet.')}</p>}
             {plans.map(p=><button key={p.id} aria-pressed={selectedPlan?.id===p.id} disabled={busy} onClick={()=>openPlan(p.id)}>
-              <strong>{p.area} · {p.delivery_date}</strong>
+              <strong>{code(p.id,'DLV')} · {p.area} · {p.delivery_date}</strong>
               <span>{p.driver_reference} · {t('{} stops',p.stops.length)}</span>
             </button>)}
           </div>
@@ -649,14 +639,14 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
 
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
                   <div className="flex justify-between font-semibold text-slate-800">
-                    <span>{t("Plan #")}{selectedPlan.id} · {selectedPlan.routing_method === 'road_times' ? t("Road travel times") : selectedPlan.routing_method === 'manual' ? t("Dispatcher sequence") : t("Estimated route")}</span>
+                    <span>{code(selectedPlan.id,'DLV')} · {selectedPlan.routing_method === 'road_times' ? t("Road travel times") : selectedPlan.routing_method === 'manual' ? t("Dispatcher sequence") : t("Estimated route")}</span>
                     <span>{t("Capacity:")} {selectedPlan.capacity_packs} {t("packs")}</span>
                   </div>
                   <div className="space-y-1.5">
                     {(selectedPlan.stops || []).map((s: any, idx: number) => (
                       <div key={s.order_id} className="flex justify-between items-center p-2 bg-white rounded border border-slate-200">
                         <div>
-                          <strong>{s.sequence}. {s.retailer_name} · #{s.order_id}</strong>
+                          <strong>{s.sequence}. {s.retailer_name} · <OrderLink id={s.order_id}/></strong>
                           <span className="text-slate-500 ml-2">
                             {s.packs} {t("packs")} {s.priority ? t("• Priority") : ''}
                           </span>
@@ -698,7 +688,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
             <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
               <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-3">
                 <div>
-                  <h3 className="font-semibold text-slate-900"> {t("Plan #")}{driverData.plan_id} · {driverData.area} · {driverData.routing_method === 'road_times' ? t("Road travel times") : driverData.routing_method === 'manual' ? t("Dispatcher sequence") : t("Estimated route")}
+                  <h3 className="font-semibold text-slate-900"> {code(driverData.plan_id,'DLV')} · {driverData.area} · {driverData.routing_method === 'road_times' ? t("Road travel times") : driverData.routing_method === 'manual' ? t("Dispatcher sequence") : t("Estimated route")}
                   </h3>
                   <p className="text-xs text-slate-500"> {t("Driver:")} {driverData.driver_reference} {t("• Date:")} {driverData.delivery_date} • {driverData.stops?.length || 0} {t("Stop(s)")} </p>
                 </div>
@@ -713,7 +703,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                   <div key={s.order_id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
                     <div className="flex flex-wrap justify-between items-start gap-2">
                       <div>
-                        <div className="font-semibold text-sm text-slate-900"> {t("Stop #")}{s.sequence}{t(": Order #")}{s.order_id} — {s.retailer_name}
+                        <div className="font-semibold text-sm text-slate-900"> {t("Stop #")}{s.sequence} · <OrderLink id={s.order_id}/> — {s.retailer_name}
                         </div>
                         <div className="text-slate-600">
                           {s.retailer_address || t("Address not listed")} {t("• Phone:")} {s.retailer_phone || '-'} • {s.packs} {t("packs")} </div>
@@ -723,6 +713,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                       </span>
                     </div>
 
+                    <OrderLink id={s.order_id}>{t("Order details & cash")}</OrderLink>
                     <ul className="driver-load">
                       {s.allocated_items.map((item:any)=><li key={item.line_id+'-'+item.product_id}>
                         <span>{item.product_name} · {item.pack_label}</span><strong>{item.allocated_units} {t('units')}</strong>
@@ -752,7 +743,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
 
                     {proofOrderId === s.order_id && (
                       <form onSubmit={(e) => submitProof(e, s)} className="p-3 bg-white rounded-lg border border-emerald-200 space-y-3">
-                        <div className="font-semibold text-slate-800">{t("Proof of Delivery — Order #")}{s.order_id}</div>
+                        <div className="font-semibold text-slate-800">{t("Proof of delivery")} · {code(s.order_id)}</div>
                         <div>
                           <label className="block text-[11px] text-slate-500 mb-1">{t("Recipient Name")}</label>
                           <input
@@ -819,15 +810,6 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-medium text-slate-800">{t("Track Order Delivery & Proof")}</h3>
-            <button
-              type="button"
-              onClick={() => {
-                setErr(null);
-                setIsDummyTrack(true);
-                setTrackData(DUMMY_TRACKING);
-              }}
-              className="service-secondary"
-            > {t("Preview Dummy Tracking")} </button>
           </div>
 
           <div className="flex flex-wrap gap-2 items-center">
@@ -841,7 +823,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
             >
               <option value="">{t("Select an existing order...")}</option>
               {orders.map((o) => (
-                <option key={o.id} value={o.id}> {t("Order #")}{o.id} ({t(o.status)})
+                <option key={o.id} value={o.id}> {code(o.id)} · {o.retailer_name && role==="supplier"?o.retailer_name:o.supplier_name} · {o.items?.map((v:any)=>v.product_name).join(", ")} ({t(o.status)})
                 </option>
               ))}
             </select>
@@ -862,7 +844,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
           {trackData && (
             <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-4 text-xs">
               <div className="flex flex-wrap justify-between items-center gap-2">
-                <div className="font-semibold text-sm text-slate-900"> {t("Order #")}{trackData.order_id} {isDummyTrack ? t("(Dummy Preview)") : ''}
+                <div className="font-semibold text-sm text-slate-900"> <OrderLink id={trackData.order_id}/>
                 </div>
                 <span className="delivery-stage" data-inspecting={inspecting}>
                   {t("Stage:")} {stepMeta[currentIdx]?.label ?? t(stage.replace(/_/g, ' '))}
@@ -934,7 +916,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                 </div>
               )}
 
-              {role === 'retailer' && !isDummyTrack && (
+              {role === 'retailer' && (
                 <form onSubmit={reportMissingOrIncorrect} className="p-3 bg-white rounded border border-slate-200 space-y-2">
                   <div className="font-semibold text-slate-800">{t("Report Missing or Incorrect Products")}</div>
                   <div className="grid justify-items-start gap-2">

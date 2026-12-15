@@ -1,3 +1,6 @@
+import {OfferForm} from './Campaigns';
+import {OrderLink} from './OrderSheet';
+import {code, openSummary, methods} from './orderTools';
 import { Worklist } from './Worklist';
 import { allPages, matches } from './workspaceTools';
 import { shopCode } from './shopCode';
@@ -58,16 +61,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
 
   // Promotion form
   const [policy, setPolicy] = useState<{allows_pending_edits:boolean; allows_pending_cancellations:boolean} | null>(null);
-  const [editingOffer, setEditingOffer] = useState<number | null>(null);
   const [promoProductId, setPromoProductId] = useState('');
-  const [promoForm, setPromoForm] = useState({
-    code: 'PROMO10',
-    label: '10% Off Bulk',
-    percent_off: '10',
-    minimum_packs: '4',
-    expires_at: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-  });
-
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -117,16 +111,6 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
     } catch (error) { setErr(error instanceof Error ? error.message : t('Could not save.')); }
   }
 
-  async function removeOffer(offerId: number) {
-    if (!window.confirm(t('Remove this offer?'))) return;
-    try {
-      await apiRequest('/supplier/products/' + promoProductId + '/promotions/' + offerId, {token,method:'DELETE'});
-      setEditingOffer(null);
-      await loadAll();
-      setMsg(t('Saved.'));
-    } catch (error) { setErr(error instanceof Error ? error.message : t('Could not save.')); }
-  }
-
   function startEditProduct(p: any) {
     setEditingProductId(p.id);
     setCatalogPanel('product');
@@ -149,7 +133,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
   }
 
   function startPromoForProduct(p: any) {
-    setEditingOffer(null);
+
     setPromoProductId(String(p.id));
     setCatalogPanel('promo');
     setErr(null);
@@ -178,6 +162,9 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
     };
     try {
       if (editingProductId !== null) {
+        const existing=products.find(p=>p.id===editingProductId);
+        if(existing?.originalName && existing.name===payload.name)payload.name=existing.originalName;
+        if(existing?.originalSku && existing.sku===payload.sku)payload.sku=existing.originalSku;
         const res = await apiRequest<any>(`/supplier/products/${editingProductId}`, {
           method: 'PUT',
           token,
@@ -197,40 +184,6 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
         ...EMPTY_PROD,
         brand_id: brands[0] ? String(brands[0].id) : '1',
       });
-      loadAll();
-    } catch (e: any) {
-      setErr(e.message);
-    }
-  }
-
-  async function createPromo(e: React.FormEvent) {
-    e.preventDefault();
-    if (!promoProductId) {
-      setErr(t("Select Product..."));
-      return;
-    }
-    setErr(null);
-    setMsg(null);
-    const expiresIso = promoForm.expires_at.includes('T')
-      ? promoForm.expires_at
-      : `${promoForm.expires_at}T23:59:59Z`;
-    try {
-      const suffix = editingOffer === null ? '' : '/' + editingOffer;
-      const res = await apiRequest<any>(`/supplier/products/${promoProductId}/promotions` + suffix, {
-        method: editingOffer === null ? 'POST' : 'PUT',
-        token,
-        body: JSON.stringify({
-          code: promoForm.code,
-          label: promoForm.label,
-          percent_off: promoForm.percent_off,
-          minimum_packs: Number(promoForm.minimum_packs),
-          expires_at: expiresIso,
-        }),
-      });
-      setEditingOffer(null);
-      setMsg(editingOffer ? t("Saved.") :
-        t("Added promotion {} ({}% off, min {} packs) to product #{}.", res.code, res.percent_off, res.minimum_packs, promoProductId)
-      );
       loadAll();
     } catch (e: any) {
       setErr(e.message);
@@ -286,7 +239,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
       });
       setSelectedOrder(res);
       setMsg(
-        t("Order #{} fulfilment submitted. If accepted, assign it to a driver under Deliveries.", selectedOrder.id)
+        t(["advance_cod","advance_credit","online"].includes(res.payment_method) && ["accepted","partially_fulfilled"].includes(res.status) ? "{} confirmed. Waiting for payment before dispatch." : "{} updated. Check delivery readiness under Deliveries.",code(selectedOrder.id))
       );
       loadAll();
     } catch (e: any) {
@@ -302,7 +255,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
       sort==='date'?(a.expected_delivery||'9999').localeCompare(b.expected_delivery||'9999'):
       sort==='old'?a.id-b.id:b.id-a.id);
   const brand=(p:any)=>brands.find(b=>b.id===p.brand_id)?.name || '';
-  const liveOffer=(p:any)=>p.offers?.some((o:any)=>Date.parse(o.expires_at)>Date.now());
+  const liveOffer=(p:any)=>p.offers?.some((o:any)=>Date.parse(o.expires_at)>Date.now() && (!o.starts_at||Date.parse(o.starts_at)<=Date.now()));
   const stockMatch=(p:any,key:string)=>key==='sold'?p.available_packs===0:key==='low'?
     p.available_packs>0 && p.available_packs<p.minimum_packs:key==='inactive'?!p.active:key==='offers'?liveOffer(p):true;
   const visibleProducts=products.filter(p=>stockMatch(p,stock) && (!category || p.category===category) &&
@@ -368,11 +321,11 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
           <div className="space-y-2 max-h-96 overflow-auto">
             {ready && !visibleOrders.length && <p className="queue-empty">{t(query ? 'No matching orders' : orderGroup === 'pending' ? 'No pending orders' : 'No orders in this group')}</p>}
             {visibleOrders.map((o) => (
-              <button key={o.id} type="button" onClick={() => openOrder(o.id)}
+              <button key={o.id} type="button" onClick={() => {void openOrder(o.id); if(o.status!=="pending") openSummary(o.id)}}
                 aria-expanded={selectedOrder?.id === o.id}
                 className="order-review-row">
                 <span>
-                  <strong>{t("Order #")}{o.id}</strong> · {o.retailer_name || shopCode(o.retailer_id)} <small>{shopCode(o.retailer_id)}</small>
+                  <strong>{code(o.id)}</strong> · {o.retailer_name || shopCode(o.retailer_id)} <small>{shopCode(o.retailer_id)} · {t(methods[o.payment_method])}</small>
                   <span className="block">{o.items.map((i:any)=>i.product_name).join(", ")} · {o.expected_delivery || o.created_at?.slice(0,10)}</span>
                   <span className="block text-slate-500">{t("Requested: ৳")}{o.requested_total} {t("| Confirmed: ৳")}{o.confirmed_total}</span>
                 </span>
@@ -385,7 +338,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
           {selectedOrder && (
             <form id="order-detail" onSubmit={submitFulfilment} className="pt-3 border-t border-slate-200 space-y-3">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-semibold"> {t("Order #")}{selectedOrder.id} ({t(selectedOrder.status)})
+                <span className="text-sm font-semibold"> <OrderLink id={selectedOrder.id}/> ({t(selectedOrder.status)})
                 </span>
                 {selectedOrder.status==='pending' && <button type="button" className="desk-secondary" onClick={fillAvailable}>{t('Fill from available stock')}</button>}
                 <input disabled={selectedOrder.status!=='pending'} aria-label={t('Delivery date')}
@@ -604,61 +557,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
             </form>
           )}
           {catalogPanel === 'promo' && (
-            <form id="supplier-promo-form" onSubmit={createPromo} className="grid grid-cols-2 gap-3 text-xs">
-              <div className="col-span-2">
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Product")}</label>
-                <select
-                  required
-                  value={promoProductId}
-                  onChange={(e) => {setEditingOffer(null);setPromoProductId(e.target.value);}}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="">{t("Select Product...")}</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      #{p.id}: {lang === "bn" ? p.name_bn || p.name : p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {products.find(p => String(p.id) === promoProductId)?.offers?.map((offer:any) =>
-                <div key={offer.id} className="col-span-2 flex gap-3 items-center">
-                  <span>{offer.label} · {offer.percent_off}%</span>
-                  <button type="button" className="underline" onClick={()=>{
-                    setEditingOffer(offer.id);
-                    setPromoForm({code:offer.code,label:offer.label,percent_off:String(offer.percent_off),minimum_packs:String(offer.minimum_packs),expires_at:offer.expires_at});
-                  }}>{t('Edit')}</button>
-                  <button type="button" className="underline" onClick={()=>removeOffer(offer.id)}>{t('Remove')}</button>
-                </div>)}
-              {editingOffer !== null && <button type="button" onClick={()=>setEditingOffer(null)}>{t('Cancel Edit')}</button>}
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Code")}</label>
-                <input required placeholder={t("Code")} value={promoForm.code} onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Label")}</label>
-                <input required placeholder={t("Label")} value={promoForm.label} onChange={(e) => setPromoForm({ ...promoForm, label: e.target.value })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("% Off")}</label>
-                <input required type="number" min={1} max={90} placeholder={t("% Off")} value={promoForm.percent_off} onChange={(e) => setPromoForm({ ...promoForm, percent_off: e.target.value })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Min Packs")}</label>
-                <input required type="number" min={1} placeholder={t("Min Packs")} value={promoForm.minimum_packs} onChange={(e) => setPromoForm({ ...promoForm, minimum_packs: e.target.value })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
-              </div>
-              <div className="col-span-2">
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Expires")}</label>
-                <input required type="date" value={promoForm.expires_at.slice(0, 10)} onChange={(e) => setPromoForm({ ...promoForm, expires_at: e.target.value })} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
-              </div>
-              <button
-                type="submit"
-                className="col-span-2 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold flex items-center justify-center gap-1.5"
-              >
-                <Tag size={15} />
-                {editingOffer ? t("Save offer") : t("Add Promotion")}
-              </button>
-            </form>
+            <OfferForm key={promoProductId} initial={promoProductId} token={token} products={products} refresh={loadAll}/>
           )}
           <div className="product-list">
             {ready && !visibleProducts.length && <p className="queue-empty">{t("No matching products")}</p>}

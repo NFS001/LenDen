@@ -26,6 +26,12 @@ def confirm_receipt(line_id: PathID, data: ReceiptInput, session: Database, reta
     order = required(session.scalar(select(Order).join(OrderItem).where(
         OrderItem.id == line_id, Order.retailer_id == retailer.id).with_for_update(of=Order)), "Order line not found")
     result = save_inventory_receipt(line_id, data, session, retailer, order)
+    if order.payment_method != "flex":
+        from app.controllers.purchases import routine
+        count = session.scalar(select(func.count()).select_from(DeliveryReceipt).join(OrderItem).where(OrderItem.order_id==order.id))
+        allocated = session.scalar(select(func.count()).select_from(StockAllocation).join(OrderItem).where(OrderItem.order_id==order.id))
+        if count == allocated:
+            routine(session, order, retailer)
     session.commit()
     return result
 

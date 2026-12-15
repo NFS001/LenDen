@@ -16,7 +16,23 @@ npm ci
 npm run dev
 ```
 
-Open the Vite address and choose **Demo registration** to start with a fictional identity. Test an outage, a mismatch and a successful retry. Use **Demo code**, upload a fictional licence, and submit. Seeded logins include `retailer-a@demo.lenden.invalid`, `retailer-b@demo.lenden.invalid`, `supplier-a@demo.lenden.invalid`, and `supplier-b@demo.lenden.invalid`. The demo admin login is `admin@example.com`. Each uses `$env:LENDEN_DEMO_PASSWORD`. Stop the backend with `docker compose -f compose.demo.yaml stop` from the root.
+Sign in manually with the password from `LENDEN_DEMO_PASSWORD`. Rahman General Store uses `rahman@lenden.test`, Karim Traders uses `karim@lenden.test` and the administrator uses `admin@example.com`. Each supplier uses its alias followed by `@lenden.test`. Drivers sign in by phone using the same local password.
+
+| Company | Alias | Driver phone |
+| --- | --- | --- |
+| PRAN Foods | pran | 01700000001 |
+| Unilever Bangladesh | unilever | 01700000002 |
+| Meghna Group of Industries | fresh | 01700000003 |
+| ACI Limited | aci | 01700000004 |
+| Square Food & Beverage | square | 01700000005 |
+| City Group | teer | 01700000006 |
+| Nestlé Bangladesh | nestle | 01700000007 |
+| Akij Food & Beverage | akij | 01700000008 |
+| Bombay Sweets | bombay | 01700000009 |
+| Ispahani | ispahani | 01700000010 |
+| Bashundhara Paper Mills | bashundhara | 01700000011 |
+
+Use `docker compose -f compose.demo.yaml stop` to stop the backend. The grocery setup uses separate volumes for PostgreSQL and uploads. Normal restarts preserve orders. Never run the older fixture suite on a working shop. Use a disposable Compose project with `LENDEN_CATALOGUE=legacy` for the older browser tests or `market` for `frontend/e2e/market.spec.ts`.
 
 The demo compose file runs migrations and seeds its own PostgreSQL database. The API exposes the OpenAPI contract at `/openapi.json` and interactive endpoints at `/docs`. Configure `OSRM_BASE_URL` on the API to use a road-time matrix. When unavailable, the interface labels the distance-based estimate. See [spec.md](spec.md) for feature readiness and [decision.md](decision.md) for the design history.
 
@@ -32,7 +48,7 @@ LenDen/
 │   │   ├── views/               # Pydantic request & response schemas
 │   │   ├── controllers/         # FastAPI route handlers (Features 1–14)
 │   │   └── services/            # Domain & business logic
-│   ├── migrations/              # Unified Alembic migrations (head: ledger_0007)
+│   ├── migrations/              # Unified Alembic migrations (head: payment_terms_0016)
 │   ├── scripts/                 # Seed & local test runner scripts
 │   ├── tests/                   # Pytest integration suite
 │   ├── alembic.ini
@@ -142,7 +158,7 @@ Each test creates an isolated temporary schema, runs Alembic migrations + seeds,
 - Unverified retailer and supplier accounts are blocked from operational endpoints until phone verification, required documents, and verification approval are completed.
 - **Driver registration** — In Supplier → Deliveries → Drivers & vehicles, invite a driver by phone. The driver uses the private invitation under Driver login → Register as a driver to set a password and submit licence and vehicle information. Production sends the invitation by SMS. Demo shows it to the supplier. Admin → Driver applications provides private document review.
 - **Delivery workflow** — Review nearby shops under Ready to assign or choose orders manually. Confirm the driver, date and load, then select Assign & notify driver. Assigned routes provides a map, manual ordering, automatic optimization and reassignment. Drivers sign in using phone and password. Their account shows assigned shops, directions, loads and delivery proof. Production also attempts SMS notification.
-- **Existing installations** — Run `python -m alembic upgrade head` before starting the new API. Reinvite registered drivers who need first passwords. Demo driver phones are `01700000001`, `01700000002` and `01700000003` with the configured demo password. See [Feature 7](spec.md#feature-7-driver-registration-and-route-suggestions).
+- **Existing installations** — Run `python -m alembic upgrade head` before starting the new API. Reinvite registered drivers who need first passwords. Local driver phones run from `01700000001` through `01700000011` with the configured demo password. See [Feature 7](spec.md#feature-7-driver-registration-and-route-suggestions).
 - **Integration hooks:** Delivery proof calls `record_delivery_stage` in `app/services/fulfilment.py` with a locked order loaded via `owned_order(..., lock=True)` in `app/services/orders.py`.
 
 ### Sidebar and profile photos
@@ -155,7 +171,34 @@ Verified suppliers can open Incoming Orders, My Products, Complaints and Returns
 
 Reinstall backend requirements (including ReportLab) and run `python -m alembic upgrade head` from backend, or rebuild the demo API. Start from main or an empty database. Standalone Module 3 development databases may have a different migration history.
 
-1. As a retailer, place an order, open My Orders, expand it and select **Ledger & payments**. Simulate an advance before dispatch.
-2. Accept the order as supplier and assign a driver. As admin, use **Inspections** to create a distinct agent and assign the order ID. The driver records proof as usual.
-3. Sign in with the agent email and password to submit witnessed counts. As retailer, confirm in **Credit ledger**. Complete delivery releases the simulated advance. Pay the simulated balance there.
-4. Use **Invoices & payments** for official records. Simulated amounts are excluded. See [spec.md](spec.md#module-3--integrated-features) for credit, analytics privacy, corrections and limitations.
+1. As retailer, choose **Advance + cash on delivery** in My Cart. Accept as supplier and open the order as retailer to simulate the agreed advance.
+2. Assign a driver and record arrival and proof. The driver and retailer each enter the remaining cash amount. The retailer confirms delivery. The supplier confirms receiving the cash from the driver.
+3. Open the order or invoice to see the breakdown and download either PDF. Click the profile name for credit standing. To try an overdue balance, use a credit order on an isolated test database.
+4. For exceptions use **Inspections** to assign an independent agent. A cash mismatch needs an admin review and fresh amounts. See [spec.md](spec.md#module-3--integrated-features).
+
+The online simulator does not move money. SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD and SSLCOMMERZ_CALLBACK_BASE are reserved backend settings. Filling them does not activate checkout. The validation helper is offline preparation for a future sandbox integration.
+
+### Rehearse a complete delivery
+
+Use the local accounts listed above and the configured password. Sign out when switching roles. Keep the order reference handy.
+
+1. Rahman General Store adds one pack of PRAN Frooto Mango Drink 250 ml to My Cart, selects Advance + cash on delivery and places the order.
+2. PRAN Foods opens Incoming Orders, reviews the order, fills from available stock, chooses a free future date and submits the fulfilment decision.
+3. Rahman General Store opens Credit ledger, selects the order, opens Order details & payments and simulates a successful Nagad advance. With default terms and prices, ৳48 of ৳240 is held.
+4. PRAN Foods opens Deliveries, chooses orders manually, selects the same order and Rafiq Hasan, then assigns and notifies the driver.
+5. Driver 01700000001 opens the new route, marks On Route and Arrived, confirms ৳192 collected under Order details & cash, and saves delivery proof with a recipient and 12 units.
+6. Rahman General Store opens Invoices & payments, reviews the order, confirms ৳192 cash and confirms complete delivery. Verify the advance is released and the invoice balance is zero.
+7. PRAN Foods opens the same order in Credit ledger and confirms ৳192 received. Only the simulated online amount enters the hold. The cash stays with the driver until handover.
+
+## 2026-12-15 · Feature 13, Phase 2
+
+Sign in as PRAN Foods and open **Sales heatmap**. Choose Banani and add Gulshan under **Compare area**. Use **Create area offer** to select PRAN Frooto, a unique code, a label, 15% off and a minimum of one pack. Leave only Banani selected and publish. With the original prices and no better competing promotion, Rahman General Store sees ৳204 per pack and Karim Traders sees ৳240.
+
+After placing an order, return to PRAN's **Sales heatmap → Campaign performance** and select the code. Order uptake appears immediately. Retail sales require shops to record sales in inventory. Comparisons remain unavailable until at least two shops in the same area report the product in each window. Use **My Products** to end an active area campaign. Ended area campaigns retain their reports.
+
+
+### Activity and administration
+
+Run the backend migrations through activity_0019 before opening the updated frontend. Existing accounts retain their login credentials. Open the bell as a retailer or supplier for recent updates. Select **View all notifications** to search, filter or open a record. Change alert categories from the settings icon or Profile. The browser must be open for live popups.
+
+Sign in as an administrator to open **Overview**. Open **Users & permissions** to review a person or business and change access with a reason. **Activity log → Needs review** lists flagged events. Expanding an event shows its recorded changes and allows an administrator to record review findings. Completed reviews stay in history.

@@ -5,7 +5,8 @@ from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
+from app.services.access import effective, enforce
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from sqlalchemy import select
@@ -47,6 +48,8 @@ def authenticate_business(session: Session, email: str, password: str) -> Busine
         raise unauthorized() from None
     if business is None or (business.role != "admin" and business.registration_mode != registration_mode()):
         raise unauthorized()
+    if business.suspended:
+        raise unauthorized()
     return business
 
 
@@ -56,6 +59,7 @@ def create_access_token(business: Business) -> str:
         {
             "sub": str(business.id),
             "role": business.role,
+            "version": business.session_version,
             "iat": now,
             "exp": now + timedelta(seconds=TOKEN_SECONDS),
             "iss": TOKEN_ISSUER,
@@ -66,6 +70,7 @@ def create_access_token(business: Business) -> str:
 
 
 def current_account(
+    request: Request,
     session: Database,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ):
@@ -89,6 +94,16 @@ def current_account(
         raise unauthorized()
     if business.role != "admin" and business.registration_mode != registration_mode():
         raise unauthorized()
+    if business.suspended or claims.get("version", 0) != business.session_version:
+        raise unauthorized()
+    if business.represents_id:
+        owner = session.get(Business, business.represents_id)
+        if not owner or owner.suspended:
+            raise unauthorized()
+    enforce(request, business)
+    if business.represents_id:
+        session.info["staff_rights"] = effective(business)
+    session.info["audit_actor"] = (f"{business.role}:{business.id}", business.name)
     return business
 
 
@@ -100,7 +115,7 @@ def operating_account(session: Database, business: Annotated[Business, Depends(c
     if not business.verified or not business.staff_active:
         raise HTTPException(403, "Staff access is inactive.")
     owner = session.get(Business, business.represents_id)
-    if not owner or not owner.verified or owner.registration_mode != business.registration_mode:
+    if not owner or owner.suspended or not owner.verified or owner.registration_mode != business.registration_mode:
         raise HTTPException(403, "Business approval is required.")
     session.info["staff_pricing"] = business.pricing_allowed
     return owner
