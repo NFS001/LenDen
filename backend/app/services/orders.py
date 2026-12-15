@@ -8,6 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import object_session, selectinload
 
 from app.services.catalogue import PRODUCT_DETAILS, price_snapshot
+from app.services import audit
+from app.services.notifications import notify
 from app.models.core import Business, Order, OrderHistory, OrderItem, Product, ReorderRecommendation
 from app.views.common import MAX_PACKS, OrderItemView, OrderPage, OrderView
 
@@ -175,6 +177,25 @@ def create_orders(session, retailer, data):
         add_history(order, retailer, "order_placed")
     session.add_all(orders)
     session.flush()
+    for order in orders:
+        audit.record(
+            session,
+            actor=retailer,
+            action="order_placed",
+            record_type="order",
+            record_id=order.id,
+            after={"status": order.status, "supplier_id": order.supplier_id},
+        )
+        notify(
+            session,
+            business_id=order.supplier_id,
+            category="order_update",
+            title=f"New order #{order.id}",
+            body=f"{retailer.name} placed order #{order.id}.",
+            link=f"/orders/{order.id}",
+            related_type="order",
+            related_id=order.id,
+        )
     return orders
 
 
@@ -202,6 +223,24 @@ def edit_order(session, retailer, order, changes):
         for field, value in price_snapshot(product, change.quantity, now).items():
             setattr(item, field, value)
     add_history(order, retailer, "quantities_updated")
+    audit.record(
+        session,
+        actor=retailer,
+        action="order_edited",
+        record_type="order",
+        record_id=order.id,
+        detail=f"{len(edits)} item(s) updated",
+    )
+    notify(
+        session,
+        business_id=order.supplier_id,
+        category="order_update",
+        title=f"Order #{order.id} updated",
+        body=f"{retailer.name} updated quantities on pending order #{order.id}.",
+        link=f"/orders/{order.id}",
+        related_type="order",
+        related_id=order.id,
+    )
     session.flush()
 
 
@@ -213,4 +252,23 @@ def cancel_order(session, retailer, order):
         raise HTTPException(409, "This order cannot be cancelled under the current status and supplier policy.")
     order.status = "cancelled"
     add_history(order, retailer, "order_cancelled")
+    audit.record(
+        session,
+        actor=retailer,
+        action="order_cancelled",
+        record_type="order",
+        record_id=order.id,
+        before={"status": "pending"},
+        after={"status": "cancelled"},
+    )
+    notify(
+        session,
+        business_id=order.supplier_id,
+        category="order_update",
+        title=f"Order #{order.id} cancelled",
+        body=f"{retailer.name} cancelled order #{order.id}.",
+        link=f"/orders/{order.id}",
+        related_type="order",
+        related_id=order.id,
+    )
     session.flush()

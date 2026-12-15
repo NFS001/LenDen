@@ -64,6 +64,9 @@ class Business(Base):
     staff_confirmation_code_hash: Mapped[str | None] = mapped_column(String(64))
     staff_confirmation_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pending_identity_update: Mapped[dict | None] = mapped_column(JSON)
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    suspended_reason: Mapped[str | None] = mapped_column(String(400))
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

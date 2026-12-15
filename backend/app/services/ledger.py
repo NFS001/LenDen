@@ -16,7 +16,9 @@ from app.models.ledger import (
     PaymentVerification,
 )
 from app.services import credit_policy as policy
+from app.services import audit
 from app.services.invoicing import ZERO, load_invoice, money, recompute_invoice_status
+from app.services.notifications import notify
 
 
 def approved_changes(session, order_id):
@@ -186,6 +188,24 @@ def record_payment(session, invoice_id, actor, data):
     session.flush()
     session.add(PaymentVerification(payment_id=payment.id, verified_by=actor.id, evidence=data.evidence))
     recompute_invoice_status(session, invoice)
+    audit.record(
+        session,
+        actor=actor,
+        action="payment_recorded",
+        record_type="payment",
+        record_id=payment.id,
+        after={"invoice_id": invoice.id, "amount": data.amount, "reference": data.reference},
+    )
+    notify(
+        session,
+        business_id=invoice.retailer_id,
+        category="payment_deadline",
+        title=f"Payment verified for {invoice.invoice_number}",
+        body=f"Payment of BDT {data.amount:.2f} ({data.reference}) has been verified.",
+        link=f"/invoices/{invoice.id}",
+        related_type="invoice",
+        related_id=invoice.id,
+    )
     return payment
 
 

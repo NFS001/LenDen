@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 from app.controllers.verification import Admin
 from app.core.auth import Database, Retailer, Supplier
 from app.models.complaints import Complaint, ComplaintDecision, SupplierReply
+from app.services import audit
 from app.services.complaints import find_order
+from app.services.notifications import notify
 from app.views.complaints import (
     ComplaintView,
     DecisionRequest,
@@ -38,6 +40,25 @@ def open_complaint(order_id: str, report: OpenComplaint, session: Database, acto
     )
     session.add(complaint)
     session.flush()
+    audit.record(
+        session,
+        actor=actor,
+        action="complaint_opened",
+        record_type="complaint",
+        record_id=complaint.complaint_id,
+        after={"order_id": order_id, "status": complaint.status},
+    )
+    if order.supplier_id.isdigit():
+        notify(
+            session,
+            business_id=int(order.supplier_id),
+            category="complaint",
+            title=f"New complaint #{complaint.complaint_id}",
+            body=f"Retailer opened a complaint on order #{order_id}.",
+            link="/complaints",
+            related_type="complaint",
+            related_id=complaint.complaint_id,
+        )
     view = ComplaintView.model_validate(complaint)
     session.commit()
     return view
@@ -100,6 +121,17 @@ def reply(complaint_id: int, body: ReplyRequest, session: Database, actor: Suppl
     response = SupplierReply(complaint_id=complaint.complaint_id, supplier_id=supplier_id, message=body.message)
     session.add(response)
     session.flush()
+    if complaint.store_id.isdigit():
+        notify(
+            session,
+            business_id=int(complaint.store_id),
+            category="complaint",
+            title=f"Supplier replied to complaint #{complaint.complaint_id}",
+            body=body.message[:200],
+            link="/complaints",
+            related_type="complaint",
+            related_id=complaint.complaint_id,
+        )
     view = ReplyView.model_validate(response)
     session.commit()
     return view
@@ -122,6 +154,29 @@ def _record_decision(session: Session, query, expected: str, status: str, role: 
         )
     )
     session.flush()
+    audit.record(
+        session,
+        actor_id=int(actor) if actor.isdigit() else None,
+        actor_role=role,
+        action=f"complaint_{status}",
+        record_type="complaint",
+        record_id=complaint.complaint_id,
+        before={"status": expected},
+        after={"status": status},
+        detail=reason,
+    )
+    for target_str in (complaint.store_id, complaint.supplier_id):
+        if target_str and target_str.isdigit() and target_str != actor:
+            notify(
+                session,
+                business_id=int(target_str),
+                category="complaint",
+                title=f"Complaint #{complaint.complaint_id} {status}",
+                body=reason[:200],
+                link="/complaints",
+                related_type="complaint",
+                related_id=complaint.complaint_id,
+            )
     view = ComplaintView.model_validate(complaint)
     session.commit()
     return view

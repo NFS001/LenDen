@@ -14,6 +14,7 @@ from app.models.core import (
     Product,
 )
 from app.models.delivery import DeliveryProof
+from app.models.governance import AuditLog, Notification, NotificationPreference
 from app.models import ledger
 from app.models.invoicing import Invoice, InvoiceAdjustment, InvoiceItem, PaymentRecord
 from app.models.inventory import Base as InventoryBase, StockBalance, StockItem, StockMovement
@@ -22,6 +23,7 @@ from app.models.routing import DeliveryPlan, DeliveryStop
 from app.models.verification import PhoneOtp, VerificationDocument, VerificationReview
 
 __all__ = [
+    "AuditLog",
     "Base",
     "Brand",
     "Business",
@@ -36,6 +38,8 @@ __all__ = [
     "Invoice",
     "InvoiceAdjustment",
     "InvoiceItem",
+    "Notification",
+    "NotificationPreference",
     "Offer",
     "Order",
     "OrderHistory",

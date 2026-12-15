@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from app.controllers.demo_payments import router as demo_payment_router
 from app.controllers.profile import router as profile_router
 from app.controllers.analytics import router as analytics_router
+from app.controllers.admin_governance import router as admin_governance_router
 from app.controllers.auth import router as auth_router
 from app.controllers.catalogue import router as catalogue_router
 from app.controllers.complaints import (
@@ -29,6 +30,7 @@ from app.controllers.delivery import router as delivery_router
 from app.controllers.ledger import router as ledger_router
 from app.controllers.inventory import router as inventory_router
 from app.controllers.invoicing import router as invoicing_router
+from app.controllers.notifications import router as notifications_router
 from app.controllers.orders import retailer_router, supplier_router
 from app.controllers.returns import router as returns_router
 from app.controllers.routing import location_router, router as routing_router
@@ -86,6 +88,8 @@ app.include_router(ledger_router)
 app.include_router(demo_payment_router)
 app.include_router(analytics_router)
 app.include_router(invoicing_router)
+app.include_router(notifications_router)
+app.include_router(admin_governance_router)
 
 
 @app.exception_handler(RequestValidationError)

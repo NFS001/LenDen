@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from app.services.catalogue import price_snapshot
+from app.services import audit
+from app.services.notifications import notify
 from app.models.core import Replacement, StockAllocation
 from app.services.orders import add_history, is_available_product, locked_products, request_fingerprint, validate_purchase
 
@@ -102,6 +104,24 @@ def fulfil_order(session, supplier, order, data):
     for item in order.items:
         if item.replacement:
             add_history(order, supplier, "replacement_proposed", f"Replacement {item.replacement.id}")
+    audit.record(
+        session,
+        actor=supplier,
+        action="order_fulfilled",
+        record_type="order",
+        record_id=order.id,
+        after={"status": order.status},
+    )
+    notify(
+        session,
+        business_id=order.retailer_id,
+        category="order_update",
+        title=f"Order #{order.id} {order.status.replace('_', ' ')}",
+        body=f"Supplier updated order #{order.id} status to {order.status}.",
+        link=f"/orders/{order.id}",
+        related_type="order",
+        related_id=order.id,
+    )
     session.flush()
 
 
@@ -127,6 +147,24 @@ def decide_replacement(session, retailer, order, replacement_id, decision):
     proposal.status = target
     update_fulfilment_status(order)
     add_history(order, retailer, f"replacement_{target}", f"Replacement {proposal.id}")
+    audit.record(
+        session,
+        actor=retailer,
+        action=f"replacement_{target}",
+        record_type="order",
+        record_id=order.id,
+        after={"replacement_id": proposal.id, "order_status": order.status},
+    )
+    notify(
+        session,
+        business_id=order.supplier_id,
+        category="order_update",
+        title=f"Replacement {target} on order #{order.id}",
+        body=f"Retailer {target} replacement #{proposal.id} for order #{order.id}.",
+        link=f"/orders/{order.id}",
+        related_type="order",
+        related_id=order.id,
+    )
     session.flush()
 
 
@@ -143,8 +181,28 @@ def record_delivery_stage(session, supplier, order, stage):
     }
     if order.status not in {"accepted", "partially_fulfilled"} or stage not in transitions.get(order.delivery_stage, ()):
         raise HTTPException(409, "Invalid delivery transition.")
+    before_stage = order.delivery_stage
     order.delivery_stage = stage
     if stage == "delivered_in_inspection":
         order.status = "delivered"
     add_history(order, supplier, stage)
+    audit.record(
+        session,
+        actor=supplier,
+        action="delivery_stage_updated",
+        record_type="order",
+        record_id=order.id,
+        before={"delivery_stage": before_stage},
+        after={"delivery_stage": stage, "status": order.status},
+    )
+    notify(
+        session,
+        business_id=order.retailer_id,
+        category="delivery_progress",
+        title=f"Delivery update for order #{order.id}",
+        body=f"Delivery stage is now {stage.replace('_', ' ')}.",
+        link=f"/orders/{order.id}",
+        related_type="order",
+        related_id=order.id,
+    )
     session.flush()

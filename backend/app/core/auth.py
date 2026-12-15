@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_session
 from app.core.environment import registration_mode
 from app.models.core import Business
+from app.services import audit
 
 Database = Annotated[Session, Depends(get_session)]
 bearer = HTTPBearer(auto_error=False)
@@ -44,9 +45,14 @@ def authenticate_business(session: Session, email: str, password: str) -> Busine
     try:
         password_hasher.verify(business.password_hash if business else dummy_hash, password)
     except (VerificationError, InvalidHashError):
+        audit.record_failed_login(email, "Invalid credentials")
         raise unauthorized() from None
     if business is None or (business.role != "admin" and business.registration_mode != registration_mode()):
+        audit.record_failed_login(email, "Unknown account or mode mismatch")
         raise unauthorized()
+    if business.suspended:
+        audit.record_failed_login(email, "Account suspended")
+        raise HTTPException(403, "This account has been suspended.")
     return business
 
 
@@ -89,6 +95,8 @@ def current_account(
         raise unauthorized()
     if business.role != "admin" and business.registration_mode != registration_mode():
         raise unauthorized()
+    if business.suspended:
+        raise HTTPException(403, "This account has been suspended.")
     return business
 
 
@@ -102,6 +110,8 @@ def operating_account(session: Database, business: Annotated[Business, Depends(c
     owner = session.get(Business, business.represents_id)
     if not owner or not owner.verified or owner.registration_mode != business.registration_mode:
         raise HTTPException(403, "Business approval is required.")
+    if owner.suspended:
+        raise HTTPException(403, "This business account has been suspended.")
     session.info["staff_pricing"] = business.pricing_allowed
     return owner
 

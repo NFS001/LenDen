@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import Database, ListingSupplier, Supplier
+from app.services import audit
 from app.services.catalogue import PageNumber, PageSize, PathID
 from app.models.core import Brand, Offer, Product
 from app.views.supplier_catalogue import (
@@ -111,8 +112,28 @@ def update_product(product_id: PathID, data: ProductFields, session: Database, s
     ):
         raise HTTPException(403, "This staff account can update stock only.")
     require_brand(session, data.brand_id)
+    before = {
+        "price_per_pack": product.price_per_pack,
+        "available_packs": product.available_packs,
+        "active": product.active,
+    }
     for key, value in data.model_dump().items():
         setattr(product, key, value)
+    action = "price_updated" if before["price_per_pack"] != product.price_per_pack else "product_updated"
+    audit.record(
+        session,
+        actor=supplier,
+        action=action,
+        record_type="product",
+        record_id=product.id,
+        before=before,
+        after={
+            "price_per_pack": product.price_per_pack,
+            "available_packs": product.available_packs,
+            "active": product.active,
+        },
+        detail=f"Updated {product.sku}",
+    )
     save(session, "SKU already exists for this supplier")
     return product
 
@@ -120,7 +141,18 @@ def update_product(product_id: PathID, data: ProductFields, session: Database, s
 @router.patch("/products/{product_id}/stock", response_model=ProductResult)
 def update_stock(product_id: PathID, data: StockUpdate, session: Database, supplier: ListingSupplier):
     product = owned_product(session, supplier.id, product_id)
+    before_packs = product.available_packs
     product.available_packs = data.available_packs
+    audit.record(
+        session,
+        actor=supplier,
+        action="supplier_stock_updated",
+        record_type="product",
+        record_id=product.id,
+        before={"available_packs": before_packs},
+        after={"available_packs": product.available_packs, "delta": product.available_packs - before_packs},
+        detail=f"Stock updated for {product.sku}",
+    )
     session.commit()
     return product
 

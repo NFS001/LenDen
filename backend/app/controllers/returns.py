@@ -8,7 +8,9 @@ from app.models.delivery import DeliveryProof
 from app.models.inventory import StockBalance, StockMovement
 from app.models.returns import DeliveryReceipt, ReturnCase
 from app.services.catalogue import PathID
+from app.services import audit
 from app.services.inventory import movement
+from app.services.notifications import notify
 from app.services.orders import add_history
 from app.views.returns import ReceiptInput, ReturnInput, ReturnView, Review, Settlement
 
@@ -117,6 +119,17 @@ def open_return(data: ReturnInput, session: Database, retailer: Retailer):
     session.flush()
     order = session.get(Order, session.get(OrderItem, receipt.line_id).order_id)
     add_history(order, retailer, "return_requested", f"Return {case.id}, line {receipt.line_id}, {case.quantity} units")
+    audit.record(session, actor=retailer, action="return_requested", record_type="return_case", record_id=case.id)
+    notify(
+        session,
+        business_id=order.supplier_id,
+        category="order_update",
+        title=f"Return request #{case.id}",
+        body=f"Retailer requested a return on order #{order.id}.",
+        link="/returns",
+        related_type="return_case",
+        related_id=case.id,
+    )
     session.commit()
     return case
 
@@ -161,6 +174,24 @@ def decide(case_id: PathID, data: Review, session: Database, supplier: Supplier)
         case.remedy = data.remedy
     case.decision_reason = data.reason
     add_history(order, supplier, f"return_{case.status}", f"Return {case.id}: {data.reason}")
+    audit.record(
+        session,
+        actor=supplier,
+        action=f"return_{case.status}",
+        record_type="return_case",
+        record_id=case.id,
+        after={"status": case.status, "remedy": case.remedy},
+    )
+    notify(
+        session,
+        business_id=order.retailer_id,
+        category="order_update",
+        title=f"Return #{case.id} {case.status}",
+        body=f"Supplier {case.status} return #{case.id} ({case.remedy}).",
+        link="/returns",
+        related_type="return_case",
+        related_id=case.id,
+    )
     session.commit()
     return case
 

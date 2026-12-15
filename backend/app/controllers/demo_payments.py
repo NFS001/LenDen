@@ -14,7 +14,9 @@ from app.core.environment import registration_mode
 from app.models.invoicing import Invoice, PaymentRecord
 from app.models.ledger import Inspection
 from app.services.orders import owned_order, order_view
+from app.services import audit
 from app.services.catalogue import PathID
+from app.services.notifications import notify
 
 router = APIRouter(prefix="/demo/orders", tags=["Simulated payments"])
 PROVIDER = "lenden-simulator"
@@ -118,6 +120,25 @@ def pay(order_id: PathID, data: Charge, session: Database, retailer: Retailer):
         amount=data.amount, currency="BDT", payment_phase=data.phase, is_test=True,
         confirmation_status=status, confirmed_at=datetime.now(UTC) if status=="test_confirmed" else None))
     session.flush()
+    audit.record(
+        session,
+        actor=retailer,
+        action="payment_recorded",
+        record_type="payment",
+        record_id=reference,
+        after={"order_id": order.id, "amount": data.amount, "phase": data.phase, "status": status},
+    )
+    if status == "test_confirmed":
+        notify(
+            session,
+            business_id=order.supplier_id,
+            category="payment_deadline",
+            title=f"Simulated payment recorded for order #{order.id}",
+            body=f"BDT {data.amount:.2f} ({data.phase}) recorded under {reference}.",
+            link="/invoices",
+            related_type="order",
+            related_id=order.id,
+        )
     release(session, order, invoice)
     result = summary(session, order)
     session.commit()

@@ -16,6 +16,7 @@ from app.models.returns import DeliveryReceipt
 from app.models.inventory import ItemBarcode, StockBalance, StockMovement
 from app.views.inventory import BarcodeInput, DamageRequest, PurchaseReceiptRequest, SaleRequest, StoreItemInput
 from app.services.inventory import movement, validate_amount
+from app.services.notifications import notify
 
 router = APIRouter(prefix="/inventory", tags=["Retailer stock"])
 Budget = Annotated[Decimal | None, Query(ge=0, max_digits=16, decimal_places=2)]
@@ -258,5 +259,17 @@ def publish(session: Database, retailer: Retailer, budget: Budget = None):
                                                          suggested_packs=row["suggested_packs"], active=True)
             session.execute(query.on_conflict_do_update(index_elements=["retailer_id", "product_id"],
                 set_={"suggested_packs": row["suggested_packs"], "active": True}))
+    suggested_count = sum(1 for row in suggestions if row["suggested_packs"])
+    if suggested_count:
+        notify(
+            session,
+            business_id=retailer.id,
+            category="reorder_alert",
+            title="Reorder alerts published",
+            body=f"{suggested_count} product(s) recommended for restocking.",
+            link="/inventory",
+            related_type="reorder_recommendation",
+            related_id=retailer.id,
+        )
     session.commit()
     return suggestions
