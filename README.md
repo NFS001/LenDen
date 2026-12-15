@@ -201,3 +201,11 @@ After placing an order, return to PRAN's **Sales heatmap → Campaign performanc
 Run the backend migrations through activity_0019 before opening the updated frontend. Existing accounts retain their login credentials. Open the bell as a retailer or supplier for recent updates. Select **View all notifications** to search, filter or open a record. Change alert categories from the settings icon or Profile. The browser must be open for live popups.
 
 Sign in as an administrator to open **Overview**. Open **Users & permissions** to review a person or business and change access with a reason. **Activity log → Needs review** lists flagged events. Expanding an event shows its recorded changes and allows an administrator to record review findings. Completed reviews stay in history.
+
+### Vercel presentation environment
+
+The Vercel project builds the Vite frontend from the repository root and forwards /api requests to api/index.py. The hosted prototype uses the lenden_web database on the dedicated lenden-vercel Neon branch. Local Docker uses lenden_demo. Changes do not sync between them.
+
+For a fresh installation, migrate the database, seed the grocery catalogue, create a separate lenden_runtime login and run backend/scripts/hosted_storage.sql as the owner. Store the pooled runtime DATABASE_URL and a unique APP_SECRET as Vercel secrets. Use LENDEN_ENV=demo, LENDEN_CATALOGUE=market and DOCUMENT_STORAGE_BACKEND=postgres for this prototype only. Keep account passwords outside Git.
+
+The hosted version checks due reminders during authenticated inbox visits. Local Docker runs a continuous worker. The serverless function lacks the Docker image's OCR binaries, so licence recognition may require manual review. Use fictional documents and payment data only.
