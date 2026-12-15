@@ -1,0 +1,10 @@
+backend/.env*
+backend/.venv
+backend/tests
+backend/uploads
+frontend/node_modules
+frontend/e2e
+frontend/dist
+reports
+*.docx
+*.pdf

@@ -148,9 +148,40 @@ class S3DocumentStorage:
             pass
 
 
+class DatabaseDocumentStorage:
+    """Durable document storage for the isolated serverless preview."""
+
+    def put(self, key: str, data: bytes, content_type: str) -> None:
+        from app.core.db import get_engine
+
+        with get_engine().begin() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO web_documents (key, payload) VALUES (%s,%s) "
+                "ON CONFLICT (key) DO UPDATE SET payload=excluded.payload",
+                (key, data),
+            )
+
+    def read(self, key: str) -> bytes:
+        from app.core.db import get_engine
+
+        with get_engine().connect() as conn:
+            data = conn.exec_driver_sql("SELECT payload FROM web_documents WHERE key=%s", (key,)).scalar()
+        if data is None:
+            raise HTTPException(404, "Document file not found.")
+        return bytes(data)
+
+    def delete(self, key: str) -> None:
+        from app.core.db import get_engine
+
+        with get_engine().begin() as conn:
+            conn.exec_driver_sql("DELETE FROM web_documents WHERE key=%s", (key,))
+
+
 def get_document_storage() -> DocumentStorage:
     backend = os.environ.get("DOCUMENT_STORAGE_BACKEND", "").strip().lower()
     bucket = os.environ.get("STORAGE_BUCKET", "").strip()
+    if backend == "postgres" and registration_mode() == "demo":
+        return DatabaseDocumentStorage()
     if backend == "s3" or (not backend and bucket and registration_mode() == "production"):
         endpoint = os.environ.get("STORAGE_ENDPOINT_URL", "").strip()
         access_key = os.environ.get("STORAGE_ACCESS_KEY", "").strip()

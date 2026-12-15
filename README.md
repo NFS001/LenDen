@@ -63,8 +63,7 @@ LenDen/
 │   │   └── components/          # UI tabs for Features 1–14
 │   └── vite.config.ts
 ├── compose.yaml                 # Docker Compose configuration
-├── INTEGRATION_NOTES.md
-└── reports/
+└── vercel.json                  # Hosted frontend and API routing
 ```
 
 ## Features Covered (Modules 1 & 2)

@@ -126,7 +126,7 @@ Backend migrations extend through `payment_terms_0016` (building on baseline com
 | 7–8 | Confirm each shop entrance, assign and notify an approved driver, navigate to the saved entrance, submit actual units with driver-attributed history and confirm retailer receipt once. | Configure and field-test a road routing service (`OSRM_BASE_URL`) with Bangladesh coverage. |
 | 9–10 | Follow a shortage through complaint (shared session DI) and return (`staff_pricing` gated on financial remedies, validated settlement references, idempotent claims). | Payment verification and reconciliation belong to features 11 and 14. |
 
-The earlier backend baseline (**89 passed** across [test_profiles.py](backend/tests/test_profiles.py), [test_inventory_returns.py](backend/tests/test_inventory_returns.py), [test_fleet.py](backend/tests/test_fleet.py), [test_feature1_verification.py](backend/tests/test_feature1_verification.py), [test_features_2_to_10_updates.py](backend/tests/test_features_2_to_10_updates.py), [test_release_workflow.py](backend/tests/test_release_workflow.py), and existing feature tests) passed. The full Alembic roundtrip through 0012 was tested previously. Later migrations were tested separately through 0012 → 0013 → 0012 → 0013, 0013 → 0014 → 0013 → 0014 and 0014 → 0015 → 0014 → 0015. The [test report](reports/TEST_REPORT.md) preserves the earlier `2586b91` baseline evidence alongside browser and field notes.
+The earlier backend baseline (**89 passed** across [test_profiles.py](backend/tests/test_profiles.py), [test_inventory_returns.py](backend/tests/test_inventory_returns.py), [test_fleet.py](backend/tests/test_fleet.py), [test_feature1_verification.py](backend/tests/test_feature1_verification.py), [test_features_2_to_10_updates.py](backend/tests/test_features_2_to_10_updates.py), [test_release_workflow.py](backend/tests/test_release_workflow.py), and existing feature tests) passed. The full Alembic roundtrip through 0012 was tested previously. Later migrations were tested separately through 0012 → 0013 → 0012 → 0013, 0013 → 0014 → 0013 → 0014 and 0014 → 0015 → 0014 → 0015.
 
 ### Browser regression checks
 
@@ -136,7 +136,7 @@ The pre-Module 3 baseline passed 27 browser tests in Edge on December 14. Covera
 
 ## Module 3 — integrated features
 
-Integration checks covered 129 backend tests across runs and 29 passing browser tests. See the [test report](reports/TEST_REPORT.md).
+Integration checks covered 129 backend tests across runs and 29 passing browser tests.
 
 11. **Payments and settlement.** Choose full online payment, cash on delivery, advance plus cash, advance plus credit or full credit at checkout. Each supplier order snapshots its own terms, initially 20% and 14 days. After supplier acceptance and replacement decisions, the retailer pays the required amount before dispatch. Simulated channels include bKash, Nagad, Rocket, Visa and Mastercard. An idempotent payment request records a held or failed attempt. Complete proof and receipt release the simulated funds. Incomplete deliveries and excess payments require review. Cancellation can show refund pending. The simulator moves no funds. SSLCOMMERZ configuration and validation checks are preparation only. Merchant onboarding, callback handling, hosted checkout, refunds and payouts are not active.
 
