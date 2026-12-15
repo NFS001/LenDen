@@ -1,3 +1,4 @@
+import { PasswordField } from './PasswordField';
 import {OrderLink} from './OrderSheet';
 import {code} from './orderTools';
 import { useEffect, useState, useRef } from 'react';
@@ -84,7 +85,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
     {admin && <details><summary>Create inspection agent</summary>
       <form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;void send('/admin/inspection-agents',Object.fromEntries(new FormData(form)),'Agent created.');form.reset()}}>
         <label>Name<input name="name" required/></label><label>Email<input type="email" name="email" required/></label>
-        <label>Password<input type="password" autoComplete="new-password" name="password" minLength={12} required/></label>
+        <PasswordField label="Password" autoComplete="new-password" name="password" minLength={12} required/>
         <button disabled={busy}>Create agent</button></form></details>}
     <div className="fin-panel"><h3>{business?'Order details':'Inspect an order'}</h3>
       {business && <p>Select an order to pay, confirm delivery or request a correction.</p>}

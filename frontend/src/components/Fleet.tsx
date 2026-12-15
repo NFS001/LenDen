@@ -1,3 +1,4 @@
+import { PasswordField } from './PasswordField';
 import { PhotoField } from './ProfilePhoto';
 import { PinMap, type Pin } from './LocationMap';
 import { useState, useEffect, type FormEvent } from 'react';
@@ -38,7 +39,7 @@ export function DriverRegistration() {
       <form onSubmit={submit} className="fleet-fields">
         <p>{t('Use the invitation sent to your phone within 24 hours.')}</p>
         <label>{t('Invitation code')}<input name="invite" required maxLength={64} autoComplete="off"/></label>
-        <label>{t('Password (min 12 chars)')}<input name="password" required minLength={12} maxLength={256} type="password" autoComplete="new-password"/></label>
+        <PasswordField label={t('Password (min 12 chars)')} name="password" required minLength={12} maxLength={256} autoComplete="new-password"/>
         <button className="field-wide" type="button" onClick={()=>setActivation(!activation)}>{t(activation?'Register a new driver':'Already registered? Set your first password')}</button>
         {!activation && <>
         <PhotoField file={photo} onChange={setPhoto}/>

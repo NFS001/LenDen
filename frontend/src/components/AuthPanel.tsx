@@ -1,3 +1,4 @@
+import { PasswordField } from './PasswordField';
 import { PhotoField } from './ProfilePhoto';
 import { encodePhoto } from './workspaceTools';
 import { DriverRegistration } from './Fleet';
@@ -211,11 +212,8 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
                   setEmail(e.target.value);
                 }} />
             </label>
-            <label>
-              {t('Password')}
-              <input {...fieldProps('password')} type="password" required autoComplete="off" value={password}
+            <PasswordField label={t('Password')} {...fieldProps('password')} required autoComplete="off" value={password}
                 onChange={e => setPassword(e.target.value)} placeholder={t('Enter account password')} />
-            </label>
             <button type="submit" disabled={loading}>
               {loading ? t('Signing in...') : t('Sign in')}
             </button>
@@ -321,9 +319,8 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
             />
           </div>
           <div>
-            <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700 mb-1">{t("Password (min 12 chars)")}</label>
-            <input {...fieldProps('password')} autoComplete="new-password"
-              type="password"
+            <PasswordField label={t("Password (min 12 chars)")} labelClassName="block text-xs font-medium text-slate-700"
+              {...fieldProps('password')} autoComplete="new-password"
               required
               minLength={12} maxLength={256}
               placeholder={t("At least 12 characters")}
@@ -413,10 +410,8 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
               onChange={e=>setDriverPhone(normalizeDigits(e.target.value))} placeholder="01XXXXXXXXX"
               className="block w-full mt-1 px-3 py-2 border rounded-lg"/>
           </label>
-          <label className="block text-sm">{t('Password')}
-            <input {...fieldProps('password')} required type="password" autoComplete="off" value={driverPassword}
-              onChange={e=>setDriverPassword(e.target.value)} className="block w-full mt-1 px-3 py-2 border rounded-lg"/>
-          </label>
+          <PasswordField label={t('Password')} labelClassName="block text-sm" {...fieldProps('password')} required autoComplete="off" value={driverPassword}
+              onChange={e=>setDriverPassword(e.target.value)} className="block w-full px-3 py-2 border rounded-lg"/>
           <button
             type="submit"
             disabled={loading}
