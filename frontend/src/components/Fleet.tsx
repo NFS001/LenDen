@@ -8,6 +8,7 @@ import { useLocale } from '../locale';
 import './fleet.css';
 
 export type Driver = {id:number; name:string; vehicle:string; capacity:number; plate:string; status:string;
+  active?:{area:string;order:number;stage:string;position?:{lat:number;lng:number;at:number}};
   expires:string; booked:string[]; available:boolean; sample:boolean; phone:string|null;activation:boolean; reason:string|null};
 export type Suggestion = {area:string; date:string; packs:number; order_ids:number[]; estimated_km:number; driver_id:number};
 export type Fleet = {drivers:Driver[]; routes:Suggestion[]; today:string};
@@ -104,7 +105,7 @@ export function FleetPanel({token,fleet,orders,onUse,refresh,showRoutes}:{
           <button className="fleet-primary" disabled={r.order_ids.some(id=>!names.has(id))} onClick={()=>onUse(r,d)}>{t('Use suggestion')}</button>
         </div></article>;
       })}</div>}</>}
-    <details>
+    <details open={!showRoutes}>
       <summary><Truck size={18}/>{t('Drivers & vehicles')} · {t('Invite driver')}</summary>
       <form onSubmit={invite} className="fleet-invite">
         <label>{t('Driver phone')}<input name="phone" type="tel" required maxLength={32} placeholder="01XXXXXXXXX"/></label>
@@ -120,6 +121,13 @@ export function FleetPanel({token,fleet,orders,onUse,refresh,showRoutes}:{
       {fleet.drivers.map(d=><div key={d.id} className="fleet-person">
         <div><strong>{d.name}</strong> {d.sample && <small>{d.phone}</small>}
           {d.vehicle && <p>{t(d.vehicle)} · {d.plate} · {d.capacity} {t('packs')}</p>}
+          {d.status==='approved'&&<p className="font-semibold text-emerald-900">{t(!d.available?'Off duty':d.expires<fleet.today?'Expired':d.active?'On delivery':d.booked.includes(fleet.today)?'Booked today':'Available today')}</p>}
+          {d.active&&<div>
+            <p>{d.active.area} · {t(d.active.stage==='arrived'?'At the shop':'On the way')}</p>
+            {d.active.position?<a className="underline" target="_blank" rel="noreferrer"
+              href={`https://www.google.com/maps?q=${d.active.position.lat},${d.active.position.lng}`}>
+              {t('Last shared location')} · {new Date(d.active.position.at*1000).toLocaleTimeString()} ↗</a>:<small>{t('No recent location shared')}</small>}
+          </div>}
           {d.booked.length>0 && <p>{t('Booked')} · {d.booked.join(', ')}</p>}
           {d.reason && <p>{d.reason}</p>}
         </div>

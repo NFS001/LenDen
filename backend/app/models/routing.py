@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.core import Base
@@ -43,6 +43,8 @@ class DeliveryPlan(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     driver_id: Mapped[int | None] = mapped_column(ForeignKey("fleet_drivers.id"))
+    completed_driver_id: Mapped[int | None] = mapped_column(ForeignKey("fleet_drivers.id"))
+    driver_position: Mapped[dict | None] = mapped_column(JSON)
     assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     driver_reference: Mapped[str] = mapped_column(String(100))

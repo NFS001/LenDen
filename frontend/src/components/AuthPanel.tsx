@@ -20,21 +20,6 @@ interface AuthPanelProps {
 
 export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPanelProps) {
   const { t } = useLocale();
-  const [licence,setLicence]=useState<File>();
-  const [scanning,setScanning]=useState(false);
-  const [scanMessage,scanNote]=useState('');
-  async function scan(file?:File){
-    setLicence(undefined);scanNote('');
-    if(!file)return;
-    if(file.size>5*1024*1024){scanNote('Choose a file under 5 MB.');return}
-    setLicence(file);setScanning(true);
-    try{
-      const fields=await (await import('./licenceScan')).scanLicence(file);
-      setReg(prev=>({...prev,business_name:fields.business_name||prev.business_name,trade_license_no:fields.trade_license_no||prev.trade_license_no}));
-      scanNote(fields.business_name && fields.trade_license_no?'Check the name and number below. An administrator will verify the licence.':'Check the details below. Your licence needs manual review.');
-    }catch{scanNote('Enter the details below. Your licence needs manual review.')}
-    finally{setScanning(false)}
-  }
   const [photo,setPhoto]=useState<File|null>(null);
   const [mode, setMode] = useState<'login' | 'register' | 'driver'>('login');
   const [email, setEmail] = useState('');
@@ -155,6 +140,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
       const payload: Record<string, any> = { ...reg };
       if(photo)payload.profile_photo=await encodePhoto(photo);
       if (repLinkMode === 'none' && pin) payload.location = pin;
+      if(repLinkMode==='none')payload.trade_license_no='';
       if (!payload.tin) delete payload.tin;
       if (repLinkMode !== 'invite' || !payload.invite_code) delete payload.invite_code;
       if (repLinkMode !== 'phone' || !payload.represents_phone) delete payload.represents_phone;
@@ -162,20 +148,6 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      if(licence && repLinkMode==='none'){
-        try{
-          const login=await apiRequest('/auth/login',{method:'POST',body:JSON.stringify({email:reg.email,password:reg.password})});
-          const body=new FormData();
-          body.append('doc_type','trade_license');body.append('file',licence);
-          await apiRequest('/verification/documents',{token:login.access_token,method:'POST',body});
-          onLogin(login.access_token,reg.email);
-          return;
-        }catch{
-          setEmail(reg.email);setMode('login');setLicence(undefined);
-          setError({message:t('Account created. Sign in and upload the licence again under Business verification.')});
-          return;
-        }
-      }
       setSuccess(
         t("Registered {}. Sign in to complete verification.", res.email || reg.email)
       );
@@ -323,10 +295,6 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
                 : 'Enter the business licence, verify your own identity and phone, and submit an authorization letter. Your proprietor confirms access before admin approval.')}
             </p>
           </div>
-          {repLinkMode==='none' && <div className="rounded-lg border p-3 space-y-2">
-            <label>{t('Scan trade licence')}<input className="block w-full text-sm" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={loading||scanning} onChange={e=>void scan(e.target.files?.[0])}/></label>
-            <p className="text-xs" role="status">{t(scanning?'Reading licence…':scanMessage||'PDF, JPG or PNG up to 5 MB. You can upload later. Trading requires admin approval.')}</p>
-          </div>}
           <div>
             <label htmlFor="auth-business_name" className="block text-xs font-medium text-slate-700 mb-1">{t("Business Name")}</label>
             <input {...fieldProps('business_name')} minLength={2} maxLength={120}
@@ -393,16 +361,16 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
             />
           </div>
-          <div>
-            <label htmlFor="auth-trade_license_no" className="block text-xs font-medium text-slate-700 mb-1">{t("Trade License No")}</label>
+          {repLinkMode!=='none' && <div>
+            <label htmlFor="auth-trade_license_no"  className="block text-xs font-medium text-slate-700 mb-1">{t("Trade License No")}</label>
             <input {...fieldProps('trade_license_no')} minLength={1} maxLength={40}
-              required={repLinkMode!=="none"}
+              required
               placeholder={t("e.g. TL-2026-999")}
               value={reg.trade_license_no}
               onChange={(e) => setReg({ ...reg, trade_license_no: e.target.value })}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
             />
-          </div>
+          </div>}
           <div>
             <label htmlFor="auth-tin" className="block text-xs font-medium text-slate-700 mb-1">{t(reg.account_type === "supplier" ? "TIN (required)" : "TIN (Optional)")}</label>
             <input {...fieldProps('tin')} minLength={1} maxLength={20}
@@ -431,7 +399,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
           )}
           <button
             type="submit"
-            disabled={loading || scanning || editingPin}
+            disabled={loading || editingPin}
             className="col-span-2 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg text-sm disabled:opacity-50"
           >
             {loading ? t("Registering...") : t("Create Business Account")}

@@ -347,11 +347,11 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
   const subtotal = cart.reduce((sum, row) => sum + linePricing(row).total, 0);
 
   const [placing, setPlacing] = useState(false);
-  const [paymentMethod,chooseMethod]=useState("cod");
+  const [paymentMethod,chooseMethod]=useState("");
   const checkout = useRef({ items: "", id: "" });
   const retryKey = cartKey && cartKey + "_request";
   async function placeOrder() {
-    if (cart.length === 0 || placing) return;
+    if (cart.length === 0 || placing || !paymentMethod) return;
     setPlacing(true);
     setErr(null);
     setMsg(null);
@@ -399,6 +399,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
       setOrderPage(1);
       setOrderGroup('');
       setSelectedOrder(null);
+      chooseMethod('');
       navigate('orders');
       if(created.length===1)openSummary(created[0].id);
       void loadCatalogue();
@@ -1062,9 +1063,9 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
               </p>)}
               <p className="checkout-total"><strong>{t("Subtotal")}</strong><strong>{money(subtotal)}</strong></p>
               <div className="terms-choice"><label>{t("Payment terms")}
-                <select value={paymentMethod} onChange={e=>chooseMethod(e.target.value)}>{Object.entries(methods).filter(([k])=>k!=="flex").map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}</select>
-                </label><small>{t(paymentMethod==="cod"?"Pay your driver when the order arrives.":paymentMethod==="credit"?"Pay by the invoice deadline.":"Pay each supplier after they confirm your order.")}</small></div>
-              <button disabled={placing} onClick={placeOrder} className="add">
+                <select value={paymentMethod} onChange={e=>chooseMethod(e.target.value)}><option value="">{t('Choose payment terms')}</option>{Object.entries(methods).filter(([k])=>k!=="flex").map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}</select>
+                </label><small>{t(!paymentMethod?'Choose payment terms':paymentMethod==="cod"?"Pay your driver when the order arrives.":paymentMethod==="credit"?"Pay by the invoice deadline.":"Pay each supplier after they confirm your order.")}</small></div>
+              <button disabled={placing||!paymentMethod} onClick={placeOrder} className="add">
                 <ShoppingBasket size={17}/>{placing ? t('Placing Order...') : t('Place order')} · {money(subtotal)}
               </button>
             </div>}

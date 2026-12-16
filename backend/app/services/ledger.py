@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.models.complaints import Complaint
-from app.models.core import StockAllocation
+from app.models.core import Order, StockAllocation
 from app.models.invoicing import Invoice, PaymentRecord
 from app.models.ledger import (
     DeliveryReport,
@@ -189,15 +189,24 @@ def record_payment(session, invoice_id, actor, data):
     return payment
 
 
-def reputation(session, business):
+def reputation(session, business, *, include_orders=False):
     counts = defaultdict(int)
     reports = session.scalars(
         select(DeliveryReport)
         .join(Complaint)
         .where(DeliveryReport.accused_id == business.id, Complaint.status == "verified")
     )
+    denials = set()
     for report in reports:
-        counts[report.category] += 1
+        if report.category == "receipt_denial":
+            denials.add(report.order_id)
+        else:
+            counts[report.category] += 1
+    if business.role == "retailer":
+        denials.update(session.scalars(select(Order.id).where(Order.retailer_id==business.id,
+            Order.quantity_review["state"].as_string()=="verified")))
+    if denials:
+        counts["receipt_denial"] = len(denials)
     if business.role == "retailer":
         for invoice in session.scalars(select(Invoice).where(Invoice.retailer_id == business.id)):
             if financials(session, invoice)["historical_late"]:
@@ -208,6 +217,8 @@ def reputation(session, business):
     warning = "Good standing."
     if serious:
         warning = "Possible fraud — verified receipt discrepancy and refusal."
+        if include_orders or any(session.get(Order,oid).quantity_review for oid in denials):
+            warning = "Verified delivery dispute"
     elif flag == "yellow":
         warning = (
             "Caution — late-payment history."
@@ -228,4 +239,5 @@ def reputation(session, business):
         "warning": warning,
         "categories": sorted(counts),
         "serious_receipt_warning": serious,
+        **({"denial_orders":sorted(denials)} if include_orders else {}),
     }

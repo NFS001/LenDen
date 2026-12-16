@@ -92,6 +92,8 @@ def summary(session, order):
              view.requested_total if order.status == "pending" else view.confirmed_total)
     records = simulated_records(session, order)
     paid = sum((p.amount for p in records if p.confirmation_status == "test_confirmed"), Decimal("0.00"))
+    refunded = sum((a.refund_amount for a in invoice.adjustments), Decimal(0)) if invoice else Decimal(0)
+    total += refunded
     due = max(total - paid, Decimal("0.00"))
     phase = None
     if not closed and due:

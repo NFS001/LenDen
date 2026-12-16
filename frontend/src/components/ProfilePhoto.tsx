@@ -111,8 +111,7 @@ export function AccountBadge({role,token,email,shopId}:{role:string;token:string
         {role==='retailer' && <>
           <p>{t('Outstanding')} {money(score.due)} · {t('Overdue')} {money(score.overdue)}</p>
           {score.restricted && <p>{t('Credit paused. Prepayment and cash on delivery are available.')}</p>}
-          {score.serious && <p>{t('Verified receipt dispute')} · −50</p>}
-          {score.history.map((r:any)=><p key={r.order}><OrderLink id={r.order}>{r.invoice}</OrderLink> · {r.days} {t('days late')} · {r.points}</p>)}
+          {score.history.map((r:any)=><p key={r.order+'-'+r.invoice}><OrderLink id={r.order}>{t(r.invoice)}</OrderLink> · {r.days>0&&<>{r.days} {t('days late')} · </>}{r.points}</p>)}
           <small>{t('On-time payments')} · {score.streak}/5 · {t('Earn up to 10 points. Late payments count for 180 days.')}</small>
         </>}
       </div>}

@@ -151,6 +151,7 @@ class InspectionView(BaseModel):
 
 
 class CreditEntry(BaseModel):
+    refunded: Decimal = Decimal(0)
     cash_paid: Decimal = Decimal(0)
     simulation_paid: Decimal = Decimal(0)
     invoice_id: int

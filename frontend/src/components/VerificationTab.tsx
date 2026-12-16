@@ -191,7 +191,8 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     }catch{setLicence(existing);setMsg(t('Enter the details below. Your licence needs manual review.'))}
     finally{setReading(false)}
   }
-  function handleFileSelected(file: File | null) {
+  function handleFileSelected(file: File | null, docTypeOverride=docType) {
+    const docType=docTypeOverride;
     if (!file) return;
     setErr(null);
     setMsg(null);
@@ -224,6 +225,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
 
   const renewal = status?.verified && status.proprietor &&
     Boolean(status.pending_identity_update?.trade_license_no || status.pending_identity_update?.tin);
+  const primaryLicence=status?.proprietor&&!status?.verified;
   const canSubmit = status && !status.permanently_rejected &&
     (renewal || ['pending', 'rejected'].includes(status.verification_status));
 
@@ -653,6 +655,21 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                 </form>
               </div>
             )}
+            {primaryLicence&&canSubmit&&<section className="space-y-3 rounded-xl bg-emerald-50/60 border border-emerald-100 p-4">
+              <h3 className="font-semibold">{t('Trade License')}</h3>
+              <p>{t('Choose a PDF or photo to fill in your business name and licence number. Check both before submitting.')}</p>
+              <label className="inline-flex rounded-lg bg-emerald-900 text-white py-2 px-3 cursor-pointer">
+                {t('Scan trade licence')}
+                <input id="verification-licence" className="sr-only" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={reading||submitting}
+                  onChange={e=>{handleFileSelected(e.target.files?.[0]||null,'trade_license');e.target.value=''}}/>
+              </label>
+              <small className="block">{stagedFiles.find(f=>f.docType==='trade_license')?.file.name || t('PDF, JPEG or PNG up to 5 MB.')}</small>
+              {reading && <p role="status">{t('Reading licence…')}</p>}
+              {!reading && licence && stagedFiles.some(item=>item.docType==='trade_license') && <div className="grid gap-2 sm:grid-cols-2">
+                <label>{t('Business Name')}<input className="block border rounded p-2 w-full" maxLength={120} value={licence.business_name} onChange={e=>setLicence({...licence,business_name:e.target.value})}/></label>
+                <label>{t('Trade License No')}<input className="block border rounded p-2 w-full" maxLength={40} value={licence.trade_license_no} onChange={e=>setLicence({...licence,trade_license_no:e.target.value})}/></label>
+              </div>}
+            </section>}
             {status?.mode === 'production' && !status.verified && !status.identity_passed && (
               <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
                 <p>{t("The identity provider checks liveness and compares your face with your trusted NID portrait.")}</p>
@@ -736,11 +753,11 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <select
-                  value={docType}
+                  value={primaryLicence&&docType==='trade_license'?'other':docType}
                   onChange={(e) => setDocType(e.target.value)}
                   className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
                 >
-                  <option value="trade_license">{t("Trade License")}</option>
+                  {!primaryLicence&&<option value="trade_license">{t("Trade License")}</option>}
                   <option value="tin_certificate">{t("TIN Certificate")}</option>
                   {!renewal && <>
                   <option value="authorization">{t("Authorization Letter")}</option>
@@ -753,7 +770,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                     type="file"
                     accept=".pdf,.jpg,.jpeg,.png"
                     disabled={reading||submitting}
-                    onChange={(e) => handleFileSelected(e.target.files?.[0] || null)}
+                    onChange={(e) => handleFileSelected(e.target.files?.[0] || null,primaryLicence&&docType==='trade_license'?'other':docType)}
                     className="hidden"
                   />
                 </label>
@@ -766,11 +783,6 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                   {submitting ? t("Submitting...") : renewal ? t("Upload renewal documents") : t("Submit for Verification")}
                 </button>
               </div>
-              {reading && <p role="status">{t('Reading licence…')}</p>}
-              {!reading && licence && stagedFiles.some(item=>item.docType==='trade_license') && <div className="grid gap-2 sm:grid-cols-2">
-                <label>{t('Business Name')}<input className="block border rounded p-2 w-full" maxLength={120} value={licence.business_name} onChange={e=>setLicence({...licence,business_name:e.target.value})}/></label>
-                <label>{t('Trade License No')}<input className="block border rounded p-2 w-full" maxLength={40} value={licence.trade_license_no} onChange={e=>setLicence({...licence,trade_license_no:e.target.value})}/></label>
-              </div>}
               <div className="text-[11px] text-slate-500"> {renewal ? t("PDF, JPEG or PNG up to 5 MB.") : t("Accepted formats: PDF, JPEG, or PNG (max 5 MB). Files are uploaded when you click Submit for Verification.")} </div>
             </div>
 

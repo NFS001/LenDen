@@ -156,7 +156,7 @@ def cash_update(session,order,role,actor_id,amount):
 @router.post("/driver/orders/{order_id}/cash")
 def collect(order_id: PathID, session: Database, credentials: Credentials, data: Amount):
     plan,_,order=driver_order(session,credentials,order_id)
-    return cash_update(session,order,"driver",plan.driver_id,data.amount)
+    return cash_update(session,order,"driver",plan.driver_id or plan.completed_driver_id,data.amount)
 
 
 @router.post("/orders/{order_id}/cash")

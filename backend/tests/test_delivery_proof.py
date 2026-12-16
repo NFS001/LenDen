@@ -113,6 +113,14 @@ def test_driver_account_login_and_eligible_orders_flow(demo):
     assert proof_res.json()["stage"] == "delivered_in_inspection"
 
     assert client.put(f"/supplier/delivery-plans/{plan['id']}/driver", headers=supplier,
-                      json={"driver_id": 2}).status_code == 200
-    assert client.get(url, headers=driver_headers).status_code == 404
-    assert client.get("/driver/routes",headers=driver_headers).json() == []
+                      json={"driver_id": 2}).status_code == 409
+    assert client.get(url, headers=driver_headers).status_code == 200
+    assert client.get("/driver/routes",headers=driver_headers).json()[0]["completed"] == 1
+    fleet = client.get("/supplier/delivery-plans/suggestions",headers=supplier).json()
+    assert not next(d for d in fleet["drivers"] if d["id"] == 1)["booked"]
+
+    more = fulfil(demo, supplier, place(demo, buyer, "DEMO-LIME", 2), 2).json()
+    assert client.post("/supplier/delivery-plans",headers=supplier,json={
+        "driver_id":1,"delivery_date":order["expected_delivery"],"area":"Dhaka","capacity_packs":2,
+        "stops":[{"order_id":more["id"],"latitude":23.79,"longitude":90.40}]}).status_code==201
+    assert client.get(url,headers=driver_headers).status_code==200

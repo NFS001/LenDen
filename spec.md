@@ -235,3 +235,12 @@ These decisions supersede earlier behaviour.
 4. Require a shop-generated delivery code at driver proof. Enforce ownership, assigned driver, arrival, five-minute expiry, five attempts, 30-second resend delay and single use. Keep stock acceptance separate from handoff.
 5. Lock repeat reports during review. Send the remedy preference to Complaints. Review shortages at inspection. For received products, link to Returns and support a one-time adjustment from completed refunds or credit notes.
 6. Deploy handoff_0021 after store_brand_0020. The new orders columns are delivery_challenge, advance_document and cash_request.
+
+
+## 2026-12-16 — Operations update (operations_0022)
+
+1. Inventory → Reorder → select payment terms per supplier item → submit → order details. Checkout also requires a choice. Outside purchases stay local.
+2. Deliveries → Drivers shows today's availability, scheduled dates and active area. The driver can share location during a trip. A fresh pin opens in Maps. The last completed stop frees the driver even while retailer inspection is pending.
+3. Complaints → Missing items records product and missing units. Example with 12 dispatched and 6 received, report 6 missing. Supplier requests a count, driver replies on the routes screen. If proof and statement both say 12, supplier can refer evidence to admin. Admin may dismiss, confirm (−50 points once per order) or reverse. Conflicting counts require shortage resolution. See decision.md for Feature 12 credit policy.
+4. After signup, Business verification → Scan trade licence accepts PDF, JPEG and PNG alongside NID verification. Review both extracted fields before submitting. An unreadable or unrelated document cannot approve trading.
+5. Payments → Due payments, Advance payments or All invoices. After return approval and handover, choose Receive refund and a method. A ৳60 return against ৳240 fully paid leaves ৳180 net paid, ৳180 adjusted total and zero due. If ৳40 was due, ৳40 clears debt and ৳20 is refunded. Both parties can check the return, invoice and order. Payment rails remain internal to the prototype.

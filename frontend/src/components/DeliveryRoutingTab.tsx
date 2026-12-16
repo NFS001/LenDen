@@ -1,3 +1,4 @@
+import {DriverUpdates} from './DriverUpdates';
 import {Handoff} from './Handoff';
 import {OrderLink} from './OrderSheet';
 import {code} from './orderTools';
@@ -29,7 +30,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
   const [eligibleOrders, setEligibleOrders] = useState<any[]>([]);
   const [stopConfigs, setStopConfigs] = useState<Record<number, StopConfig>>({});
   const [selectedPlan, setSelectedPlan] = useState<any>(null);
-  const [screen,setScreen]=useState<'ready'|'edit'|'assigned'|'completed'>('ready');
+  const [screen,setScreen]=useState<'ready'|'edit'|'assigned'|'completed'|'drivers'>('ready');
   const [busy,setBusy]=useState(false);
   const [optimizing,setOptimizing]=useState(false);
   const [feedback,setFeedback]=useState('');
@@ -164,7 +165,8 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       const list=await apiRequest<NonNullable<typeof routes>>('/driver/routes',{token});
       if(request!==generation.current)return;
       setRoutes(list);
-      const next=list.find(r=>r.id===currentRoute.current) ?? list.find(r=>r.unread) ?? list[0];
+      const selected=list.find(r=>r.id===currentRoute.current);
+      const next=selected??list.find(r=>r.unread&&r.completed<r.count)??list.find(r=>r.completed<r.count)??list[0];
       if(!next){setDriverData(null);currentRoute.current=undefined;return;}
       if(currentRoute.current!==next.id){setProofOrderId(null);setDriverData(null);}
       currentRoute.current=next.id;
@@ -203,6 +205,13 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
     return () => clearTimeout(initial);
   }, [role, token]);
 
+  useEffect(()=>{
+    if(role!=='supplier')return;
+    const refresh=()=>{if(!document.hidden)loadOrders()};
+    const timer=setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);
+    return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh)};
+  },[role,token]);
   function selectGroup(groupArea: string, groupDate: string, groupOrders: any[]) {
     setArea(groupArea);
     setDeliveryDate(groupDate);
@@ -482,6 +491,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
   const activePlans=plans.filter(p=>!complete(p));
   const donePlans=plans.filter(complete);
   const shownPlans=screen==='completed'?donePlans:activePlans;
+  const activeStop=driverData?.stops.find((s:any)=>['arrived','on_route'].includes(s.delivery_stage)&&!s.proof);
   const nextStop=driverData?.stops.find((s:any)=>!s.proof && s.delivery_stage!=='delivered_in_inspection');
   const currentIdx = stepMeta.findIndex(step => step.key === stage);
 
@@ -504,6 +514,8 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       {err && <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
+      {role==='driver'&&<DriverUpdates key={activeStop?.order_id||0} token={token}
+        order={activeStop?.order_id}/>}
       {role === 'supplier' && <section className="fleet dispatch scroll-mt-24" id="route-editor">
         <div className="planner-tabs">
           <button aria-pressed={screen==='ready'||screen==='edit'} onClick={()=>{setScreen('ready');setErr(null);setFeedback('');}}>
@@ -511,12 +523,15 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
           <button aria-pressed={screen==='assigned'} onClick={()=>{setSelectedPlan(activePlans[0]??null);setScreen('assigned');setFeedback('');setErr(null);}}>
             {t('Assigned routes')} · {activePlans.length}</button>
           <button aria-pressed={screen==='completed'} onClick={()=>{setSelectedPlan(donePlans[0]??null);setScreen('completed');setErr(null);setFeedback('')}}>{t('Completed routes')} · {donePlans.length}</button>
+          <button aria-pressed={screen==='drivers'} onClick={()=>{setScreen('drivers');void loadSupplierData()}}>
+            {t('Drivers')} · {fleet.drivers.filter(d=>d.status==='approved'&&d.available&&!d.active&&d.expires>=fleet.today&&!d.booked.includes(fleet.today)).length} {t('available')}
+          </button>
           {screen==='ready' && <button className="manual-route" onClick={()=>{
             setScreen('edit');setShopSearch('');setStopConfigs(prev=>Object.fromEntries(Object.entries(prev).map(([id,c])=>[id,{...c,selected:false,priority:false}])));
             setDriverId(undefined);setCapacityPacks(undefined);setDeliveryDate('');setErr(null);
           }}>{t('Choose orders manually')}</button>}
         </div>
-        {screen==='ready' && <FleetPanel fleet={fleet} token={token} orders={eligibleOrders} refresh={loadSupplierData} showRoutes
+        {(screen==='ready'||screen==='drivers') && <FleetPanel key={screen} fleet={fleet} token={token} orders={eligibleOrders} refresh={loadSupplierData} showRoutes={screen==='ready'}
           onUse={(route,driver)=>{
             setShopSearch('');
             setDriverId(driver.id);

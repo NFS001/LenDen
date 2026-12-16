@@ -5,7 +5,7 @@ import { useLocale } from '../locale';
 import { useEffectEvent, useEffect, useState } from 'react';
 import { Package, Search, RotateCw, ShoppingBag, Plus, Minus, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { apiRequest } from '../api';
-import { code, methods } from './orderTools';
+import { code, methods,openSummary } from './orderTools';
 import { StockEntry } from './StockEntry';
 import { DeliveryReceipts } from './DeliveryReceipts';
 import { AisleFilterStrip } from './AisleFilterStrip';
@@ -23,7 +23,7 @@ export function InventoryTab({ focus, token }: Props) {
   },[focus,items.length]);
   const [loadingItems, setLoadingItems] = useState(false);
   const [qtyByItem, setQtyByItem] = useState<Record<number, Amount>>({});
-  const [restockTerms,setRestockTerms]=useState("cod");
+  const [terms,setTerms]=useState<Record<number,string>>({});
   const [search, setSearch] = useState('');
   const [busyItem, setBusyItem] = useState<number | null>(null);
   const [notice, setNotice] = useState<{id:number; text:string; error?:boolean} | null>(null);
@@ -89,7 +89,8 @@ export function InventoryTab({ focus, token }: Props) {
 
   async function orderSuggested(alert: any, productName: string) {
     const chosenPacks = alertPacks[alert.item_id] ?? alert.suggested_packs;
-    if (!chosenPacks || chosenPacks <= 0) return;
+    const restockTerms=terms[alert.item_id];
+    if (!restockTerms || !chosenPacks || chosenPacks <= 0) return;
     setOrderingId(alert.item_id);
     setErr(null);
     setMsg(null);
@@ -103,6 +104,8 @@ export function InventoryTab({ focus, token }: Props) {
         }),
       });
       const created = Array.isArray(res) ? res : res.orders || [res];
+      setTerms(prev=>({...prev,[alert.item_id]:''}));
+      openSummary(created[0].id);
       const orderIds = created.map((o: any) => code(o.id)).join(', ');
       setMsg(t("Placed order {} for {} pack(s) of {}.", orderIds, chosenPacks, productName));
       loadInventory();
@@ -189,11 +192,6 @@ export function InventoryTab({ focus, token }: Props) {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-3">
-            {alerts.some(a=>!a.local)&&<label className="restock-terms md:col-span-2">{t('Payment terms')}
-              <select value={restockTerms} onChange={e=>setRestockTerms(e.target.value)}>
-                {Object.entries(methods).filter(([key])=>key!=='flex').map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}
-              </select>
-            </label>}
             {alerts.map((a) => {
               const matched = items.find((it) => it.item_id === a.item_id);
               const productName = matched?.displayName || t("Product #{}", a.product_id);
@@ -264,8 +262,15 @@ export function InventoryTab({ focus, token }: Props) {
                         <Plus size={13} />
                       </button>
                     </div>
+                    <label className="grid w-full gap-1">{t('Payment terms')}
+                      <select className="w-full bg-white border rounded-lg p-2" value={terms[a.item_id]||''}
+                        onChange={e=>setTerms({...terms,[a.item_id]:e.target.value})}>
+                        <option value="">{t('Choose payment terms')}</option>
+                        {Object.entries(methods).filter(([key])=>key!=='flex').map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}
+                      </select>
+                    </label>
                     <button
-                      disabled={!chosenPacks || orderingId === a.item_id}
+                      disabled={!terms[a.item_id] || !chosenPacks || orderingId === a.item_id}
                       onClick={() => orderSuggested(a, productName)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg disabled:opacity-50"
                     >

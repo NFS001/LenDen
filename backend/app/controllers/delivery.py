@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from argon2.exceptions import VerificationError, InvalidHashError
 from typing import Annotated
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials
 import jwt
@@ -102,7 +103,8 @@ def current_driver(session, credentials):
 
 
 def assignments(driver):
-    return select(DeliveryPlan).filter_by(driver_id=driver.id, supplier_id=driver.supplier_id)
+    return select(DeliveryPlan).where(DeliveryPlan.supplier_id == driver.supplier_id,
+        (DeliveryPlan.driver_id == driver.id) | (DeliveryPlan.completed_driver_id == driver.id))
 
 
 @router.get("/driver/routes")
@@ -329,5 +331,26 @@ def record_proof(order_id: PathID, data: ProofInput, session: Database, credenti
     )
     session.add(proof)
     record_delivery_stage(session, supplier, order, "delivered_in_inspection")
+    plan.driver_position = None
+    session.flush()
+    if not session.scalar(select(Order.id).join(DeliveryStop, DeliveryStop.order_id == Order.id)
+            .where(DeliveryStop.plan_id == plan.id, Order.delivery_stage != "delivered_in_inspection")):
+        plan.completed_driver_id, plan.driver_id = plan.driver_id, None
     session.commit()
     return delivery_view(session, order, proof)
+
+
+class DriverPosition(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+@router.put("/driver/orders/{order_id}/delivery/location")
+def share_position(order_id: PathID, session: Database, credentials: Credentials, data: DriverPosition | None = None):
+    plan, _, order = driver_order(session, credentials, order_id)
+    if order.delivery_stage not in ("on_route", "arrived"):
+        raise HTTPException(409, "Location sharing requires an active delivery.")
+    plan.driver_position = dict(lat=round(data.lat, 5), lng=round(data.lng, 5),
+                                at=datetime.now(timezone.utc).timestamp()) if data else None
+    session.commit()
+    return {"shared": bool(data)}

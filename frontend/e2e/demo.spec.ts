@@ -38,6 +38,7 @@ test('mobile retailer checks out across suppliers and checks verified status', a
   await expect(button(page,'My Cart')).toBeInViewport();
   await button(page,'My Cart').click();
   await expect(page).toHaveURL(/#cart$/);
+  await page.locator('.terms-choice select').selectOption('cod');
   await page.getByRole('button',{name:/Place order/}).click();
   await expect(page).toHaveURL(/#orders$/);
   await expect(page.getByText(/Created 2 order/)).toBeVisible();
@@ -614,7 +615,7 @@ test('registration waits for mode, has linked labels and production fields start
   }
   for (const [field,value] of Object.entries({business_name:'Example shop',owner_name:'Example owner',
     email:'shop@example.com',password:'Example only 123',phone:'01700000000',address:'Example street',
-    area:'Dhaka',trade_license_no:'TL-TEST'})) await page.locator('#auth-'+field).fill(value);
+    area:'Dhaka'})) await page.locator('#auth-'+field).fill(value);
   await page.route('**/auth/register',route=>route.fulfill({status:422,json:{detail:[{loc:['body','phone'],msg:'Check phone'}]}}));
   await button(page,'Create Business Account').click();
   await expect(page.locator('#auth-phone')).toBeFocused();

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core import db
 from app.services.identity import expire_receipts
 from app.services.activity import sweep_activity
+from app.controllers.quantity_reviews import router as quantity_router
 from app.controllers.activity import router as activity_router
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -90,6 +91,7 @@ app.include_router(location_router)
 app.include_router(routing_router)
 app.include_router(fleet_router)
 app.include_router(delivery_router)
+app.include_router(quantity_router)
 app.include_router(purchases_router)
 app.include_router(ledger_router)
 app.include_router(demo_payment_router)

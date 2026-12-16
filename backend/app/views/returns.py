@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
@@ -29,6 +30,7 @@ class Review(BaseModel):
 
 
 class Settlement(BaseModel):
+    method: Literal["Cash","bKash","Nagad","Rocket","Visa","Mastercard"] | None = None
     reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=350, pattern=r"^[^\x00]+$")]
 
 
@@ -50,6 +52,8 @@ class ReturnView(BaseModel):
     reference: str | None
     adjustable_invoice: int | None = None
     adjusted: bool = False
+    refund_method: str | None = None
+    refund_amount: Decimal | None = None
 
     @computed_field
     @property

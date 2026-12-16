@@ -156,6 +156,8 @@ class PaymentRecord(Base):
 
 
 class InvoiceAdjustment(Base):
+    refund_amount: Mapped[Decimal] = mapped_column(MONEY,server_default="0")
+    refund_method: Mapped[str | None] = mapped_column(String(20))
     __tablename__ = "invoice_adjustments"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_invoice_adjustments_positive_amount"),

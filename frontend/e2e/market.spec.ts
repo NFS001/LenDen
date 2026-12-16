@@ -168,6 +168,8 @@ test('compare neighbourhoods, publish from Banani and check out at the local pri
     await card.locator('button.add').click();
     await press('My Cart');
     const order=page.waitForResponse(r=>r.url().endsWith('/retailer/orders')&&r.request().method()==='POST');
+    await expect(page.getByRole('button',{name:/Place order/})).toBeDisabled();
+    await page.locator('.terms-choice select').selectOption('cod');
     await page.getByRole('button',{name:/Place order/}).click();
     const result=await order;
     expect(result.status()).toBe(201);
@@ -299,32 +301,54 @@ test('an opened section reads its own notices and the ledger switches language',
   await expect(badge).toHaveCount(0);
 });
 
+async function openVerification(page:import('@playwright/test').Page){
+  await page.getByRole('button',{name:'Register business'}).click();
+  await expect(page.locator('#auth-trade_license_no')).toHaveCount(0);
+  await expect(page.getByText('Scan trade licence')).toHaveCount(0);
+  const id=String(Date.now()),email='verify'+id+'@example.com',password=process.env.LENDEN_DEMO_PASSWORD!;
+  const reg=await page.request.post('/api/auth/register',{data:{email,password,account_type:'retailer',
+    business_name:'Sample Mart',owner_name:'Shop owner',area:'Dhaka',address:'Sample road 8',phone:'017'+id.slice(-8)}});
+  expect(reg.ok(),await reg.text()).toBeTruthy();
+  await page.reload();
+  if(await page.getByRole('button',{name:'Switch to English'}).isVisible())await page.getByRole('button',{name:'Switch to English'}).click();
+  await page.locator('#auth-email').fill(email);
+  await page.locator('#auth-password').fill(password);
+  await page.locator('form button[type=submit]').click();
+  await page.locator('[data-page=verification]').click();
+  await expect(page.locator('#verification-licence')).toBeAttached();
+}
+
 test('licence PDF fills both fields',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Switch to English'}).click();
-  await page.getByRole('button',{name:'Register business'}).click();
+  await openVerification(page);
   const {PDFDocument}=await import('pdf-lib');
   const pdf=await PDFDocument.create();
   const sheet=pdf.addPage();
   sheet.drawText('Trade License No: TL-2026-8245',{x:30,y:700});
   sheet.drawText('Business Name: Meghna Store',{x:30,y:650});
-  await page.locator('input[accept*=".pdf"]').first().setInputFiles({name:'store.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())});
-  await expect(page.locator('#auth-business_name')).toHaveValue('Meghna Store',{timeout:15000});
-  await expect(page.locator('#auth-trade_license_no')).toHaveValue('TL-2026-8245');
+  await page.locator('#verification-licence').setInputFiles({name:'store.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())});
+  await expect(page.getByLabel('Business Name',{exact:true}).first()).toHaveValue('Meghna Store',{timeout:15000});
+  await expect(page.getByLabel('Trade License No',{exact:true}).first()).toHaveValue('TL-2026-8245');
+  if(process.env.LENDEN_SAMPLE_FILE){
+    await page.locator('#verification-licence').setInputFiles(process.env.LENDEN_SAMPLE_FILE);
+    await expect(page.getByLabel('Business Name',{exact:true}).first()).toHaveValue('Meghna Sample Store');
+    await expect(page.getByLabel('Trade License No',{exact:true}).first()).toHaveValue('TL-TEST-2026-8245');
+  }
 });
 
 test('image licence reads locally and an unrelated PDF never supplies a licence',async({page})=>{
   test.setTimeout(75000);
   await page.goto('/');
   await page.getByRole('button',{name:'Switch to English'}).click();
-  await page.getByRole('button',{name:'Register business'}).click();
-  const file=page.locator('input[accept*=".pdf"]').first();
+  await openVerification(page);
+  const file=page.locator('#verification-licence');
   const {PDFDocument}=await import('pdf-lib');
   const unrelated=await PDFDocument.create();
   unrelated.addPage().drawText('Grocery receipt 2026');
   await file.setInputFiles({name:'receipt.pdf',mimeType:'application/pdf',buffer:Buffer.from(await unrelated.save())});
   await expect(page.getByText(/licence needs manual review/i)).toBeVisible({timeout:30000});
-  await expect(page.locator('#auth-trade_license_no')).toHaveValue('');
+  await expect(page.getByLabel('Trade License No',{exact:true}).first()).toHaveValue('');
   const png=await page.evaluate(()=>{
     const canvas=document.createElement('canvas');canvas.width=1100;canvas.height=330;
     const ctx=canvas.getContext('2d')!;ctx.fillStyle='white';ctx.fillRect(0,0,1100,330);
@@ -334,8 +358,8 @@ test('image licence reads locally and an unrelated PDF never supplies a licence'
     return canvas.toDataURL().split(',')[1];
   });
   await file.setInputFiles({name:'trade.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
-  await expect(page.locator('#auth-business_name')).toHaveValue('Market Shop',{timeout:25000});
-  await expect(page.locator('#auth-trade_license_no')).toHaveValue('32456789');
+  await expect(page.getByLabel('Business Name',{exact:true}).first()).toHaveValue('Market Shop',{timeout:25000});
+  await expect(page.getByLabel('Trade License No',{exact:true}).first()).toHaveValue('32456789');
 });
 
 test('supplier proposes replacement, retailer approves, advance appears and driver completes the selected route',async({page,request,browser})=>{
@@ -391,6 +415,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
     await page.getByRole('button',{name:/Assign to delivery driver/}).click();
     await expect(page.locator('.route-review').getByRole('checkbox',{name:new RegExp(ref)})).toBeChecked();
     await page.locator('[data-page=invoices]').click();
+    await page.getByRole('button',{name:'Advance payments'}).click();
     await expect(page.getByText('Advance invoices',{exact:true})).toBeVisible();
     const document=page.locator('.module-three details').filter({hasText:ref}).first();
     await document.locator('summary').click();
@@ -398,7 +423,8 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
     const downloaded=page.waitForEvent('download');
     await document.getByText('বাংলা PDF').click();
     expect((await downloaded).suggestedFilename()).toMatch(/^ADV-.*-bn[.]pdf$/);
-    await expect(page.locator('.module-three section').filter({hasText:'Online payments'})).toContainText(ref);
+    await page.getByRole('button',{name:'All invoices'}).click();
+    await expect(page.locator('.module-three section').filter({hasText:'Online payments'}).filter({hasText:ref})).toHaveCount(0);
     const booked=await plan();
     expect(booked.ok(),await booked.text()).toBeTruthy();
     const route=(await booked.json()).id;
@@ -416,13 +442,20 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
       await stop.locator('.order-link').first().click();
       await expect(courier.locator('.order-sheet').getByText('Ordered products')).toHaveCount(1);
       await courier.keyboard.press('Escape');
-      for(const action of ['Mark On Route','Mark Arrived','Record Proof & Complete Delivery'])await stop.getByText(action,{exact:true}).click();
+      await courier.context().grantPermissions(['geolocation']);
+      await courier.context().setGeolocation({latitude:23.78,longitude:90.4});
+      await stop.getByText('Mark On Route',{exact:true}).click();
+      await courier.getByRole('button',{name:'Share location with supplier'}).click();
+      const currentDriver=async()=>(await (await request.get('/api/supplier/delivery-plans/suggestions',{headers:supplierHeaders})).json()).drivers.find((d:any)=>d.id===driver.id);
+      await expect.poll(async()=>(await currentDriver()).active?.position?.lat).toBe(23.78);
+      for(const action of ['Mark Arrived','Record Proof & Complete Delivery'])await stop.getByText(action,{exact:true}).click();
       await stop.getByPlaceholder('Person who received the delivery').fill('Shop owner');
       await shop.getByRole('button',{name:'Generate delivery code'}).click({timeout:15000});
       const otp=await shop.locator('.handoff [role=status]').innerText();
       await stop.getByLabel('Delivery code from retailer').fill(otp);
       await stop.getByText('Complete & Save Proof').click();
       await expect(courier.locator('.pulse strong')).toHaveText(['1','1','0']);
+      expect((await currentDriver()).booked).not.toContain(date);
       await shop.getByRole('button',{name:'Confirm complete delivery'}).click({timeout:15000});
       await expect(shop.locator('.order-sheet')).toContainText('INV-');
       await expect(shop.locator('.order-sheet')).toContainText('Released');

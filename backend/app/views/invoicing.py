@@ -49,6 +49,8 @@ class InvoiceItemView(BaseModel):
 
 
 class InvoiceAdjustmentView(BaseModel):
+    refund_amount: Decimal = Decimal(0)
+    refund_method: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: int

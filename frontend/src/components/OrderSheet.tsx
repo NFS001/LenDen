@@ -60,6 +60,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
   }
   const o=row?.order, p=row?.payment, cash=row?.cash, inv=row?.invoice;
   const stage=row?.delivery.stage;
+  const refunded=Number(row?.balance?.refunded||0);
   const descriptions:Record<string,string>={inventory_received:'Added to stock',order_placed:'Order placed',fulfilment_recorded:'Supplier confirmed quantities',pending:'Waiting for supplier',partially_fulfilled:'Partially accepted',delivered_in_inspection:'Delivered · awaiting confirmation',on_route:'On the way',arrived:'At the shop',replacement_pending:'Replacement proposed',receipt_confirmed:'Receipt confirmed',not_dispatched:'Awaiting dispatch'};
   const describe=(v:string)=>t(descriptions[v]||v).replaceAll('_',' ');
   const amount=(v:unknown)=>money(v,bn);
@@ -141,6 +142,8 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
       {p && o?.status!=='replacement_pending' && <section className="pay-box">
         <h3>{t('Payment summary')}</h3>
         {p.payments.some((payment:Row)=>payment.status==='Held') && !p.review && <p className="hold-note">{t('The online payment is held until the shop confirms complete delivery.')}</p>}
+        {inv?.adjustments.filter((a:Row)=>a.refund_method).map((a:Row)=><p key={a.id} className="font-semibold text-emerald-900">
+          {t('Refunded')} · {t(a.refund_method)} · {amount(a.refund_amount)} · {a.return_settlement_reference}</p>)}
         {p.payments.map((v:Row)=><details key={v.reference}><summary>{v.channel?t(v.channel):t('Online')} · {t(v.phase==='advance'&&row.method==='online'?'Full payment':v.phase)} · {amount(v.amount)} · <strong className="payment-state" data-status={v.status}>{t(v.status)}</strong></summary>{v.reference.replace(/^SIM-/,'PAY-')}</details>)}
         <div className="bill-row">{t('Remaining balance')}<b>{amount(p.remaining)}</b></div>
         {inv && Number(row.balance.outstanding)===0 && <strong className="paid-note">{t('Paid in full')}</strong>}
@@ -174,7 +177,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
       {inv && <section>
         <h3>{t('Invoice')} · {inv.invoice_number}</h3>{Number(row.balance.outstanding)>0 && <p>{t('Payment deadline')} · {inv.due_date?date(inv.due_date):"—"}</p>}
         {inv.items.map((v:Row)=><div className="bill-row" key={v.id}>{bn&&row.products[v.product_id]?.bn||v.product_name} · {Number(v.received_units).toLocaleString(bn?"bn-BD":"en-BD")} {t('units')}<b>{amount(v.line_total)}</b></div>)}
-        {[[t('Subtotal'),inv.gross_amount],[t('Discount'),inv.discount_amount],[t('Adjustments'),inv.adjustment_total],[t('Corrections'),inv.quantity_correction_total],[t('Total'),inv.net_total],[t('Paid'),Number(inv.paid_amount)+Number(row.balance.simulation_paid||row.balance.cash_paid||0)],[t('Balance due'),row.balance.outstanding]].map(([k,v])=><div className="bill-row" key={k}>{k}<b>{amount(v)}</b></div>)}
+        {[[t('Subtotal'),inv.gross_amount],[t('Discount'),inv.discount_amount],[t('Adjustments'),inv.adjustment_total],[t('Corrections'),inv.quantity_correction_total],[t('Total'),inv.net_total],[t('Refunded'),refunded],[t('Net paid'),Number(inv.paid_amount)+Number(row.balance.simulation_paid||row.balance.cash_paid||0)-refunded],[t('Balance due'),row.balance.outstanding]].map(([k,v])=><div className="bill-row" key={k}>{k}<b>{amount(v)}</b></div>)}
         <div className="bill-row">{['en','bn'].map(l=><button key={l} type="button" className="confirm" onClick={()=>import('./billPdf').then(m=>m.downloadBill(row,l==='bn')).catch(e=>say(e.message))}>{l==='bn'?'বাংলা PDF':'English PDF'}</button>)}</div>
       </section>}
       {row.cargo && <section><h3>{t('Ordered products')}</h3>{row.cargo.map((r:Row,i:number)=><p key={i}>{r.product_name} · {r.packs} × {r.pack_label}</p>)}</section>}

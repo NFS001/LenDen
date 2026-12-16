@@ -50,9 +50,15 @@ def test_settlement(demo, method, monkeypatch):
     assert "payment" not in client.get("/driver"+path+"/summary", headers=driver).json()
     for stage in ("on_route", "arrived"):
         assert client.put("/driver"+path+"/delivery/status", headers=driver, json=dict(stage=stage)).is_success
+    assert client.put("/driver"+path+"/delivery/location", headers=driver, json={"lat":23.7,"lng":90.4}).is_success
+    def fleet():
+        rows=client.get("/supplier/delivery-plans/suggestions", headers=supplier).json()["drivers"]
+        return next(d for d in rows if d["id"]==1)
+    assert fleet()["active"]["position"]["lat"]==23.7
     assert client.put("/driver"+path+"/delivery/proof", headers=driver, json=dict(
         otp=client.post("/retailer"+path+"/delivery/otp",headers=retailer).json()["code"], recipient="Shop owner", quantities=[dict(line_id=order["items"][0]["id"], product_id=pid, units=24)])).is_success
     assert client.get(path+"/summary",headers=retailer).json()["delivery"]["receipt_state"]=="ready"
+    assert not fleet()["active"] and day not in fleet()["booked"]
     pending = client.post("/retailer"+path+"/invoice",headers=retailer,json={})
     assert pending.status_code == 409 and "confirm delivery" in pending.text
     if method=="advance_cod":
@@ -92,6 +98,50 @@ def test_settlement(demo, method, monkeypatch):
     assert Decimal(view["balance"]["outstanding"])==0
     assert Decimal(view["invoice"]["paid_amount"])==0
     assert client.get("/account/standing",headers=retailer).json()["warning"]=="Up to date"
+
+
+    if method in ("online","cod"):
+        receipt=client.get("/retailer/returnable-receipts",headers=retailer).json()[0]
+        case=client.post("/retailer/returns",headers=retailer,json=dict(receipt_id=receipt["receipt_id"],
+            request_id=str(uuid4()), quantity=6, reason="Damaged",remedy="refund")).json()["id"]
+        assert client.post(f"/supplier/returns/{case}/decision",headers=supplier,
+            json=dict(decision="approve",reason="Damaged goods")).is_success
+        assert client.post(f"/retailer/returns/{case}/handover",headers=retailer).is_success
+        settle=f"/retailer/returns/{case}/settlement"
+        body={"reference":"Refund received","method":"Nagad"}
+        response=client.post(settle,headers=retailer,json=body)
+        assert response.is_success,response.text
+        assert client.post(settle,headers=retailer,json=body).status_code==409
+        view=client.get(path+"/summary",headers=retailer).json()
+        for role, headers in [("supplier",supplier), ("retailer",retailer)]:
+            entry=next(r for r in client.get(f"/{role}/returns",headers=headers).json() if r["id"]==case)
+            assert entry["refund_method"]=="Nagad" and Decimal(entry["refund_amount"])==60
+        assert Decimal(view["balance"]["refunded"])==60
+        assert Decimal(view["balance"]["outstanding"])==0
+        assert Decimal(view["invoice"]["net_total"])==180
+        assert not view["payment"]["phase"]
+    if method=="advance_credit":
+        from sqlalchemy.orm import Session
+        from scripts.seed_admin import seed_admin
+        with Session(demo[1]) as db:
+            seed_admin(db, "admin@demo.lenden.invalid", password)
+            db.commit()
+        admin=login(demo,"admin")
+        case=client.post(path+"/complaints",headers=retailer,json=dict(description="Half missing",
+             shortage=dict(line_id=order["items"][0]["id"],product_id=pid,missing=12))).json()["complaint_id"]
+        base=f"/supplier/complaints/{case}"
+        assert client.post(base+"/ask-driver",headers=supplier).is_success
+        assert client.get("/driver/quantity-checks",headers=driver).json()[0]["case"]==case
+        assert client.post(f"/driver/quantity-checks/{case}",headers=driver,json={"units":24,"note":"Counted together"}).is_success
+        assert client.post(base+"/escalate",headers=supplier,json={"reason":"Check receipt"}).is_success
+        def rating():
+            return client.get("/account/standing",headers=retailer).json()["rating"]
+        assert rating()==100
+        for action,score in [("verify",50),("overturn",100)]:
+            result=client.post(f"/admin/complaints/{case}/quantity",headers=admin,
+                json=dict(action=action,reason="Reviewed separate evidence"))
+            assert result.is_success,result.text
+            assert rating()==score
 
 
 def test_gateway_preparation(monkeypatch):

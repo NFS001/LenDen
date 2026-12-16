@@ -134,9 +134,22 @@ def owned_cases(actor):
         OrderItem, DeliveryReceipt.line_id == OrderItem.id).join(Order, OrderItem.order_id == Order.id).where(owner == actor.id)
 
 
+def attach_adjustments(session, cases):
+    from app.models.invoicing import InvoiceAdjustment
+    by_id = {c.id: c for c in cases if c.status == "completed" and c.remedy in ("refund", "credit_note")}
+    if by_id:
+        for entry in session.scalars(select(InvoiceAdjustment).where(
+                InvoiceAdjustment.return_case_id.in_(list(by_id)))):
+            case = by_id[entry.return_case_id]
+            case.adjusted = True
+            case.refund_amount = entry.refund_amount
+            case.refund_method = entry.refund_method
+    return cases
+
+
 @router.get("/supplier/returns", response_model=list[ReturnView])
 def supplier_cases(session: Database, supplier: Supplier):
-    from app.models.invoicing import Invoice, InvoiceAdjustment
+    from app.models.invoicing import Invoice
     cases = session.scalars(owned_cases(supplier).order_by(ReturnCase.id)).all()
     if "payments" not in session.info.get("staff_rights", ["payments"]):
         return cases
@@ -144,18 +157,16 @@ def supplier_cases(session: Database, supplier: Supplier):
     if eligible:
         invoices = dict(session.execute(select(Invoice.supplier_order_id, Invoice.id).where(
             Invoice.supplier_id == supplier.id, Invoice.supplier_order_id.in_([c.order_id for c in eligible]))).all())
-        applied = set(session.scalars(select(InvoiceAdjustment.return_case_id).where(
-            InvoiceAdjustment.return_case_id.in_([c.id for c in eligible]))))
+        attach_adjustments(session, eligible)
         for case in eligible:
-            case.adjusted = case.id in applied
-            if not case.adjusted:
+            if not getattr(case, "adjusted", False):
                 case.adjustable_invoice = invoices.get(case.order_id)
     return cases
 
 
 @router.get("/retailer/returns", response_model=list[ReturnView])
 def retailer_cases(session: Database, retailer: Retailer):
-    return session.scalars(owned_cases(retailer).order_by(ReturnCase.id)).all()
+    return attach_adjustments(session, session.scalars(owned_cases(retailer).order_by(ReturnCase.id)).all())
 
 
 def transition(session, actor, case_id, expected):
@@ -203,8 +214,23 @@ def settle(case_id: PathID, data: Settlement, session: Database, retailer: Retai
     if case.remedy == "replacement":
         balance = session.get(StockBalance, receipt.item_id, with_for_update=True)
         movement(session, balance, case.quantity, "replacement_received")
+    if data.method and case.remedy != "refund":
+        raise HTTPException(422,"Choose a payment method only for refunds.")
     case.status = "completed"
     case.reference = data.reference
     add_history(order, retailer, "return_completed", f"Return {case.id}, {case.remedy}: {data.reference}")
+    if data.method:
+        from app.core.environment import registration_mode
+        from app.services.invoicing import apply_adjustment
+        from app.models.core import Business
+        from app.models.invoicing import Invoice
+        if registration_mode()!="demo" or "payments" not in session.info.get("staff_rights", ["payments"]):
+            raise HTTPException(403,"Refund unavailable.")
+        invoice_id = session.scalar(select(Invoice.id).filter_by(supplier_order_id=order.id))
+        if not invoice_id:
+            raise HTTPException(409,"Confirm delivery before requesting a refund.")
+        session.flush()
+        apply_adjustment(session,session.get(Business,order.supplier_id),invoice_id,case.id,data.method)
+        return case
     session.commit()
     return case

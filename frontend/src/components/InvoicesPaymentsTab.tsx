@@ -58,14 +58,15 @@ async function savePdf(download: { blob: Blob; filename: string }) {
 function withBalance(row:InvoiceView,entry:any):InvoiceView {
   if (!entry) return row;
   const settled=Number(entry.simulation_paid || 0)+Number(entry.cash_paid || 0);
-  if(!settled) return row;
-  const paid=Number(entry.verified_paid)+settled;
+  if(!settled&&!Number(entry.refunded)) return row;
+  const paid=Number(entry.verified_paid)+settled-Number(entry.refunded||0);
   return {...row,paid_amount:paid.toFixed(2),balance_due:entry.outstanding,
     status:paid>Number(row.net_total)?'overpaid':Number(entry.outstanding)?'partially_paid':'paid'};
 }
 
 export function InvoicesPaymentsTab({ token, role }: Props) {
   const {t,lang}=useLocale();
+  const [issued,setIssued]=useState<number[]>([]);
   const [invoices, setInvoices] = useState<InvoiceView[]>([]);
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
   const [selected, setSelected] = useState<InvoiceView | null>(null);
@@ -78,13 +79,14 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const [view,viewAs]=useState<'due'|'advance'|'history'>('due');
   const [advances,setAdvances]=useState<any[]>([]);
   const [online,setOnline]=useState<{id:number;order_id:number;shop:string;amount:string;channel:string;at:string;phase:string;state:string}[]>([]);
   async function loadInvoices(nextStatus = status) {
     setErr(null);
     try {
       setAdvances(await apiRequest('/payments/advance-invoices',{token}));
-      if(role==='supplier')setOnline(await apiRequest('/supplier/payments/online',{token}));
+      if(role==='supplier')setOnline((await apiRequest('/supplier/payments/online',{token})).filter((p:any)=>p.phase!=='advance'));
       const page = await fetchInvoices(token, role, '' ,1,100);
       const rows = [...page.items];
       for(let n=2; rows.length<page.total; n++){
@@ -107,7 +109,8 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         else if(row.due_date<=end) totals[1]+=amount;
       }
       setBalances(totals);
-      setInvoices(displayed.filter(row=>!nextStatus||row.status===nextStatus));
+      setIssued(displayed.map(row=>row.supplier_order_id));
+      setInvoices(displayed.filter(row=>(view!=='due'||Number(row.balance_due)>0)&&(!nextStatus||row.status===nextStatus)));
     } catch (e: any) {
       setErr(e.message);
     }
@@ -144,7 +147,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     const refresh=()=>{loadFinance();setSelected(null)};
     window.addEventListener('section-read',refresh);window.addEventListener('lenden-finance',refresh);
     return () => {clearTimeout(initial); window.removeEventListener('section-read',refresh);window.removeEventListener('lenden-finance',refresh);};
-  }, [token, role,status]);
+  }, [token, role,status,view]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -245,7 +248,14 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       </div>
 
       {balances && <div className="pulse">{['Outstanding','Due in 7 days','Overdue'].map((label,i)=><div key={label} data-tone={balances[i]?['','amber','red'][i]:''}>{t(label)}<strong>{money(balances[i])}</strong></div>)}</div>}
-      {!status&&advances.length>0&&<section className="bg-white rounded-xl p-4 border space-y-2">
+      <div className="flex flex-wrap gap-2" aria-label={t('Payment view')}>
+        {([['due','Due payments'],['advance','Advance payments'],['history','All invoices']] as const).map(([key,label])=>
+          <button key={key} aria-pressed={view===key} onClick={()=>{viewAs(key);setSelected(null);setStatus('');setInvoices([])}}
+            className={`rounded-lg border px-4 py-2 text-sm font-semibold ${view===key?'bg-emerald-900 text-white':'bg-white text-emerald-900'}`}>
+            {t(label)}</button>)}
+      </div>
+      {view==='advance'&&!advances.length&&<p>{t('No advance payments yet.')}</p>}
+      {view==='advance'&&advances.length>0&&<section className="bg-white rounded-xl p-4 border space-y-2">
         <h3 className="font-semibold">{t('Advance invoices')}</h3>
         <div className="max-h-80 overflow-auto">{advances.map(a=><details className="border-t py-3 text-sm" key={a.number}>
           <summary className="cursor-pointer">{a.number} · {role==='supplier'?a.shop:a.supplier} · {t(a.channel)} · {formatDate(a.at,lang)}
@@ -264,15 +274,16 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
             })} disabled={busy}>{l} PDF</button>)}</div>}
         </details>)}</div>
       </section>}
-      {role==='supplier' && status==="" && online.length>0 && <section className="bg-white p-4 rounded-xl border border-slate-200 space-y-2">
+      {view==='history'&&role==='supplier' && status==="" && online.length>0 && <section className="bg-white p-4 rounded-xl border border-slate-200 space-y-2">
         <h3 className="font-semibold">{t('Online payments')}</h3>
         <p className="text-sm">{t('Held payments are released after delivery is confirmed.')}</p>
         <div className="max-h-64 overflow-auto">{online.map(p=><div key={p.id} className="flex flex-wrap justify-between gap-2 py-2 border-t text-sm">
-          <div><OrderLink id={p.order_id}/> · {p.shop}<p>{formatDate(p.at,lang)} · {p.channel} · {t(p.phase==='advance'?'Before delivery':'Balance payment')}</p></div>
+          <div><OrderLink id={p.order_id}/> · {p.shop}<p>{formatDate(p.at,lang)} · {p.channel} · {t('Balance payment')}</p></div>
           <strong>{money(p.amount)} · {t(p.state)}</strong>
         </div>)}</div>
       </section>}
-      {status==="" && deliveredOrders.some(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)) && <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+      {view!=='advance'&&<>
+      {status==="" && deliveredOrders.some(order=>!issued.includes(order.id)) && <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div>
           <h3 className="font-medium text-slate-800">{t('Awaiting delivery confirmation')}</h3>
           <p className="text-xs text-slate-500">
@@ -280,13 +291,13 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
           </p>
         </div>
 
-        {deliveredOrders.filter(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)).length === 0 ? (
+        {deliveredOrders.filter(order=>!issued.includes(order.id)).length === 0 ? (
           <p className="text-sm text-slate-500">
             {t('No delivered order is waiting for an invoice.')}
           </p>
         ) : (
           <div className="grid md:grid-cols-2 gap-2">
-            {deliveredOrders.filter(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)).map((order) => (
+            {deliveredOrders.filter(order=>!issued.includes(order.id)).map((order) => (
               <div
                 key={order.id}
                 className="p-3 rounded-lg border border-slate-200 text-xs flex items-center justify-between gap-2"
@@ -312,9 +323,9 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
 
       <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium text-slate-800">{t('Final invoices')} ({invoices.length})</h3>
+          <h3 className="font-medium text-slate-800">{t(view==='due'?'Due payments':'Final invoices')} ({invoices.length})</h3>
           <div className="flex gap-1 text-xs">
-            {STATUS_FILTERS.map((filter) => (
+            {STATUS_FILTERS.filter(f=>view!=='due'||!['paid','overpaid'].includes(f.key)).map((filter) => (
               <button
                 key={filter.key || 'all'}
                 onClick={() => {
@@ -385,6 +396,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         )}
       </div>
 
+      </>}
       {selected && (
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -431,11 +443,12 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
               ['Discount', selected.discount_amount],
               ['Adjustments', selected.adjustment_total],
               ['Net total', selected.net_total],
-              ['Paid', selected.paid_amount],
+              ['Refunded', selected.adjustments.reduce((s,a)=>s+Number(a.refund_amount||0),0).toFixed(2)],
+              ['Net paid', selected.paid_amount],
               ['Balance due', selected.balance_due],
             ].map(([label, value]) => (
               <div key={label} className="p-2.5 rounded-lg border border-slate-200">
-                <div className="text-slate-500">{label}</div>
+                <div className="text-slate-500">{t(String(label))}</div>
                 <div className="font-semibold text-slate-900">{money(value)}</div>
               </div>
             ))}
@@ -495,7 +508,9 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                   >
                     <span>
                       Case #{row.return_case_id} • {row.adjustment_type} •{' '}
-                      {row.return_settlement_reference || 'no reference'}
+                      {row.return_settlement_reference || '—'}
+                      {row.refund_method&&<span className="block text-emerald-900">{Number(row.refund_amount)>0?
+                        t('Refunded')+' · '+row.refund_method+' · '+money(String(row.refund_amount)):t('Applied to balance due')}</span>}
                     </span>
                     <span className="font-semibold">-{money(row.amount)}</span>
                   </div>

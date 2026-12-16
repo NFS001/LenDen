@@ -1,3 +1,4 @@
+import {QuantityReview} from './QuantityReview';
 import {OrderLink} from './OrderSheet';
 import {code} from './orderTools';
 import { Worklist } from './Worklist';
@@ -36,9 +37,11 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   const [compOrderId, setCompOrderId] = useState('');
   const [compLineId, setCompLineId] = useState('');
   const [adjusting,setAdjusting]=useState(false);
+  const [missingLine,selectMissing]=useState('');
   const [compRemedy,setCompRemedy]=useState('');
   const [compDesc, setCompDesc] = useState('');
   const [compLookupId, setCompLookupId] = useState('');
+  const [reviewCase,setReviewCase]=useState<number>();
   const [complaint, setComplaint] = useState<any>(null);
   const [replyText, setReplyText] = useState('');
   const [decisionReason, setDecisionReason] = useState('');
@@ -111,7 +114,12 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
     setMsg(null);
     try {
       const body: any = { description: compDesc+(compRemedy?' · '+t('Requested remedy')+' · '+t(compRemedy):'') };
-      if (compLineId) body.order_line_id = compLineId;
+      if(missingLine){
+        const [line_id,product_id]=missingLine.split(':').map(Number);
+        const missing=Number(new FormData(e.currentTarget as HTMLFormElement).get('missing'));
+        body.shortage={line_id,product_id,missing};body.order_line_id=String(line_id);
+        body.description=t('Missing items')+' · '+missing+' · '+body.description;
+      }else if (compLineId) body.order_line_id = compLineId;
       const res = await apiRequest<any>(`/orders/${compOrderId}/complaints`, {
         method: 'POST',
         token,
@@ -119,7 +127,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
       });
       selectComplaint(res);
       setCompLookupId(String(res.complaint_id));
-      setCompDesc('');
+      setCompDesc('');selectMissing('');
       setCompLineId('');
       setMsg(t("Opened Complaint #{}.", res.complaint_id));
       loadAll();
@@ -277,20 +285,22 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
     }
   }
 
-  async function recordSettlement(caseId: number) {
+  const [refunding,setRefunding]=useState(false);
+  async function recordSettlement(caseId: number,method?:string) {
+    setRefunding(true);
     setErr(null);
     setMsg(null);
     try {
       await apiRequest(`/retailer/returns/${caseId}/settlement`, {
         method: 'POST',
         token,
-        body: JSON.stringify({ reference: (settlementRefs[caseId] || '').trim() }),
+        body: JSON.stringify({ method,reference:method?'REF-'+caseId+'-'+method:(settlementRefs[caseId] || '').trim() }),
       });
       setMsg(t("Settlement recorded for Return #{}.", caseId));
       loadAll();
     } catch (e: any) {
       setErr(e.message);
-    }
+    }finally{setRefunding(false)}
   }
 
   const selectedCompOrder = orders.find((o) => String(o.id) === compOrderId);
@@ -308,7 +318,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
     if(returns){
       if(row.status==='pending')return role==='supplier'?'Review return':'Awaiting supplier';
       if(row.status==='approved')return role==='retailer'?'Record Handover':'Awaiting handover';
-      if(row.status==='handed_over')return role==='retailer'?'Record Settlement':'Awaiting settlement';
+      if(row.status==='handed_over')return role==='retailer'?(row.remedy==='refund'?'Receive refund':'Record Settlement'):'Awaiting settlement';
       return row.status;
     }
     if(row.status==='escalated')return role==='admin'?'Resolve':'Awaiting admin';
@@ -316,7 +326,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
     if(row.replies?.length)return role==='retailer'?'Review reply':'Awaiting retailer';
     return role==='supplier'?'Reply':'Awaiting supplier';
   };
-  const action=(r:any)=>['Review return','Record Handover','Record Settlement','Resolve','Review reply','Reply'].includes(next(r));
+  const action=(r:any)=>['Review return','Record Handover','Record Settlement','Receive refund','Resolve','Review reply','Reply'].includes(next(r));
   const filterBy=(r:any,key:string)=>key==='action'?action(r):!key||r.status===key;
   const keys=returns?['','action','pending','approved','handed_over','completed','rejected']:['','action','open','escalated','resolved'];
   const visible=list.filter(r=>filterBy(r,filter) && (!remedy||(r.remedy||r.requested_remedy)===remedy) &&
@@ -364,7 +374,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                   required
                   value={compOrderId}
                   onChange={(e) => {
-                    setCompOrderId(e.target.value);
+                    setCompOrderId(e.target.value);selectMissing('');
                     setCompLineId('');
                   }}
                   className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
@@ -387,6 +397,16 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                   ))}
                 </select>
               </div>
+              {['arrived','delivered_in_inspection'].includes(selectedCompOrder?.delivery_stage)&&
+                <div className="grid gap-2"><label>{t('Missing items')}
+                  <select className="w-full p-2 border rounded-lg" value={missingLine} onChange={e=>selectMissing(e.target.value)}>
+                    <option value="">{t('No missing items')}</option>
+                    {selectedCompOrder.items.flatMap((i:any)=>[
+                      i.confirmed_packs>0&&<option key={i.id} value={i.id+':'+i.product_id}>{i.product_name}</option>,
+                      i.replacement?.status==='approved'&&<option key={'r'+i.id} value={i.id+':'+i.replacement.product_id}>{i.replacement.product_name}</option>])}
+                  </select></label>
+                  {missingLine&&<label>{t('Missing units')} <input required type="number" min={1} name="missing" className="p-2 border rounded-lg"/></label>}
+                </div>}
               <select value={compRemedy} onChange={e=>setCompRemedy(e.target.value)} aria-label={t('Requested remedy')}>
                 <option value="">{t('Requested remedy')}</option>
                 {['Refund','Replacement','Reduce invoice balance'].map(k=><option value={k} key={k}>{t(k)}</option>)}
@@ -468,6 +488,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                   <span className="px-2 py-0.5 rounded bg-slate-200 font-medium">{t(complaint.status)}</span>
                 </div>
                 <div className="text-slate-700">{complaint.description}</div>
+                <QuantityReview status={complaint.status} reviewing={setReviewCase} key={complaint.complaint_id} token={token} id={complaint.complaint_id} role={role} refresh={loadAll}/>
                 <p className="case-next">{t('Missing goods need inspection. For received goods, request a return for a refund, credit or replacement.')}</p>
                 {role==='retailer'&&<button className="service-secondary" onClick={()=>startReturn(String(complaint.order_id))}>{t('Create Return Request')}</button>}
 
@@ -534,7 +555,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                 </div>
               )}
 
-              {role === 'admin' && complaint.status === 'escalated' && (
+              {role === 'admin' && reviewCase!==complaint.complaint_id && complaint.status === 'escalated' && (
                 <form onSubmit={adminResolve} className="flex gap-2">
                   <input
                     required
@@ -651,7 +672,10 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                     <div className="text-slate-600">{t("Supplier Note:")} {r.decision_reason}</div>
                   )}
                   {r.reference && (
-                    <div className="text-emerald-700 font-medium">{r.settlement_mode === 'demo' ? t("Demo settlement reference") : t("Reported settlement reference")}: {r.reference}</div>
+                    <div className="text-emerald-700 font-medium">{r.remedy==='refund'?t('Refund reference'):t('Reported settlement reference')}: {r.reference}
+                      {r.refund_method&&<p>{Number(r.refund_amount)>0?
+                        t('Refunded')+' · '+r.refund_method+' · ৳'+Number(r.refund_amount).toFixed(2):t('Applied to balance due')}</p>}
+                    </div>
                   )}
                   {role === 'supplier' && r.status === 'pending' && (
                     <div className="space-y-3">
@@ -700,7 +724,19 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                       className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-semibold"
                     > {t("Record Handover")} </button>
                   )}
-                  {role === 'retailer' && r.status === 'handed_over' && (
+                  {role==='retailer'&&r.status==='handed_over'&&r.remedy==='refund'&&
+                    <form className="space-y-2 p-3 rounded-lg bg-white" onSubmit={e=>{
+                      e.preventDefault();void recordSettlement(r.id,String(new FormData(e.currentTarget).get('method')));
+                    }}>
+                      <strong>{t('Refund')}</strong>
+                      <p>{t('The return reduces any balance due first. The rest goes back to you.')}</p>
+                      <label>{t('Refund method')} <select name="method" required className="border rounded-lg p-2">
+                        <option value="">{t('Choose refund method')}</option>
+                        {['Cash','bKash','Nagad','Rocket','Visa','Mastercard'].map(m=><option key={m} value={m}>{t(m)}</option>)}
+                      </select></label>
+                      <button className="service-secondary" disabled={refunding}>{t('Receive refund')}</button>
+                    </form>}
+                  {role === 'retailer' && r.status === 'handed_over' && r.remedy!=='refund' && (
                     <div className="flex gap-2">
                       <p className="text-sm">{t("After you receive the refund, credit or replacement, enter the number on the supplier’s receipt, credit note or payment message. Ask the supplier if you cannot find it.")}</p>
                       <input

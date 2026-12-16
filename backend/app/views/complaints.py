@@ -1,12 +1,19 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import Field, BaseModel, ConfigDict, StringConstraints
 
 NonblankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\x00]+$")]
 
 
+class Shortage(BaseModel):
+    line_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    missing: int = Field(gt=0,strict=True)
+
+
 class OpenComplaint(BaseModel):
+    shortage: Shortage | None = None
     model_config = ConfigDict(extra="forbid")
 
     description: NonblankText

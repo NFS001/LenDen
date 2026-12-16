@@ -15,9 +15,12 @@ def projected(session, invoice):
                 p.is_test and p.confirmation_status == "test_confirmed" and p.reconciled_at), Decimal(0))
     if order.cash.get("matched"):
         test += Decimal(order.cash["retailer"])
-    if not test:
+    refunded = sum((a.refund_amount for a in invoice.adjustments),Decimal(0))
+    facts["refunded"] = refunded
+    if not test and not refunded:
         return facts
-    facts["outstanding"] = max(Decimal("0.00"), facts["outstanding"] - test)
+    facts["outstanding"] = max(Decimal("0.00"), invoice.net_total - invoice.paid_amount - test + refunded)
+    facts["credit_due"] = max(Decimal(0),invoice.paid_amount+test-refunded-invoice.net_total)
     facts["overdue_amount"] = min(facts["outstanding"], facts["overdue_amount"])
     if not facts["overdue_amount"]:
         facts["overdue_days"] = 0
@@ -30,7 +33,7 @@ def projected(session, invoice):
 def standing(session, business):
     now = policy.now()
     today = now.astimezone(policy.DHAKA).date()
-    rep = reputation(session, business)
+    rep = reputation(session, business, include_orders=business.role=="retailer")
     if business.role != "retailer":
         return {**rep, "restricted": False, "history": []}
     rows = session.scalars(select(Invoice).where(Invoice.retailer_id == business.id)
@@ -73,12 +76,15 @@ def standing(session, business):
             if streak == 5:
                 score = min(100, score+10)
                 streak = 0
-    if rep["serious_receipt_warning"]:
+    for order_id in rep["denial_orders"]:
         score -= 50
+        history.append(dict(order=order_id,invoice="Verified delivery dispute",days=0,points=-50))
     score = max(0,score)
     level = ("Excellent" if score>=90 else "Good" if score>=75 else "Caution" if score>=60
              else "High risk" if score>=40 else "Restricted")
     status = ("Critical overdue" if worst>14 else "Seriously overdue" if worst>7 else
               "Overdue" if worst else "Due soon" if upcoming else "Up to date")
+    if rep["serious_receipt_warning"] and not worst:
+        status = "Verified delivery dispute"
     return dict(rating=score, flag=level, warning=status, restricted=worst>14 or score<40,
                 due=due, overdue=overdue, streak=streak, history=history, serious=rep["serious_receipt_warning"])

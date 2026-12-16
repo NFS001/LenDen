@@ -255,6 +255,8 @@ export interface InvoiceAdjustmentView {
   supplier_order_id: number;
   return_case_id: number;
   adjustment_type: 'refund' | 'credit_note';
+  refund_amount?:string;
+  refund_method?:string|null;
   return_settlement_reference: string | null;
   amount: string;
   currency: string;

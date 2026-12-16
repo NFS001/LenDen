@@ -291,7 +291,7 @@ def list_invoices(session, business, status, page, page_size):
     )
 
 
-def apply_adjustment(session, supplier, invoice_id, return_case_id):
+def apply_adjustment(session, supplier, invoice_id, return_case_id, refund_method=None):
     invoice = supplier_invoice(session, supplier, invoice_id, lock=True)
     case = session.scalar(
         select(ReturnCase).where(ReturnCase.id == return_case_id).with_for_update()
@@ -350,8 +350,18 @@ def apply_adjustment(session, supplier, invoice_id, return_case_id):
         amount = min(amount, remaining)
     if amount <= ZERO:
         raise HTTPException(409, "No remaining invoice value is available for this return.")
+    refunded = ZERO
+    if refund_method:
+        from app.services.standing import projected
+        from app.models.core import Order
+        state = projected(session,invoice)
+        order = session.get(Order,invoice.supplier_order_id)
+        if order.payment_method in ("cod","advance_cod") and not order.cash.get("matched"):
+            raise HTTPException(409, "Confirm cash collection before refunding.")
+        refunded = max(ZERO,amount - state["outstanding"])
     session.add(
         InvoiceAdjustment(
+            refund_amount=refunded, refund_method=refund_method,
             invoice_id=invoice.id,
             supplier_order_id=invoice.supplier_order_id,
             return_case_id=case.id,

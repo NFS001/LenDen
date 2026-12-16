@@ -5,7 +5,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.core.environment import registration_mode
-from app.models.routing import DeliveryPlan, FleetDriver
+from app.models.core import Order
+from app.models.routing import DeliveryPlan, FleetDriver, DeliveryStop
 from app.services.routing import distance, ordered
 
 
@@ -22,9 +23,16 @@ def reserve(session, supplier_id, driver_id, day, packs, plan_id=None):
         raise HTTPException(409, "Driver unavailable or licence expired for this date.")
     if packs > driver.capacity:
         raise HTTPException(422, "Vehicle capacity exceeded.")
-    if session.scalar(select(DeliveryPlan.id).filter_by(driver_id=driver.id, delivery_date=day)
-                      .where(DeliveryPlan.id != plan_id)):
-        raise HTTPException(409, "Driver already booked for this date.")
+    # A legacy completed route can still occupy the unique day reservation.
+    previous = session.scalar(select(DeliveryPlan).filter_by(driver_id=driver.id, delivery_date=day)
+                              .where(DeliveryPlan.id != plan_id).with_for_update())
+    if previous:
+        if not previous.stops or session.scalar(select(Order.id).join(DeliveryStop, DeliveryStop.order_id == Order.id)
+                .where(DeliveryStop.plan_id == previous.id, Order.delivery_stage != "delivered_in_inspection")):
+            raise HTTPException(409, "Driver already booked for this date.")
+        previous.completed_driver_id, previous.driver_id = driver.id, None
+        previous.driver_position = None
+        session.flush()
     return driver
 
 
@@ -33,14 +41,25 @@ def fleet_snapshot(session, supplier, orders):
     if registration_mode() != "demo":
         rows = [d for d in rows if not d.is_sample]
     busy = {}
-    for key, day in session.execute(select(DeliveryPlan.driver_id, DeliveryPlan.delivery_date).where(
-            DeliveryPlan.supplier_id == supplier.id, DeliveryPlan.driver_id.is_not(None),
-            DeliveryPlan.delivery_date >= today())):
-        busy.setdefault(key, []).append(day)
+    active = {}
+    for plan, stop, stage in session.execute(select(DeliveryPlan, DeliveryStop, Order.delivery_stage)
+            .join(DeliveryStop, DeliveryStop.plan_id == DeliveryPlan.id)
+            .join(Order, Order.id == DeliveryStop.order_id)
+            .where(DeliveryPlan.supplier_id == supplier.id, DeliveryPlan.driver_id.is_not(None),
+                   Order.delivery_stage != "delivered_in_inspection")
+            .order_by(DeliveryPlan.delivery_date, DeliveryStop.sequence)):
+        key = plan.driver_id
+        if plan.delivery_date not in busy.setdefault(key, []):
+            busy[key].append(plan.delivery_date)
+        if stage in ("on_route", "arrived"):
+            position = plan.driver_position or {}
+            fresh = datetime.now(timezone.utc).timestamp() - position.get("at", 0) < 180
+            active[key] = dict(stage=stage, area=plan.area, order=stop.order_id,
+                               position=position if fresh else None)
     drivers = [dict(id=d.id, name=d.name or ("•••• " + d.phone[-4:]), vehicle=d.vehicle, plate=d.plate,
                     status=d.status, available=not d.suspended and d.available and bool(d.password_hash), activation=not d.password_hash,
                     phone=d.phone[3:] if d.is_sample else None, capacity=d.capacity, expires=d.expires,
-                    reason=d.reason, sample=d.is_sample, booked=busy.get(d.id, [])) for d in rows]
+                    active=active.get(d.id), reason=d.reason, sample=d.is_sample, booked=busy.get(d.id, [])) for d in rows]
     routes = suggest(orders, drivers)
     return {"drivers": drivers, "routes": routes, "today": today()}
 

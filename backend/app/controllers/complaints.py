@@ -45,6 +45,9 @@ def open_complaint(order_id: str, report: OpenComplaint, session: Database, acto
     )
     session.add(complaint)
     session.flush()
+    if report.shortage:
+        from app.controllers.quantity_reviews import record_shortage
+        record_shortage(session,session.get(Order,int(order_id)),complaint,report.shortage)
     view = ComplaintView.model_validate(complaint)
     session.commit()
     return view
@@ -118,6 +121,10 @@ def _record_decision(session: Session, query, expected: str, status: str, role: 
         raise HTTPException(404, "Complaint not found")
     if complaint.status != expected:
         raise HTTPException(409, f"Complaint must be {expected} for this action")
+    from app.models.core import Order
+    review = session.get(Order, int(complaint.order_id)).quantity_review or {}
+    if review.get("case")==complaint.complaint_id and review["state"]=="escalated":
+        raise HTTPException(409,"Use the delivery quantity decision.")
     complaint.status = status
     session.add(
         ComplaintDecision(

@@ -43,6 +43,7 @@ def save_entrance(data: EntrancePin, session: Database, retailer: Retailer):
 
 def describe(session, plan):
     response = result(plan)
+    response.driver_id = plan.driver_id or plan.completed_driver_id
     shops = {row.id: row for row in session.execute(select(Order.id, Business.name, Order.delivery_stage).join(
         Business, Business.id == Order.retailer_id).where(Order.id.in_([stop.order_id for stop in plan.stops])))}
     for stop in response.stops:
@@ -233,6 +234,10 @@ def assign_driver(plan_id: PathID, data: DriverInput, session: Database, supplie
     if session.scalar(select(Inspection.order_id).join(DeliveryStop, Inspection.stop_id == DeliveryStop.id)
                       .where(DeliveryStop.plan_id == plan.id).limit(1)):
         raise HTTPException(409, "Driver assignment is locked for inspection.")
+    if plan.completed_driver_id or session.scalar(select(Order.id).join(DeliveryStop, DeliveryStop.order_id == Order.id)
+            .where(DeliveryStop.plan_id == plan.id, Order.delivery_stage == "delivered_in_inspection")):
+        raise HTTPException(409, "Cannot reassign after a delivery has been recorded.")
+    plan.driver_position = None
     if plan.driver_id == data.driver_id:
         raise HTTPException(409, "Choose a different driver.")
     driver = reserve(session, supplier.id, data.driver_id, plan.delivery_date,
