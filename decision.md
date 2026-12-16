@@ -582,3 +582,13 @@ For a structured shortage use the original allocation, fulfilled product, order 
 Account and driver recovery keys are single-use. A new key supersedes the last. Only a keyed digest is stored. Codes expire in ten minutes with five attempts and a 60-second resend delay. Reset increments session_version. Configured HTTPS relays receive a bearer-authenticated POST containing to, code and expires_in. RECOVERY_EMAIL_URL, RECOVERY_SMS_URL and RECOVERY_TOKEN must be provided privately by the operator. Without a relay, recovery requires a previously saved key. The UI cannot send SMS or email by itself.
 
 The additive migrations accounts_0023 and pricing_0024 preserve existing records. All cash and provider actions retain the existing prototype boundaries. No live payout integration was introduced. Event refresh and visible-tab polling keep financial and delivery views current. Draft protection covers major forms and the order sheet. English/Bangla labels, focus visibility, reduced motion and compact screens are part of the regression pass.
+
+## 2026-12-17 — Complaints, refunds and workspace clarity
+
+Retailers need to understand a case quickly while serving a customer. Keep one searchable list with the product or report first, the order and case numbers underneath, and the current status and next action together. Open one case in place. Keep the full original report, including older free-text descriptions, in the detail view. Only show applicable filters and avoid a second ID form. A linked complaint can still open from an order or notification.
+
+For returns, distinguish the request, the supplier decision, physical handover and financial outcome. A refund first offsets any outstanding balance. Display the recorded payment method, reference and amount when available. Let an adjusted return open the relevant invoice through the order sheet. A submitted request does not establish that money was refunded.
+
+Keep the existing brand, sidebar and phone dock. Phone and desktop have equal priority. Use plain English and Bangla, visible focus, labeled fields and text alongside status colours. Separate opening quantity from cost, movement quantity from price, and new pack size from existing barcode assignment. A driver without routes sees the empty state. Provide a separate cash review shortcut and a clearly named final confirmation.
+
+This is a presentation and navigation change. No migration, account reset, real payment integration, ledger recalculation or change to dispute permissions is required. Test fixtures use isolated local databases. Do not reseed the hosted database for this release.

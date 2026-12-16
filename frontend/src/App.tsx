@@ -329,7 +329,7 @@ export function App() {
           {health === 'down' && <span role="alert">{t('Service unavailable')}</span>}
           <button className="language" lang={lang === 'bn' ? 'en' : 'bn'} onClick={toggle} aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}><Languages size={17}/>{lang === 'bn' ? 'English' : 'বাংলা'}</button>
           {token&&<Recovery token={token} driver={role==="driver"}/>}
-          {token && <button className="language" onClick={handleSignOut}><LogOut size={16}/>{t('Sign out')}</button>}
+          {token && <button className="language sign-out" aria-label={t('Sign out')} title={t('Sign out')} onClick={handleSignOut}><LogOut size={16}/><span>{t('Sign out')}</span></button>}
         </div>
       </header>
 

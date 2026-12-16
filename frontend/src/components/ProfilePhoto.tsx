@@ -46,7 +46,7 @@ export function PhotoField({file,onChange,existing}:{file:File|null;onChange:(fi
 
 import {NoticeSettings} from './Activity';
 export function AccountBadge({role,token,email,shopId}:{role:string;token:string;email:string;shopId?:number}){
-  const {t}=useLocale();
+  const {t,lang}=useLocale();
   const path=role==='driver'?'/driver/profile':'/account/profile';
   const [score,setScore]=useState<Record<string,any>>();
   const level=score?.restricted||score?.serious||score?.serious_receipt_warning||score?.rating<60||score?.warning==='Seriously overdue'?'red':
@@ -92,7 +92,7 @@ export function AccountBadge({role,token,email,shopId}:{role:string;token:string
       {photo?<img src={photo} alt={t('Profile photo')}/>:initials}
       <span><Camera size={13}/></span>
     </button>
-    <button className="profile-name" type="button" onClick={()=>{setFile(null);setRemove(false);dialog.current?.showModal()}}>
+    <button aria-haspopup="dialog" className="profile-name" type="button" onClick={()=>{setFile(null);setRemove(false);dialog.current?.showModal()}}>
       {name}{score && <span className="credit-tag" data-level={level}><Indicator size={15} aria-hidden/>{t(flag)} · {score.rating}/100</span>}</button>
     {role!=='supplier' && role!=='retailer' && <small>{t(role)}</small>}
     {email!==name && !email.includes("@demo.") && !email.endsWith("@lenden.test") && <small>{email}</small>}
@@ -109,7 +109,10 @@ export function AccountBadge({role,token,email,shopId}:{role:string;token:string
         <meter min="0" max="100" value={score.rating} aria-label={t('Account rating')}/>
         {role==='supplier' && level!=='green' && <p>{t(score.warning)}</p>}
         {role==='retailer' && <>
-          <p>{t('Outstanding')} {money(score.due)} · {t('Overdue')} {money(score.overdue)}</p>
+          <dl className="standing-balances">
+            <div><dt>{t('Outstanding')}</dt><dd>{money(score.due,lang==='bn')}</dd></div>
+            <div><dt>{t('Overdue')}</dt><dd data-late={Number(score.overdue)>0}>{money(score.overdue,lang==='bn')}</dd></div>
+          </dl>
           {score.restricted && <p>{t('Credit paused. Prepayment and cash on delivery are available.')}</p>}
           {score.history.map((r:any)=><p key={r.order+'-'+r.invoice}><OrderLink id={r.order}>{t(r.invoice)}</OrderLink> · {r.days>0&&<>{r.days} {t('days late')} · </>}{r.points}</p>)}
           <small>{t('On-time payments')} · {score.streak}/5 · {t('Earn up to 10 points. Late payments count for 180 days.')}</small>

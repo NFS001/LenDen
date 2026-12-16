@@ -12,7 +12,8 @@ function colour(n:number){
 type Props={areas:AreaDemandBucket[];selected:string;heat:boolean;setHeat:(on:boolean)=>void;onSelect:(row:AreaDemandBucket)=>void};
 
 export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
-  const {t}=useLocale();
+  const {t,lang}=useLocale();
+  const unit=t('units');
   const host=useRef<HTMLDivElement>(null);
   const mapRef=useRef<LeafletMap|null>(null);
   const reset=useRef(()=>{});
@@ -62,7 +63,7 @@ export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
         dot.style.background=colour(row.intensity||0);
         dot.dataset.area=row.area;
         dot.classList.toggle('active',row.area===current.current);
-        const title=row.area+' · '+row.total_units_sold?.toLocaleString()+' units';
+        const title=row.area+' · '+row.total_units_sold?.toLocaleString(lang==='bn'?'bn-BD':'en-GB')+' '+unit;
         const tip=document.createElement('span');tip.textContent=title;
         L.marker(row.centre,{title,icon:L.divIcon({className:'sales-pin',html:dot,iconSize:[24,24]})})
           .addTo(map).bindTooltip(tip,{direction:'top'}).on('click',()=>select.current(row));
@@ -75,7 +76,7 @@ export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
       map.on('unload',()=>resize.disconnect());
     });
     return ()=>{disposed=true;mapRef.current?.off("moveend resize");mapRef.current?.remove();mapRef.current=null;reset.current=()=>{}};
-  },[areas,available]);
+  },[areas,available,unit,lang]);
 
   useEffect(()=>{
     current.current=selected;
@@ -84,14 +85,14 @@ export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
     if(centre && mapRef.current)mapRef.current.panInside(centre,{padding:[42,42]});
   },[selected,areas]);
 
-  if(!available)return <p>No mapped areas with enough sales yet.</p>;
+  if(!available)return <p>{t('No mapped areas with enough sales yet.')}</p>;
   return <div className="sales-geo" data-heat={heat}>
     <div className="map-actions">
       {['Heatmap','Markers'].map((label,i)=><button key={label} aria-pressed={heat===(i===0)} onClick={()=>setHeat(i===0)}>{t(label)}</button>)}
       <button onClick={()=>reset.current()}><LocateFixed size={16}/> {t('Fit areas')}</button>
     </div>
-    <div className="sales-map" aria-label="Area sales map" ref={host}/>
+    <div className="sales-map" aria-label={t('Area sales map')} ref={host}/>
     <div className="sales-key">{t('Low')} {[.1,.3,.5,.7,1].map(n=><i key={n} style={{background:colour(n)}}/>)} {t('High')} <span>{t('Relative units sold · Area centres')}</span></div>
-    {offline && <small>Some map tiles are unavailable. You can still select an area below.</small>}
+    {offline && <small>{t('Some map tiles are unavailable. You can still select an area below.')}</small>}
   </div>;
 }

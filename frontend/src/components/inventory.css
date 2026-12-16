@@ -165,7 +165,11 @@
 .scan-preview {width:min(100%,350px);border-radius:10px;overflow:hidden;justify-self:center;background:#143829}
 .scan-preview video {max-height:220px;object-fit:contain}
 .entry-movement,.entry-fields {display:grid;align-items:end;gap:8px;min-width:0}
-.entry-fields {grid-template-columns:minmax(0,1fr) auto}
+.entry-fields {grid-template-columns:minmax(0,1fr) auto minmax(120px,150px)}
+.entry-price {font-size:13px;font-weight:500;min-width:0}
+.entry-price input {display:block;margin-top:4px;height:39px;border-color:#ccd7c8;font-size:14px}
+.quick-stock .entry-fields {grid-template-columns:minmax(0,1fr) auto}
+.quick-stock .entry-price {grid-column:1/-1}
 .entry-fields>div {min-width:0}
 .entry-movement .stock-actions {min-width:0;padding:0;gap:6px}
 .entry-movement .stock-actions button:first-child {background:var(--forest)}
@@ -182,6 +186,9 @@
   .entry-movement .stock-actions button {flex:1 1 auto}
 }
 @container (max-width:560px) {
+  .entry-fields {grid-template-columns:minmax(0,1fr) auto}
+  .entry-price {grid-column:1/-1}
+  .entry-price input {font-size:16px}
   .stock-entry .scan-row {grid-template-columns:1fr 1fr;gap:6px}
   .stock-entry .scan-row input {grid-row:1;grid-column:1/-1;font-size:16px}
   .stock-entry .scan-row button,.stock-entry .stock-actions button {min-height:42px;font-size:12px;padding:6px}

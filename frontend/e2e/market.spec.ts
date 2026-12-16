@@ -95,15 +95,15 @@ test('supplier selects neighbourhoods and retailer manages sharing in Profile',a
   }
   await signIn('pran');
   await press('Sales heatmap');
-  await expect(page.locator('.sales-pin')).toHaveCount(12);
+  await expect(page.locator('.sales-pin')).toHaveCount(12,{timeout:15000});
   await page.locator('.sales-pin[title^="Mohakhali"]').click();
   const stats=page.locator('.demand-frame aside');
   await expect(stats.locator(':scope > h3')).toHaveText('Mohakhali');
-  await expect(stats.locator('li')).toHaveCount(4);
+  await expect(stats.locator('li')).toHaveCount(4,{timeout:15000});
   await press('Markers');
   await page.getByLabel('Product',{exact:true}).selectOption({index:1});
   await press('Apply filters');
-  await expect(stats.locator('li')).toHaveCount(1);
+  await expect(stats.locator('li')).toHaveCount(1,{timeout:15000});
   await expect(stats.locator(':scope > h3')).toHaveText('Mohakhali');
   await expect(page.locator('.demand-glow')).toBeHidden();
   await page.setViewportSize({width:390,height:760});

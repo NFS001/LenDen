@@ -7,11 +7,12 @@ import './activity.css';
 import {categories,refresh,enableSound,type Notice,type Feed,useInbox} from './useInbox';
 
 export function Bubble({feed,page,count=0}:{feed?:Feed;page:string;count?:number}){
+  const {t}=useLocale();
   const group=feed?.badges.find(b=>b.page===page);
   const task=count;
   const n=Math.max(task,group?.count||0);
   const priority=Math.max(group?.priority||1,task?(page==='finance'||page==='audit'?3:2):1);
-  return n?<span className="count-dot" aria-hidden="true" data-priority={priority} title={task?'Outstanding actions or unread updates':'Unread updates'}>{n>99?'99+':n}</span>:null;
+  return n?<span className="count-dot" aria-hidden="true" data-priority={priority} title={t(task?'Outstanding actions or unread updates':'Unread updates')}>{n>99?'99+':n}</span>:null;
 }
 
 export function NoticeSettings({token}:{token:string}){
@@ -75,17 +76,17 @@ export function Inbox({token,inbox,go}:{token:string;inbox:ReturnType<typeof use
     catch(e:any){error(e.message)}
   }
   return <>
-    <button className="bell-launch" aria-label={t('Notifications')} title={t('Notifications')} onClick={()=>{
+    <button aria-haspopup="dialog" className="bell-launch" aria-label={t('Notifications')} title={t('Notifications')} onClick={()=>{
       view('latest');choose('');search('');day('');extend([]);finish(false);setPopup(undefined);dialog.current?.showModal();
     }}><Bell size={19}/>{count>0&&<b>{count>99?'99+':count}</b>}</button>
     {popup&&<div role="status" className="notice-toast"><button onClick={()=>open(popup)}><b>{t(popup.title)}</b><small>{popup.detail}</small></button><button aria-label={t('Close')} onClick={()=>setPopup(undefined)}><X size={16}/></button></div>}
-    <dialog className="notice-dialog" ref={dialog} data-mode={mode} onClick={e=>{if(e.target===dialog.current)dialog.current.close()}}>
-      <div><header><h2>{t(all?'Activity centre':mode==='latest'?'Notifications':'Notification settings')}</h2>
-        <button aria-label={t('Notification settings')} onClick={()=>view(mode==='settings'?'latest':'settings')}><Settings2 size={18}/></button>
+    <dialog className="notice-dialog" aria-labelledby="inbox-heading" ref={dialog} data-mode={mode} onClick={e=>{if(e.target===dialog.current)dialog.current.close()}}>
+      <div><header><h2 id="inbox-heading">{t(all?'Activity centre':mode==='latest'?'Notifications':'Notification settings')}</h2>
+        <button aria-label={t(mode==='settings'?'Back to notifications':'Notification settings')} aria-pressed={mode==='settings'} onClick={()=>view(mode==='settings'?'latest':'settings')}><Settings2 size={18}/></button>
         <button aria-label={t('Close')} onClick={()=>dialog.current?.close()}><X size={18}/></button></header>
         {mode==='settings'?<NoticeSettings token={token}/>:<>
-          <div className="notice-actions"><span>{count} {t('unread')}</span><button disabled={!count} onClick={()=>mark()}><CheckCheck size={16}/>{t('Mark all as read')}</button></div>
-          {all&&<div className="notice-filters"><input type="search" placeholder={t('Search notifications')} value={query} onChange={e=>search(e.target.value)}/>
+          <div className="notice-actions"><span role="status">{count} {t('unread')}</span><button disabled={!count} onClick={()=>mark()}><CheckCheck size={16}/>{t('Mark all as read')}</button></div>
+          {all&&<div className="notice-filters"><input type="search" aria-label={t('Search notifications')} placeholder={t('Search notifications')} value={query} onChange={e=>search(e.target.value)}/>
             <select value={filter} aria-label={t('Filter notifications')} onChange={e=>choose(e.target.value)}>
               {Object.entries({'':'All activity',unread:'Unread',action:'Action required',...categories}).map(([k,v])=><option key={k} value={k}>{t(v)}</option>)}
             </select><input type="date" aria-label={t('Date')} value={date} onChange={e=>day(e.target.value)}/></div>}

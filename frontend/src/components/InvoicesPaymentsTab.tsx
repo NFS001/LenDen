@@ -196,7 +196,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       const invoice = await applyInvoiceAdjustment(token, invoiceId, Number(returnCaseId));
       await refreshSelected(invoice);
       setReturnCaseId('');
-      setMsg(`Return case #${returnCaseId} was applied to ${invoice.invoice_number}.`);
+      setMsg(t('Return case #{} was applied to {}.',returnCaseId,invoice.invoice_number));
       await loadInvoices();
     });
   }
@@ -208,7 +208,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       const invoice = await reconcileInvoice(token, invoiceId, paymentIds);
       await refreshSelected(invoice);
       setSelectedPayments([]);
-      setMsg(`Payment reconciliation updated ${invoice.invoice_number}.`);
+      setMsg(t('Payment reconciliation updated {}.',invoice.invoice_number));
       await Promise.all([loadInvoices(), loadUnmatched()]);
     });
   }
@@ -218,7 +218,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     const invoiceId = selected.invoice_id;
     await run(async () => {
       const receipt = await issueInstalmentReceipt(token, invoiceId, paymentId);
-      setMsg(`Receipt ${receipt.receipt_number} issued for payment #${paymentId}.`);
+      setMsg(t('Receipt {} issued for payment #{}.',receipt.receipt_number,paymentId));
       await refreshSelected(await fetchInvoice(token, invoiceId));
     });
   }
@@ -377,7 +377,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
               <tbody className="divide-y divide-slate-100">
                 {invoices.map((invoice) => (
                   <tr key={invoice.invoice_id} className="hover:bg-slate-50">
-                    <td className="py-2.5 pr-3 font-mono text-slate-700"><OrderLink id={invoice.supplier_order_id}>{invoice.invoice_number}</OrderLink></td>
+                    <td className="py-2.5 pr-3 font-mono text-slate-700"><OrderLink invoice id={invoice.supplier_order_id}>{invoice.invoice_number}</OrderLink></td>
                     <td className="py-2.5 pr-3"><OrderLink id={invoice.supplier_order_id}/></td>
                     <td className="py-2.5 pr-3">
                       {role === 'retailer' ? invoice.supplier_name : invoice.retailer_name}
@@ -416,11 +416,11 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
               <h3 className="font-medium text-slate-900">
                 {t('Accounting records')} · {selected.invoice_number}{' '}
                 <span className={`ml-2 px-2 py-0.5 rounded text-xs font-medium ${STATUS_STYLE[selected.status]}`}>
-                  {selected.status.replace('_', ' ')}
+                  {t(STATUS_FILTERS.find(f=>f.key===selected.status)?.label||selected.status)}
                 </span>
               </h3>
               <p className="text-xs text-slate-500">
-                {code(selected.supplier_order_id)} • Issued {formatDate(selected.issued_at)} • {Number(selected.balance_due)>0?t('Due')+' '+formatDate(selected.due_date,lang):t('Paid in full')}
+                {code(selected.supplier_order_id)} • {t('Issued')} {formatDate(selected.issued_at,lang)} • {Number(selected.balance_due)>0?t('Due')+' '+formatDate(selected.due_date,lang):t('Paid in full')}
               </p>
             </div>
             <div className="flex gap-2">
@@ -519,7 +519,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                     className="p-2 rounded border border-slate-200 text-xs flex justify-between"
                   >
                     <span>
-                      Case #{row.return_case_id} • {row.adjustment_type} •{' '}
+                      {t('Case #')}{row.return_case_id} • {t(row.adjustment_type)} •{' '}
                       {row.return_settlement_reference || '—'}
                       {row.refund_method&&<span className="block text-emerald-900">{Number(row.refund_amount)>0?
                         t('Refunded')+' · '+row.refund_method+' · '+money(String(row.refund_amount)):t('Applied to balance due')}</span>}
@@ -576,7 +576,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                       <tr key={payment.id} className={payment.is_test ? 'bg-amber-50/40' : ''}>
                         <td className="py-2 pr-3 font-mono">{payment.payment_reference.replace(/^SIM-/,'PAY-')}</td>
                         <td className="py-2 pr-3">{payment.provider==='lenden-simulator'?t('Online'):payment.provider}</td>
-                        <td className="py-2 pr-3">{payment.payment_phase}</td>
+                        <td className="py-2 pr-3">{t(payment.payment_phase)}</td>
                         <td className="py-2 pr-3">{money(payment.amount)}</td>
                         <td className="py-2 pr-3">
                           {payment.is_test ? (
@@ -591,7 +591,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                                   : 'bg-slate-100 text-slate-600'
                               }`}
                             >
-                              {payment.confirmation_status}
+                              {t(payment.confirmation_status)}
                             </span>
                           )}
                         </td>
@@ -640,7 +640,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-medium text-slate-800">
-                    Unmatched verified payments ({unmatched.length})
+                    {t('Unmatched verified payments')} ({unmatched.length})
                   </h4>
                   <p className="text-xs text-slate-500">
                     {t('Only unmatched transactions appear here.')}
@@ -680,8 +680,8 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                         />
                         <span className="font-mono">{payment.payment_reference.replace(/^SIM-/,'PAY-')}</span>
                         <span className="text-slate-500">
-                          {payment.provider==='lenden-simulator'?t('Online'):payment.provider} • {payment.payment_phase} •{' '}
-                          {payment.supplier_order_id ? `order #${payment.supplier_order_id}` : 'no order'}
+                          {payment.provider==='lenden-simulator'?t('Online'):payment.provider} • {t(payment.payment_phase)} •{' '}
+                          {payment.supplier_order_id ? code(payment.supplier_order_id) : t('No order')}
                         </span>
                       </span>
                       <span className="font-semibold">{money(payment.amount)}</span>

@@ -286,9 +286,11 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
             </div>
             <div>
               <span className="block text-xs font-medium mb-1">{t('Quantity')}</span>
-              <input type="number" step=".01" min="0" value={price} onChange={e=>setPrice(e.target.value)} className="border rounded p-2 w-full" placeholder={t('Unit price (optional)')} aria-label={t('Unit price (optional)')}/>
               <StockAmount amount={amount} label={t('Quantity')} unit={unit} onChange={setAmount}/>
             </div>
+            <label className="entry-price">{t('Unit price (optional)')}
+              <input type="number" step=".01" min="0" value={price} onChange={e=>setPrice(e.target.value)} className="border rounded p-2 w-full" placeholder={t('Unit price (optional)')} aria-label={t('Unit price (optional)')}/>
+            </label>
           </div>
           {selected && <p className="text-sm tabular-nums">
             {t('On hand:')} <strong>{selected.quantity} {t(selected.selling_label || unitLabel(unit))}</strong>
@@ -342,10 +344,12 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
             </label>
             <StockUnitSelect value={newUnit} onChange={setNewUnit}/>
             <label>{t('Opening stock')} ({t(unitLabel(newUnit))})
-              <input type="number" step=".01" min="0" value={price} onChange={e=>setPrice(e.target.value)} className="border rounded p-2 w-full" placeholder={t('Unit cost (optional)')} aria-label={t('Unit cost (optional)')}/>
               <input className="block border p-2 w-28 rounded-lg" type="number" min="0" step={newUnit==='piece'?1:0.001} placeholder="0" value={opening} onChange={e=>setOpening(e.target.value)}/>
             </label>
-            {barcode.trim() && <label>{t('Units per barcode')}
+            <label>{t('Unit cost (optional)')}
+              <input type="number" step=".01" min="0" value={price} onChange={e=>setPrice(e.target.value)} className="border rounded p-2 w-full" placeholder={t('Unit cost (optional)')} aria-label={t('Unit cost (optional)')}/>
+            </label>
+            {barcode.trim() && <label>{t('Units per new pack')}
               <input className="block border p-2 w-24 rounded-lg" type="number" min={newUnit==='piece'?1:0.001} step={newUnit==='piece'?1:0.001} value={perCode} onChange={e=>setPerCode(e.target.value)}/>
             </label>}
             <button

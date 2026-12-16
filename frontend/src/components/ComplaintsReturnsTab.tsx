@@ -1,19 +1,14 @@
+import {CaseRow} from './CaseRow';
+import {caseLabel} from './caseLabel';
 import {QuantityReview} from './QuantityReview';
 import {OrderLink} from './OrderSheet';
-import {code} from './orderTools';
+import {code,money} from './orderTools';
 import { Worklist } from './Worklist';
 import { allPages, matches } from './workspaceTools';
 import { useLocale } from '../locale';
 import { useEffectEvent, useEffect, useRef, useState } from 'react';
-import { MessageSquareWarning, RotateCcw, Send, CheckCircle2, AlertTriangle, Search } from 'lucide-react';
+import { Send, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { apiRequest,applyInvoiceAdjustment } from '../api';
-
-function caseBadge(status: string) {
-  if (['resolved', 'approved', 'completed', 'settled'].includes(status)) return 'bg-emerald-100 text-emerald-800';
-  if (['escalated', 'rejected'].includes(status)) return 'bg-rose-100 text-rose-800';
-  if (status === 'handed_over') return 'bg-sky-100 text-sky-800';
-  return 'bg-amber-100 text-amber-800';
-}
 
 interface Props {
   focus?:string;
@@ -25,7 +20,8 @@ interface Props {
 }
 
 export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, section }: Props) {
-  const { t } = useLocale();
+  const { t,lang } = useLocale();
+  const label=(value:string)=>caseLabel(value,t);
   // Complaints (F9)
   const returns=section==='returns';
   const [query,setQuery]=useState('');
@@ -40,7 +36,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   const [missingLine,selectMissing]=useState('');
   const [compRemedy,setCompRemedy]=useState('');
   const [compDesc, setCompDesc] = useState('');
-  const [compLookupId, setCompLookupId] = useState('');
+  const formRef=useRef<HTMLDetailsElement>(null);
   const [reviewCase,setReviewCase]=useState<number>();
   const [complaint, setComplaint] = useState<any>(null);
   const [replyText, setReplyText] = useState('');
@@ -63,6 +59,14 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const [saving,setSaving]=useState(false);
+  const pending=useRef(false);
+  async function save(action:()=>Promise<void>){
+    if(pending.current)return;
+    pending.current=true;setSaving(true);
+    try {await action()} finally {pending.current=false;setSaving(false)}
+  }
 
   async function loadAll() {
     setErr(null);
@@ -96,7 +100,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
       }
       setCasesReady(true);
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -125,21 +129,21 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
         token,
         body: JSON.stringify(body),
       });
-      selectComplaint(res);
-      setCompLookupId(String(res.complaint_id));
-      setCompDesc('');selectMissing('');
+      setQuery('');setFilter('');selectComplaint(res);
+      if(formRef.current) formRef.current.open=false;
+      setCompDesc('');setCompRemedy('');selectMissing('');
       setCompLineId('');
       setMsg(t("Opened Complaint #{}.", res.complaint_id));
-      loadAll();
+      await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
   const openFocused = useEffectEvent((id: string) => void fetchComplaint(id));
   useEffect(()=>{if(focus) openFocused(focus)},[focus]);
-  async function fetchComplaint(targetId?: string) {
-    const idToFetch = targetId || compLookupId;
+  async function fetchComplaint(targetId: string) {
+    const idToFetch = targetId;
     if (!idToFetch) return;
     setErr(null);
     try {
@@ -151,10 +155,10 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
             : `/complaints/${idToFetch}`;
       const res = await apiRequest<any>(path, { token });
       selectComplaint(res);
-      setCompLookupId(String(res.complaint_id));
+      if(formRef.current) formRef.current.open=false;
     } catch (e: any) {
       setComplaint(null);
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -173,7 +177,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
       setMsg(t("Reply posted."));
       await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -188,11 +192,10 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
         body: JSON.stringify({ status, reason: decisionReason || status }),
       });
       setDecisionReason('');
-      setMsg(t("Complaint #{} marked {}.", complaint.complaint_id, status));
-      await fetchComplaint(String(complaint.complaint_id));
-      loadAll();
+      setMsg(t("Complaint #{} marked {}.", complaint.complaint_id, label(status)));
+      await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -209,10 +212,10 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
       });
       setAdminResolution('');
       setMsg(t("Complaint #{} resolved by admin.", complaint.complaint_id));
-      await fetchComplaint(String(complaint.complaint_id));
-      loadAll();
+
+      await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -241,11 +244,12 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
       });
       pendingReturn.current = { payload: '', id: '' };
       setRetReason('');setRetReceiptId('');setRetQty('1');
-      setRetDamageId('');
+      setRetDamageId('');setRetRemedy('replacement');setQuery('');setRemedy('');setFilter('');setReviewId(res.id);
+      if(formRef.current) formRef.current.open=false;
       setMsg(t("Return Case #{} submitted.", res.id));
-      loadAll();
+      await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -258,15 +262,14 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
         token,
         body: JSON.stringify({
           decision,
-          reason: supDecisionReason || `${decision}d by supplier`,
+          reason: supDecisionReason || (decision==='approve'?'Approved by supplier':'Rejected by supplier'),
           remedy: decision === 'approve' ? supDecisionRemedy : undefined,
         }),
       });
-      setReviewId(null);
-      setMsg(t("Return #{} {}d.", caseId, decision));
-      loadAll();
+      setMsg(t(decision==='approve'?'Return #{} approved.':'Return #{} rejected.',caseId));
+      await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -279,9 +282,9 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
         token,
       });
       setMsg(t("Handover recorded for Return #{}.", caseId));
-      loadAll();
+      await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }
   }
 
@@ -296,26 +299,31 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
         token,
         body: JSON.stringify({ method,reference:method?'REF-'+caseId+'-'+method:(settlementRefs[caseId] || '').trim() }),
       });
-      setMsg(t("Settlement recorded for Return #{}.", caseId));
-      loadAll();
+      setMsg(t(method?'Refund recorded for return #{}.':"Settlement recorded for Return #{}.", caseId));
+      await loadAll();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(t(e.message));
     }finally{setRefunding(false)}
   }
+
+  useEffect(()=>{
+    if(err)document.getElementById('case-error')?.scrollIntoView({block:'nearest'});
+  },[err]);
 
   const selectedCompOrder = orders.find((o) => String(o.id) === compOrderId);
 
   function selectComplaint(row:any){
     setReplyText('');setDecisionReason('');setAdminResolution('');
-    setComplaint(row);setCompLookupId(String(row.complaint_id));
-    requestAnimationFrame(()=>document.getElementById('complaint-detail')?.scrollIntoView({block:'nearest'}));
+    setComplaint(row);
+    requestAnimationFrame(()=>document.getElementById('complaint-detail')?.previousElementSibling?.scrollIntoView({block:'start'}));
   }
   function resetReview(){
-    setReviewId(null);setComplaint(null);setCompLookupId('');
+    setReviewId(null);setComplaint(null);setMsg(null);
   }
   const list=returns?returnsList:complaintsList;
   const next=(row:any)=>{
     if(returns){
+      if(row.adjustable_invoice)return 'Adjust invoice for this return';
       if(row.status==='pending')return role==='supplier'?'Review return':'Awaiting supplier';
       if(row.status==='approved')return role==='retailer'?'Record Handover':'Awaiting handover';
       if(row.status==='handed_over')return role==='retailer'?(row.remedy==='refund'?'Receive refund':'Record Settlement'):'Awaiting settlement';
@@ -326,20 +334,21 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
     if(row.replies?.length)return role==='retailer'?'Review reply':'Awaiting retailer';
     return role==='supplier'?'Reply':'Awaiting supplier';
   };
-  const action=(r:any)=>['Review return','Record Handover','Record Settlement','Receive refund','Resolve','Review reply','Reply'].includes(next(r));
+  const action=(r:any)=>['Adjust invoice for this return','Review return','Record Handover','Record Settlement','Receive refund','Resolve','Review reply','Reply'].includes(next(r));
+  const effectiveRemedy=(r:any)=>['pending','rejected'].includes(r.status)?r.requested_remedy:r.remedy||r.requested_remedy;
   const filterBy=(r:any,key:string)=>key==='action'?action(r):!key||r.status===key;
   const keys=returns?['','action','pending','approved','handed_over','completed','rejected']:['','action','open','escalated','resolved'];
-  const visible=list.filter(r=>filterBy(r,filter) && (!remedy||(r.remedy||r.requested_remedy)===remedy) &&
-    matches(query,'#'+(r.id??r.complaint_id),'#'+r.order_id,r.description,r.reason,r.product_name,r.reference,
+  const visible=list.filter(r=>filterBy(r,filter) && (!remedy||effectiveRemedy(r)===remedy) &&
+    matches(query,code(r.order_id),label(r.status),label(effectiveRemedy(r)),'#'+(r.id??r.complaint_id),'#'+r.order_id,r.description,r.reason,r.product_name,r.reference,
       r.decision_reason,r.receipt_id,r.replies?.map((v:any)=>v.message).join(' ')))
     .sort((a,b)=>sort==='action'?Number(action(b))-Number(action(a)):sort==='qty'?b.quantity-a.quantity:
       sort==='replies'?b.replies.length-a.replies.length:((a.id??a.complaint_id)-(b.id??b.complaint_id))*(sort==='old'?1:-1));
   const receipt=receiptOptions.find(r=>String(r.receipt_id)===retReceiptId);
   return (
-    <div className="service-workspace desk space-y-4">
-      <Worklist title={returns?'Returns':'Complaints'} hint={returns?'Search case, order, receipt or product':'Search complaint, order or message'}
+    <div className="service-workspace desk case-desk space-y-4">
+      <Worklist empty={!list.length} title={returns?'Returns':'Complaints'} hint={returns?'Search case, order, receipt or product':'Search complaint, order or message'}
         query={query} search={v=>{resetReview();setQuery(v);}} refresh={loadAll} filter={filter} choose={v=>{resetReview();setFilter(v);}}
-        filters={keys.map(key=>[key,key==='action'?'Needs action':key||'All',list.filter(r=>filterBy(r,key)).length])}
+        filters={keys.filter(key=>!key||key===filter||list.some(r=>filterBy(r,key))).map(key=>[key,key==='action'?'Needs action':key?label(key):'All',list.filter(r=>filterBy(r,key)).length])}
         sort={sort} order={setSort} sorts={[['new','Newest first'],['old','Oldest first'],['action','Needs action first'],
           returns?['qty','Highest quantity']:['replies','Most replies']]}
         rows={visible.map(r=>returns?{Case:r.id,Order:r.order_id,Receipt:r.receipt_id,Product:r.product_name,
@@ -349,30 +358,20 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
           Replies:r.replies?.length,Latest_reply:r.replies?.at(-1)?.message,Status:r.status,Next:next(r)})}>
         {returns && <select aria-label={t('Filter remedy')} value={remedy} onChange={e=>{resetReview();setRemedy(e.target.value);}}>
           <option value="">{t('All remedies')}</option>
-          {['replacement','refund','credit_note'].map(v=><option key={v} value={v}>{t(v)}</option>)}
+          {['replacement','refund','credit_note'].map(v=><option key={v} value={v}>{label(v)}</option>)}
         </select>}
       </Worklist>
-      {err && <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
-      {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
+      {err && <div id="case-error" role="alert" className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
+      {msg && <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
-      <div>
-        {!returns && <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-          <div className="flex items-center gap-2.5">
-            <span className="p-2 rounded-lg bg-amber-100 text-amber-800">
-              <MessageSquareWarning size={17} />
-            </span>
-            <h3 className="font-semibold text-slate-900 text-sm">
-              {t("Complaints & Disputes (")}{complaintsList.length})
-            </h3>
-          </div>
-
-          {role === 'retailer' && (
-            <details className="case-new"><summary>{t('Open Complaint')}</summary><form onSubmit={openComplaint} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="font-semibold text-slate-800">{t("Open Complaint")}</div>
+      {!casesReady && !err && <p role="status">{t('Loading…')}</p>}
+      {!returns && <>
+          {role === 'retailer' && casesReady && (
+            <details ref={formRef} className="case-new"><summary>{t('Open Complaint')}</summary><form onSubmit={e=>{e.preventDefault();void save(()=>openComplaint(e))}} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
               <div className="grid grid-cols-2 gap-2">
                 <select
                   required
-                  value={compOrderId}
+                  aria-label={t('Order')} value={compOrderId}
                   onChange={(e) => {
                     setCompOrderId(e.target.value);selectMissing('');
                     setCompLineId('');
@@ -386,7 +385,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                   ))}
                 </select>
                 <select
-                  value={compLineId}
+                  aria-label={t('Product')} value={compLineId}
                   onChange={(e) => setCompLineId(e.target.value)}
                   className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                 >
@@ -415,83 +414,34 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                 rows={3}
                 required
                 placeholder={t("Describe missing items, damage, price issue, or delay...")}
-                value={compDesc}
+                aria-label={t('Complaint details')} value={compDesc}
                 onChange={(e) => setCompDesc(e.target.value)}
                 className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
               />
-              <button type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold">
+              <button disabled={saving} type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold">
                 <Send size={13} />
                 {t("Submit Complaint")}
               </button>
             </form></details>
           )}
-
-          {/* Clickable Complaint List */}
-          <div className="space-y-2 max-h-96 overflow-auto">
-            {visible.map((c) => (
-              <button type="button"
-                key={c.complaint_id}
-                onClick={() => selectComplaint(c)}
-                className={`case-row w-full text-left p-3 rounded-xl border cursor-pointer flex justify-between items-start gap-2 text-xs transition ${
-                  complaint?.complaint_id === c.complaint_id
-                    ? 'border-emerald-600 bg-emerald-50/50 ring-1 ring-emerald-500/30'
-                    : 'border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <div className="min-w-0 pr-2 space-y-0.5">
-                  <div className="font-semibold text-slate-900">
-                    {t("Complaint #")}{c.complaint_id} <span className="text-slate-500 font-normal"> · {code(c.order_id)}</span>
+        <div className="case-list">
+          {visible.map(c=>{
+            const expanded=complaint?.complaint_id===c.complaint_id;
+            return <article key={c.complaint_id}>
+              <CaseRow row={c} expanded={expanded} next={next(c)} actionable={action(c)}
+                toggle={()=>expanded?resetReview():selectComplaint(c)} />
+              {expanded && <div id="complaint-detail" className="case-body space-y-3">
+                <div className="space-y-3">
+                  <div className="case-links"><OrderLink id={c.order_id}>{code(c.order_id)} · {t('Order details')}</OrderLink>
+                    {!!c.order_line_id && <span>{t('Line #')}{c.order_line_id}</span>}
                   </div>
-                  <div className="text-slate-600 truncate">{c.description}</div>
-                  <small>{c.created_at?.slice(0,10)} · {t('{} replies',c.replies?.length??0)} · {t(next(c))}</small>
-                </div>
-                <span className={`px-2 py-0.5 rounded-full font-semibold whitespace-nowrap ${caseBadge(c.status)}`}>
-                  {t(c.status)}
-                </span>
-              </button>
-            ))}
-            {casesReady && visible.length === 0 && (
-              <div className="queue-empty">
-                {t(list.length?"No matching cases":"No complaints found for this account.")}
-              </div>
-            )}
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              fetchComplaint();
-            }}
-            className="flex gap-2"
-          >
-            <input
-              required
-              type="number"
-              min={1} placeholder={t("Enter complaint ID")} aria-label={t("Enter complaint ID")}
-              value={compLookupId}
-              onChange={(e) => setCompLookupId(e.target.value)}
-              className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs"
-            />
-            <button type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg">
-              <Search size={13} />
-              {t("Load")}
-            </button>
-          </form>
-
-          {complaint && (
-            <div id="complaint-detail" className="space-y-3 text-xs">
-              <div className="bg-slate-50 p-3 rounded border border-slate-200 space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="font-semibold text-sm text-slate-900"> {t("Complaint #")}{complaint.complaint_id} (<OrderLink id={complaint.order_id}/>
-                    {complaint.order_line_id ? `, Line #${complaint.order_line_id}` : ''})
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-200 font-medium">{t(complaint.status)}</span>
-                </div>
-                <div className="text-slate-700">{complaint.description}</div>
+                  <p className="case-description">{complaint.description}</p>
                 <QuantityReview status={complaint.status} reviewing={setReviewCase} key={complaint.complaint_id} token={token} id={complaint.complaint_id} role={role} refresh={loadAll}/>
+                  {role==='retailer' && <details className="case-related">
+                    <summary>{t('Need to return received goods?')}</summary>
                 <p className="case-next">{t('Missing goods need inspection. For received goods, request a return for a refund, credit or replacement.')}</p>
-                {role==='retailer'&&<button className="service-secondary" onClick={()=>startReturn(String(complaint.order_id))}>{t('Create Return Request')}</button>}
-
+                <button className="service-secondary" onClick={()=>startReturn(String(complaint.order_id))}>{t('Create Return Request')}</button>
+                  </details>}
                 {(complaint.replies || []).length > 0 && (
                   <div className="pt-2 border-t border-slate-200 space-y-1">
                     <div className="font-semibold text-slate-600">{t("Supplier Replies:")}</div>
@@ -508,7 +458,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                     <div className="font-semibold text-slate-600">{t("Decisions:")}</div>
                     {complaint.decisions.map((d: any, idx: number) => (
                       <div key={idx} className="p-1.5 bg-white rounded border border-slate-200">
-                        <span className="font-medium capitalize">{d.actor_role}:</span> {t(d.status)} — {d.reason}
+                        <span className="font-medium capitalize">{t(d.actor_role)}:</span> {label(d.status)} — {d.reason}
                       </div>
                     ))}
                   </div>
@@ -516,36 +466,36 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
               </div>
 
               {role === 'supplier' && complaint.status === 'open' && (
-                <form onSubmit={postReply} className="flex gap-2">
+                <form onSubmit={e=>{e.preventDefault();void save(()=>postReply(e))}} className="flex gap-2">
                   <input
                     required
-                    value={replyText}
+                    aria-label={t('Reply to retailer...')} value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder={t("Reply to retailer...")}
                     className="flex-1 px-2 py-1.5 border rounded"
                   />
-                  <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded"> {t("Send Reply")} </button>
+                  <button disabled={saving} type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded"> {t("Send Reply")} </button>
                 </form>
               )}
 
               {role === 'retailer' && complaint.status === 'open' && (
                 <div className="space-y-2">
                   <input
-                    value={decisionReason}
+                    aria-label={t('Reason for resolution or escalation')} value={decisionReason}
                     onChange={(e) => setDecisionReason(e.target.value)}
                     placeholder={t("Reason for resolution or escalation")}
                     className="w-full px-2 py-1.5 border rounded"
                   />
                   <div className="flex gap-2">
                     <button
-                      onClick={() => retailerDecision('resolved')}
+                      disabled={saving} onClick={()=>void save(()=>retailerDecision('resolved'))}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
                     >
                       <CheckCircle2 size={13} />
                       {t("Mark Resolved")}
                     </button>
                     <button
-                      onClick={() => retailerDecision('escalated')}
+                      disabled={saving} onClick={()=>void save(()=>retailerDecision('escalated'))}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold"
                     >
                       <AlertTriangle size={13} />
@@ -556,41 +506,31 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
               )}
 
               {role === 'admin' && reviewCase!==complaint.complaint_id && complaint.status === 'escalated' && (
-                <form onSubmit={adminResolve} className="flex gap-2">
+                <form onSubmit={e=>{e.preventDefault();void save(()=>adminResolve(e))}} className="flex gap-2">
                   <input
                     required
-                    value={adminResolution}
+                    aria-label={t('Admin resolution reason...')} value={adminResolution}
                     onChange={(e) => setAdminResolution(e.target.value)}
                     placeholder={t("Admin resolution reason...")}
                     className="flex-1 px-2 py-1.5 border rounded"
                   />
-                  <button type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded"> {t("Resolve")} </button>
+                  <button disabled={saving} type="submit" className="px-3 py-1.5 bg-emerald-600 text-white rounded"> {t("Resolve")} </button>
                 </form>
               )}
-            </div>
-          )}
-        </div>}
-
-        {returns && role !== 'admin' && (
-          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span className="p-2 rounded-lg bg-sky-100 text-sky-800">
-                <RotateCcw size={17} />
-              </span>
-              <h3 className="font-semibold text-slate-900 text-sm">
-                {t("Returns & Replacements (")}{returnsList.length})
-              </h3>
-            </div>
-
-            {role === 'retailer' && (
-              <details open={!!orderRef} className="case-new"><summary>{t('Create Return Request')}</summary><form onSubmit={createReturn} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="font-semibold text-slate-800">{t("Create Return Request")}</div>
+              </div>}
+            </article>
+          })}
+        </div>
+      </>}
+      {returns && role!=='admin' && <>
+            {role === 'retailer' && casesReady && (
+              <details ref={formRef} open={!!orderRef} className="case-new"><summary>{t('Create Return Request')}</summary><form onSubmit={e=>{e.preventDefault();void save(()=>createReturn(e))}} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 {orderRef&&!receiptOptions.some(r=>String(r.order_id)===orderRef)&&
                   <p className="case-next">{t('No returnable goods for this order. Check delivery or contact the supplier.')}</p>}
-                {receiptOptions.length > 0 && (
+                {receiptOptions.some(r=>!orderRef||String(r.order_id)===orderRef) && <>
                   <select
                     required aria-label={t("Choose receipt")} value={retReceiptId}
-                    onChange={(e) => {setRetReceiptId(e.target.value);setRetQty("1");}}
+                    onChange={(e) => {setRetReceiptId(e.target.value);setRetQty("1");setRetDamageId('');}}
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   >
                     <option value="">{t("Select a received delivery receipt...")}</option>
@@ -598,7 +538,6 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                       <option key={rc.receipt_id} value={rc.receipt_id}> {t("Receipt #")}{rc.receipt_id} {t("• Order #")}{rc.order_id} · {rc.product_name} · {t("{} remaining",rc.remaining)} </option>
                     ))}
                   </select>
-                )}
                 {receipt && <p className="desk-tag">{receipt.product_name} · {t('{} of {} units available to return',receipt.remaining,receipt.units)}</p>}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -608,7 +547,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                       type="number"
                       min={1}
                       placeholder={t("Qty (units)")}
-                      max={receipt?.remaining} value={retQty}
+                      max={receipt?.remaining} aria-label={t('Qty (units)')} value={retQty}
                       onChange={(e) => setRetQty(e.target.value)}
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                     />
@@ -618,7 +557,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                     <input
                       type="number"
                       placeholder={t("Damage ID (opt)")}
-                      value={retDamageId}
+                      aria-label={t('Damage ID (opt)')} value={retDamageId}
                       onChange={(e) => setRetDamageId(e.target.value)}
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                     />
@@ -628,66 +567,58 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                   <input
                     required
                     placeholder={t("Reason for return")}
-                    value={retReason}
+                    aria-label={t('Reason for return')} value={retReason}
                     onChange={(e) => setRetReason(e.target.value)}
                     className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   />
                   <select
-                    value={retRemedy}
+                    aria-label={t('Requested remedy')} value={retRemedy}
                     onChange={(e) => setRetRemedy(e.target.value)}
                     className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="replacement">{t("replacement")}</option>
-                    <option value="refund">{t("refund")}</option>
-                    <option value="credit_note">{t("credit_note")}</option>
+                    <option value="replacement">{label('replacement')}</option>
+                    <option value="refund">{label('refund')}</option>
+                    <option value="credit_note">{label('credit_note')}</option>
                   </select>
                 </div>
-                <button type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold">
+                <button disabled={saving} type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold">
                   <Send size={13} />
                   {t("Submit Return")}
                 </button>
+              </>}
+                {!orderRef&&!receiptOptions.length&&<p>{t('No received items available to return.')}</p>}
               </form></details>
             )}
-
-            <div className="space-y-2.5  overflow-auto">
-              {visible.map((r) => (
-                <div key={r.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
-                  <div className="flex justify-between items-center font-semibold text-slate-900">
-                    <span> {t("Case #")}{r.id} <span className="text-slate-500 font-normal"> · <OrderLink id={r.order_id}/> {t("• Receipt #")}{r.receipt_id} {t("• Qty:")} {r.quantity} {t("units")}</span></span>
-                    <span className={`px-2 py-0.5 rounded-full font-semibold ${caseBadge(r.status)}`}>{t(r.status)}</span>
-                  </div>
-                  <strong>{r.product_name}</strong>
-                  {r.adjusted&&<strong> · {t('Invoice adjusted')}</strong>}
-                  {r.adjustable_invoice&&<button className="service-secondary" disabled={adjusting} onClick={async()=>{
-                    setAdjusting(true);setErr(null);
-                    try{
-                      await applyInvoiceAdjustment(token,r.adjustable_invoice,r.id);
-                      setMsg(t('Invoice adjusted'));await loadAll();
-                    }catch(e:any){setErr(t(e.message))}finally{setAdjusting(false)}
-                  }}>{t('Adjust invoice for this return')}</button>}
-                  <p className="case-next">{t('Next step')} · {t(next(r))}</p>
-                  <div className="text-slate-600"> {t("Reason:")} {r.reason} {t("• Requested:")} <strong>{t(r.requested_remedy)}</strong> {r.status !== 'pending' && <>{t("• Remedy:")} <strong>{t(r.remedy)}</strong></>}
-                  </div>
-                  {r.decision_reason && (
-                    <div className="text-slate-600">{t("Supplier Note:")} {r.decision_reason}</div>
-                  )}
+        <div className="case-list">
+          {visible.map(r=>{
+            const expanded=reviewId===r.id;
+            return <article key={r.id}>
+              <CaseRow row={r} isReturn expanded={expanded} next={next(r)} actionable={action(r)}
+                toggle={()=>{
+                  setReviewId(expanded?null:r.id);
+                  setMsg(null);
+                  if(!expanded)requestAnimationFrame(()=>document.getElementById('return-detail')?.previousElementSibling?.scrollIntoView({block:'start'}));
+                  setSupDecisionReason('');
+                  setSupDecisionRemedy(r.requested_remedy||'replacement');
+                }}/>
+              {expanded && <div id="return-detail" className="case-body space-y-3">
+                <div className="case-links"><OrderLink id={r.order_id}>{code(r.order_id)} · {t('Order details')}</OrderLink>
+                  <span>{t('Receipt #')}{r.receipt_id}</span>
+                  {(r.adjusted||r.adjustable_invoice)&&<OrderLink invoice id={r.order_id}>{t('View invoice')}</OrderLink>}</div>
+                <dl className="case-facts">
+                  <div><dt>{t('Reason for return')}</dt><dd>{r.reason || '—'}</dd></div>
+                  <div><dt>{t('Requested remedy')}</dt><dd>{label(r.requested_remedy)}</dd></div>
+                  {r.remedy && !['pending','rejected'].includes(r.status) && <div><dt>{t('Approved remedy')}</dt><dd>{label(r.remedy)}</dd></div>}
+                  {r.decision_reason && <div><dt>{t('Decision reason')}</dt><dd>{['Approved by supplier','Rejected by supplier'].includes(r.decision_reason)?t(r.decision_reason):r.decision_reason}</dd></div>}
+                </dl>
                   {r.reference && (
                     <div className="text-emerald-700 font-medium">{r.remedy==='refund'?t('Refund reference'):t('Reported settlement reference')}: {r.reference}
                       {r.refund_method&&<p>{Number(r.refund_amount)>0?
-                        t('Refunded')+' · '+r.refund_method+' · ৳'+Number(r.refund_amount).toFixed(2):t('Applied to balance due')}</p>}
+                        t('Refunded')+' · '+r.refund_method+' · '+money(r.refund_amount,lang==='bn'):t('Applied to balance due')}</p>}
                     </div>
                   )}
                   {role === 'supplier' && r.status === 'pending' && (
                     <div className="space-y-3">
-                      <button className="service-secondary" aria-expanded={reviewId === r.id}
-                        onClick={() => {
-                          setReviewId(reviewId === r.id ? null : r.id);
-                          setSupDecisionReason('');
-                          setSupDecisionRemedy(r.requested_remedy || 'replacement');
-                        }}>
-                        {t(reviewId === r.id ? 'Close review' : 'Review return')}
-                      </button>
-                      {reviewId === r.id && <>
                         <div className="grid sm:grid-cols-2 gap-2 text-xs pb-2 border-b border-slate-100">
                           <input
                             aria-label={t("Decision reason")} placeholder={t("Decision reason")}
@@ -701,31 +632,30 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                             className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                           >
                             <option value="replacement">{t("Replacement")}</option>
-                            <option value="refund">{t("refund")}</option>
-                            <option value="credit_note">{t("credit_note")}</option>
+                            <option value="refund">{label('refund')}</option>
+                            <option value="credit_note">{label('credit_note')}</option>
                           </select>
                         </div>
                         <div className="flex gap-2">
                           <button
-                            onClick={() => supplierReturnDecision(r.id, 'approve')}
+                            disabled={saving} onClick={()=>void save(()=>supplierReturnDecision(r.id, 'approve'))}
                             className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
                           > {t("Approve")} </button>
                           <button
-                            onClick={() => supplierReturnDecision(r.id, 'reject')}
+                            disabled={saving} onClick={()=>void save(()=>supplierReturnDecision(r.id, 'reject'))}
                             className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold"
                           > {t("Reject")} </button>
                         </div>
-                      </>}
                     </div>
                   )}
                   {role === 'retailer' && r.status === 'approved' && (
                     <button
-                      onClick={() => recordHandover(r.id)}
+                      disabled={saving} onClick={()=>void save(()=>recordHandover(r.id))}
                       className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-semibold"
                     > {t("Record Handover")} </button>
                   )}
                   {role==='retailer'&&r.status==='handed_over'&&r.remedy==='refund'&&
-                    <form className="space-y-2 p-3 rounded-lg bg-white" onSubmit={e=>{
+                    <form className="refund-choice" onSubmit={e=>{
                       e.preventDefault();void recordSettlement(r.id,String(new FormData(e.currentTarget).get('method')));
                     }}>
                       <strong>{t('Refund')}</strong>
@@ -734,10 +664,10 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                         <option value="">{t('Choose refund method')}</option>
                         {['Cash','bKash','Nagad','Rocket','Visa','Mastercard'].map(m=><option key={m} value={m}>{t(m)}</option>)}
                       </select></label>
-                      <button className="service-secondary" disabled={refunding}>{t('Receive refund')}</button>
+                      <button className="desk-primary" disabled={refunding}>{t('Receive refund')}</button>
                     </form>}
                   {role === 'retailer' && r.status === 'handed_over' && r.remedy!=='refund' && (
-                    <div className="flex gap-2">
+                    <div className="grid gap-2">
                       <p className="text-sm">{t("After you receive the refund, credit or replacement, enter the number on the supplier’s receipt, credit note or payment message. Ask the supplier if you cannot find it.")}</p>
                       <input
                         aria-label={t("Return receipt or transaction number")} placeholder={t("Receipt or transaction number")}
@@ -748,22 +678,29 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                         className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white flex-1"
                       />
                       <button
-                        disabled={(settlementRefs[r.id]||"").trim().length<3} onClick={() => recordSettlement(r.id)}
+                        disabled={refunding||(settlementRefs[r.id]||"").trim().length<3} onClick={() => recordSettlement(r.id)}
                         className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold disabled:opacity-50"
                       > {t("Confirm received")} </button>
                     </div>
                   )}
-                </div>
-              ))}
-              {casesReady && visible.length === 0 && (
-                <div className="queue-empty">
-                  {t(list.length?"No matching cases":"No return cases.")}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+                  {r.adjusted&&<strong> · {t('Invoice adjusted')}</strong>}
+                  {r.adjustable_invoice&&<button className="service-secondary" disabled={adjusting} onClick={async()=>{
+                    setAdjusting(true);setErr(null);
+                    try{
+                      await applyInvoiceAdjustment(token,r.adjustable_invoice,r.id);
+                      setMsg(t('Invoice adjusted'));await loadAll();
+                    }catch(e:any){setErr(t(e.message))}finally{setAdjusting(false)}
+                  }}>{t('Adjust invoice for this return')}</button>}
+              </div>}
+            </article>
+          })}
+        </div>
+      </>}
+      {casesReady && !visible.length && !err && <div className="queue-empty">
+        {list.length?<><p>{t('No matching cases')}</p>
+          <button className="service-secondary" onClick={()=>{setFilter('');setQuery('');setRemedy('')}}>{t('Clear filters')}</button></>:
+          t(returns?'No return cases.':'No complaints found for this account.')}
+      </div>}
     </div>
   );
 }

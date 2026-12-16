@@ -10,7 +10,7 @@
 :where(.desk,.module-three,.finance) :where(p,small,td,th){overflow-wrap:anywhere}
 :where(.desk,.module-three,.finance) :where(table){border-collapse:collapse}
 :where(.desk,.module-three,.finance) tbody tr:hover{background:#eff4ea}
-:where(.desk,.module-three,.finance) :where([role=alert]){border-left:3px solid #ab442a;padding-inline-start:12px;color:#8f341e}
+:where(.desk,.module-three,.finance) :where([role=alert]){background:#fff1e7;border-radius:10px;padding:12px;color:#8f341e}
 :where(.desk,.module-three,.finance) :where([role=status]){color:var(--pine);font-weight:550}
 .recover-dialog{margin:auto;width:min(420px,94vw);max-height:90dvh;padding:24px;background:var(--paper);color:var(--pine);border:1px solid var(--line);border-radius:20px}
 .recover-dialog::backdrop{background:#0f392d75}
@@ -57,3 +57,47 @@
  :where(.desk,.finance,.module-three,.order-sheet) :where(input,textarea,select){font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Shared workspace controls, including the compact phone layout. */
+.workspace-layout, .notice-dialog, .profile-dialog {--control-height:42px;--quiet-ink:#476253;--action-fill:#edf4e7;caret-color:var(--forest)}
+.workspace-layout :is(button,summary,a,input,select,textarea):focus-visible,
+dialog :is(button,summary,a,input,select,textarea):focus-visible {
+  outline:3px solid #276444;outline-offset:3px;scroll-margin-block:88px;
+}
+.workspace-layout :is(input,textarea)::placeholder, dialog :is(input,textarea)::placeholder {color:#576c60;opacity:1}
+.workspace-content :is(.desk-heading h2,.admin-centre>h2,.service-workspace>div:first-child>h2,.module-three h2) {
+  color:var(--forest);font-size:clamp(23px,2.4vw,30px);font-weight:650;letter-spacing:-.025em;line-height:1.3;
+}
+html:lang(bn) .workspace-content :is(h2,h3,button,summary) {letter-spacing:normal;line-height:1.5}
+.workspace-content :is(.desk-heading button,.admin-tools button,.planner-tabs button,.service-secondary,.admin-task),
+.notice-dialog :is(button,select), .profile-dialog .desk-heading button {min-height:var(--control-height)}
+.workspace-content .admin-tools input,.notice-dialog .notice-filters input {min-height:42px;min-width:0}
+.workspace-content :is(.desk-filters button,.admin-task,.order-summary,.account-list button,.audit-row summary,.planner-tabs button) {cursor:pointer}
+.workspace-content .admin-card .admin-task:hover,.workspace-content .audit-row summary:hover,.workspace-content .order-summary:hover {background:var(--action-fill)}
+.workspace-content .admin-card .admin-task b[data-urgent=true] {background:#ffefbf;color:#79400e}
+.workspace-content .admin-card .audit-row summary {min-height:44px;align-items:center;overflow-wrap:anywhere}
+.admin-centre .admin-card.manage textarea {width:100%;margin-block:6px}
+.workspace-content .driver-route-select {display:block;width:100%;background:#fffefa;border:1px solid #bfcebb;border-radius:10px;min-height:44px;padding:8px}
+.workspace-content .driver-notices:empty {display:none}
+.workspace-content .pulse strong,.case-facts,.standing-balances dd,.module-three td,.stock-count {font-variant-numeric:tabular-nums}
+.standing-balances {display:flex;flex-wrap:wrap;gap:10px;margin-block:10px}
+.standing-balances>div {flex:1 1 115px}
+.standing-balances dt {font-size:14px;color:var(--quiet-ink)}
+.standing-balances dd {font-size:18px;font-weight:600;overflow-wrap:anywhere}
+.standing-balances dd[data-late=true] {color:#972913}
+.profile-dialog,.notice-dialog {max-height:88dvh;overscroll-behavior:contain}
+.notice-dialog header button,.notice-dialog .mark-notice,.profile-dialog .desk-heading button {min-width:42px;justify-content:center}
+.notice-dialog article button:first-child {padding:10px;line-height:1.5;min-width:0}
+.notice-dialog article[data-seen=true] b {font-weight:500;color:var(--quiet-ink)}
+.notice-dialog article[data-seen=false] b {font-weight:700;color:var(--forest)}
+.notice-dialog .notice-actions button:disabled {color:#59675d;cursor:default}
+.order-sheet #current-invoice {scroll-margin-top:80px}
+@media(max-width:720px){
+  .workspace-layout, .notice-dialog, .profile-dialog {--control-height:44px}
+  .workspace-content .dispatch .planner-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .workspace-content .dispatch .planner-tabs button {font-size:14px;white-space:normal;line-height:1.4;justify-content:center}
+  .workspace-content .dispatch .planner-tabs .manual-route {grid-column:1/-1;width:100%}
+  .workspace-content .desk-tools :is(input,select),.admin-tools :is(input,select),.notice-dialog :is(input,select) {font-size:16px}
+  .profile-dialog .desk-heading h3,.notice-dialog header h2 {min-width:0;overflow-wrap:anywhere}
+  .workspace-content .desk-heading>div {row-gap:6px}
+}

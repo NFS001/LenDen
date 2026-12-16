@@ -745,7 +745,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
             <h3>{t('Cash on delivery')}</h3>
             {routes.flatMap(r=>r.cash||[]).map(c=><OrderLink key={c.order} id={c.order}>{code(c.order)} · {t(c.label)}</OrderLink>)}
           </section>}
-          {routes && <><h3>{t("Selected route")}</h3>
+          {!!routes?.length && <><h3>{t("Selected route")}</h3>
             <div className="pulse">{['Assigned','Completed','Remaining'].map((label,i)=><div key={label}>{t(label)}<strong>{route || !routes.length ? [assignedStops,completedStops,assignedStops-completedStops][i] : '…'}</strong></div>)}</div></>}
           <div aria-live="polite" className="driver-notices">
             {routes?.filter(r=>r.unread).map(r=><button key={r.id} onClick={()=>viewNotice(r.id)}>
@@ -753,7 +753,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
             </button>)}
           </div>
           {routes && routes.length>1 && <label className="block">{t('My routes')}
-            <select value={driverData?.plan_id ?? ''} onChange={e=>viewNotice(Number(e.target.value))}>
+            <select className="driver-route-select" value={driverData?.plan_id ?? ''} onChange={e=>viewNotice(Number(e.target.value))}>
               {routes.map(r=><option key={r.id} value={r.id}>{r.date} · {r.area} · {t('{} stops',r.count)}</option>)}
             </select></label>}
           {driverData ? (
@@ -882,7 +882,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
               </div>
             </div>
           ) : (
-            <p className="text-sm text-slate-500">{t(routes?.length===0?"No routes yet. New assignments will appear here.":"Loading assigned deliveries...")}</p>
+            <p role="status" className="queue-empty">{t(routes?.length===0?"No routes yet. New assignments will appear here.":"Loading assigned deliveries...")}</p>
           )}
         </div>
       )}

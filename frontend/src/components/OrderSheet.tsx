@@ -9,8 +9,8 @@ import {X, ArrowUpRight} from 'lucide-react';
 import './orderSheet.css';
 
 type Row=Record<string,any>;
-export function OrderLink({id,children}:{id:number|string;children?:ReactNode}){
-  return <button type="button" className="order-link" onClick={e=>{e.stopPropagation();openSummary(id)}}>{children||code(id)} <ArrowUpRight size={14}/></button>
+export function OrderLink({id,children,invoice=false}:{id:number|string;invoice?:boolean;children?:ReactNode}){
+  return <button type="button" className="order-link" onClick={e=>{e.stopPropagation();openSummary(id,invoice)}}>{children||code(id)} <ArrowUpRight size={14}/></button>
 }
 
 export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:string,ref:string)=>void}){
@@ -23,10 +23,13 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
   const {lang,t}=useLocale();
   const bn=lang==='bn', driver=role==='driver', retailer=role==='retailer';
   const base=(driver?'/driver':'')+'/orders/'+id;
+  const jumpToBill=useRef(false);
   const request=useRef(crypto.randomUUID());
   useEffect(()=>{
     function show(e:Event){
-      request.current=crypto.randomUUID();select(String((e as CustomEvent).detail));say('');setRow(undefined);reload(x=>x+1);
+      const detail=(e as CustomEvent).detail;
+      jumpToBill.current=!!detail.invoice;
+      request.current=crypto.randomUUID();select(String(detail.id??detail));say('');setRow(undefined);reload(x=>x+1);
       dialog.current?.showModal();dialog.current?.scrollTo(0,0)
     }
     window.addEventListener('lenden-order',show);
@@ -50,6 +53,13 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     window.addEventListener('focus',update);
     return ()=>{active=false;clearInterval(interval);window.removeEventListener('focus',update)}
   },[base,id,token,version]);
+  useEffect(()=>{
+    if(!row || !jumpToBill.current)return;
+    jumpToBill.current=false;
+    const section=dialog.current?.querySelector<HTMLElement>('#current-invoice');
+    if(section){section.focus({preventScroll:true});section.scrollIntoView({block:'start'})}
+    else say(t('No invoice yet for this order.'));
+  },[row,t]);
   const sending=useRef(false);
   async function send(path:string,body:Row){
     if(sending.current)return;
@@ -93,7 +103,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
       if(row.delivery.receipt_state==='review')return next('Waiting for inspection');
       return retailer?null:next('Waiting for the shop to confirm delivery.');
     }
-    if(canCash)return <section className="next-guide"><button className="confirm" onClick={()=>document.getElementById('cash-record')?.scrollIntoView({block:'center'})}>{t(supplier?'Confirm cash handover':'Confirm cash')} ↓</button></section>;
+    if(canCash)return <section className="next-guide"><button className="confirm" onClick={()=>document.getElementById('cash-record')?.scrollIntoView({block:'center'})}>{t('Review cash details')} ↓</button></section>;
     if(retailer&&p?.phase==='balance')return next('Choose a payment method below.');
     if(inv&&Number(row.balance?.outstanding)===0&&!cash?.review&&(!supplier||!cash||cash.settled)){
       return <section className="next-guide complete-guide"><strong>✓ {t('Order complete')}</strong>
@@ -195,7 +205,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
           {!supplier&&<label><input type="checkbox" name="partial"/> {t('Partial cash payment')}</label>}
           <button disabled={busy} className="confirm">{t('Confirm cash')}</button></form>}
       </section>}
-      {inv && <section id="current-invoice">
+      {inv && <section id="current-invoice" tabIndex={-1} aria-label={t("Invoice")}>
         <h3>{t('Invoice')} · {inv.invoice_number}</h3>{Number(row.balance.outstanding)>0 && <p>{t('Payment deadline')} · {inv.due_date?date(inv.due_date):"—"}</p>}
         {inv.items.map((v:Row)=><div className="bill-row" key={v.id}><span>{bn&&row.products[v.product_id]?.bn||v.product_name} · {Number(v.received_units).toLocaleString(bn?"bn-BD":"en-BD")} {t('units')}
           <small className="block">{Number(v.discount_amount)>0&&<><del>{amount(v.list_pack_price)}</del> → </>}{amount(v.unit_pack_price)} / {v.pack_label}

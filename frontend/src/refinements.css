@@ -102,7 +102,8 @@
   .dock-layout .workspace-content {padding:16px 12px}
   .masthead:has(.mini-cart) .mast-actions {gap:4px}
   .masthead:has(.mini-cart) .language {padding:8px}
-  .masthead:has(.mini-cart) .language:last-child {font-size:0;gap:0}
+  .masthead .mast-actions .sign-out span {display:none}
+  .masthead .mast-actions .sign-out {justify-content:center;min-width:36px;min-height:36px}
   .workspace-content .aisles .aisle-tile {flex-basis:74px}
   .area-sales .mobile-filter {display:flex;width:100%;justify-content:center;margin:8px 0}
   .area-sales .advanced-filter[data-open=false] {display:none}
@@ -118,12 +119,12 @@
   .row-tools {justify-content:start}
   .driver-actions {display:grid}
   .driver-actions :is(a,button) {width:100%}
-  .service-workspace .dispatch .planner-tabs {display:flex;flex-wrap:wrap}
-  .planner-tabs button {flex:1 1 120px}
   .quick-stock[open] {max-height:90dvh}
 }
 @media(max-width:370px) {
-  .masthead:has(.mini-cart) .wordmark svg {display:none}
+  .masthead:has(.bell-launch) .wordmark svg {display:none}
+  .masthead:has(.bell-launch) .mast-actions {gap:4px}
+  .masthead .mast-actions .language[lang] svg {display:none}
   .workspace-content .pulse:not(.queues)>* {flex-basis:100%}
 }
 

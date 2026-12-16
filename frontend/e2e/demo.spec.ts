@@ -2,7 +2,7 @@ import { test, expect, type Page, type APIRequestContext } from '@playwright/tes
 
 test.skip(process.env.LENDEN_CATALOGUE==='market','Requires legacy fixture data');
 const password = process.env.LENDEN_DEMO_PASSWORD!;
-test.use({ baseURL: 'http://127.0.0.1:5194', channel: process.env.LENDEN_BROWSER });
+test.use({ baseURL: process.env.LENDEN_UI_URL || 'http://127.0.0.1:5194', channel: process.env.LENDEN_BROWSER });
 const button = (page: Page, name: string) => page.getByRole('button', {name, exact:true});
 
 test.beforeEach(async ({page}) => {
@@ -321,11 +321,11 @@ test('weighed sales and whole pieces on mobile', async ({page}) => {
   const potata = page.locator('.stock-line').filter({hasText:'Potata'});
   await expect(rice).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await potata.locator('input').fill('0.5');
+  await potata.getByLabel(/^Quantity/).fill('0.5');
   await expect(potata.getByRole('button',{name:'Sell'})).toBeDisabled();
   const before = parseFloat(await rice.locator('.stock-count').innerText());
   await rice.getByLabel('Display unit').selectOption('small');
-  await rice.locator('input').fill('250');
+  await rice.getByLabel(/^Quantity/).fill('250');
   await rice.getByRole('button',{name:'Sell'}).click();
   await expect(rice.locator('.stock-count')).toContainText((before-.25)+' kg');
   await page.getByRole('searchbox').fill('চাল');
@@ -499,13 +499,13 @@ test('supplier reviews one return at a time', async ({page}) => {
     json:[1,2].map(id=>({id,order_id:id,receipt_id:id,quantity:1,status:'pending',requested_remedy:'replacement'}))
   }));
   await button(page,'Complaints').click();
-  await expect(page.getByPlaceholder('Enter complaint ID')).toHaveValue('');
+  await expect(page.getByPlaceholder('Enter complaint ID')).toHaveCount(0);
   await button(page,'Returns').click();
   const reason = page.getByPlaceholder('Decision reason',{exact:true});
   await expect(reason).toHaveCount(0);
-  await button(page,'Review return').first().click();
+  await page.locator('.case-row').first().click();
   await reason.fill('First case only');
-  await button(page,'Review return').click();
+  await page.locator('.case-row').last().click();
   await expect(reason).toHaveValue('');
   await expect(page.getByLabel('Remedy',{exact:true})).toHaveCount(1);
 });
@@ -646,7 +646,7 @@ test('registration pin supports GPS, map clicks and pasted coordinates', async (
   const id=String(Date.now());
   for (const [key,value] of Object.entries({
     email:'pin'+id+'@example.com',password,business_name:'Sample Mart',owner_name:'Sample Owner',
-    area:'Dhaka',address:'Sample Road 1',phone:'017'+id.slice(-8),trade_license_no:'TL-'+id,
+    area:'Dhaka',address:'Sample Road 1',phone:'017'+id.slice(-8),
   })) await (key==='area' ? page.getByLabel('Confirm neighbourhood') : page.locator('#auth-'+key)).fill(value);
   const result=page.waitForResponse('**/auth/register');
   await page.locator('.registration-form [type=submit]').click();
@@ -744,7 +744,7 @@ test('driver registers by invitation, admin reviews and supplier applies an edit
   expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
   const driver=await browser.newPage({viewport:{width:390,height:844}});
   try {
-    await driver.goto('http://127.0.0.1:5194');
+    await driver.goto(process.env.LENDEN_UI_URL || 'http://127.0.0.1:5194');
     await button(driver,'Switch to English').click();
     await button(driver,'Driver login').click();
     await driver.locator('#auth-phone').fill('017'+id);
@@ -820,10 +820,16 @@ test('complaint search and CSV respect the current selection',async ({page})=>{
   expect(csv).toContain("'=Missing tea");
   expect(csv).not.toContain('Damaged rice');
   await button(page,'Returns').click();
-  await expect(page.getByRole('searchbox')).toHaveValue('');
+  await expect(page.getByText('No return cases.')).toBeVisible();
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
   await page.goBack();
   await expect(page.getByRole('heading',{name:'Complaints',exact:true})).toBeVisible();
 });
+
+async function openPurchase(page:Page,id:number){
+  await page.locator('[data-page=orders]').click();
+  await page.locator('.order-summary').filter({hasText:'ORD-'+String(id).padStart(5,'0')}).first().click();
+}
 
 test('simulated advance through witnessed delivery and invoice',async ({page,request})=>{
   test.setTimeout(70000);
@@ -839,8 +845,7 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
     request_id:crypto.randomUUID(),items:[{product_id:product.id,quantity:2}]}})).json())[0];
   const day=new Date(Date.now()+86400000*9).toISOString().slice(0,10);
   await login(page,'Retailer');
-  await button(page,'Credit ledger').click();
-  await page.getByLabel('Select order').selectOption(String(order.id));
+  await openPurchase(page,order.id);
   await page.getByLabel('Advance (BDT)').fill('50');
   await page.locator('.order-sheet').getByRole('button',{name:'Nagad'}).click();
   await page.getByPlaceholder('LD42').fill('LD42');
@@ -870,12 +875,11 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   await expect(page.getByText(/Inspection recorded/)).toBeVisible();
   await button(page,'Sign out').click();
   await login(page,'Retailer');
-  await button(page,'Credit ledger').click();
-  await page.getByLabel('Select order').selectOption(String(order.id));
-  await page.keyboard.press('Escape');
+  await openPurchase(page,order.id);
+  await page.locator('.order-sheet').getByText('Complete inspection').click();
   await page.getByLabel('Evidence').fill('All goods received');
   await button(page,'Confirm receipt and issue invoice').click();
-  await page.getByLabel('Select order').selectOption(String(order.id));
+  await openPurchase(page,order.id);
   await expect(page.locator('.order-sheet')).toContainText('Released');
   await page.getByLabel('Pay now (BDT)').fill('190');
   await page.locator('.order-sheet').getByRole('button',{name:'Nagad'}).click();
@@ -884,6 +888,7 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   await expect(page.locator('.order-sheet')).toContainText('৳0.00');
   await page.keyboard.press('Escape');
   await button(page,'Invoices & payments').click();
+  await page.getByRole('button',{name:/Payment history/}).click();
   await expect(page.locator('.module-three')).toContainText('INV-');
   await page.locator('.workspace-nav .avatar').click();
   await page.getByText('Privacy & Data Sharing',{exact:true}).click();
@@ -899,8 +904,8 @@ test('supplier sees aggregate demand map and finance navigation',async ({page})=
   await button(page,'Sales heatmap').click();
   await expect(page.locator('.sales-map .sales-pin')).toHaveCount(1);
   await expect(page.getByRole('combobox',{name:'Brand',exact:true})).toBeVisible();
-  await button(page,'Credit ledger').click();
-  await expect(page.getByLabel('Select order')).toBeVisible();
+  await page.locator('[data-page=finance]').click();
+  await expect(page.locator('.journal')).toBeVisible();
 });
 
 test('cash delivery with a simulated advance, profile and bilingual invoices',async ({page,request})=>{
@@ -923,8 +928,7 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   await page.locator('.profile-name').click();
   await expect(page.locator('.account-score')).toContainText('Credit standing');
   await page.keyboard.press('Escape');
-  await button(page,'Credit ledger').click();
-  await page.getByLabel('Select order').selectOption(String(order.id));
+  await openPurchase(page,order.id);
   const panel=page.locator('.order-sheet');
   await expect(panel.getByLabel('Advance (BDT)')).toHaveValue('48.00');
   await panel.getByRole('button',{name:'Nagad'}).click();
@@ -943,9 +947,9 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   await button(page,'Invoices & payments').click();
   await page.getByRole('button',{name:'ORD-'+String(order.id).padStart(5,'0')}).first().click();
   await panel.getByLabel('Cash paid (BDT)').fill('192');
-  await panel.getByRole('button',{name:'Confirm cash'}).click();
+  await panel.locator('#cash-record').getByRole('button',{name:'Confirm cash',exact:true}).click();
   await expect(panel).toContainText('Cash confirmed');
-  await panel.getByRole('button',{name:'Confirm complete delivery'}).click();
+  await panel.getByRole('button',{name:'Confirm delivery & add stock'}).click();
   await expect(panel).toContainText('Released');
   await expect(panel).toContainText('INV-');
   await expect(panel).not.toContainText(/demo|ডেমো|undefined|Invalid Date/i);
@@ -960,6 +964,7 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   }
   await page.keyboard.press('Escape');
   await button(page,'Invoices & payments').click();
+  await page.getByRole('button',{name:/Payment history/}).click();
   const line=page.locator('tr').filter({hasText:'ORD-'+String(order.id).padStart(5,'0')});
   await expect(line).toContainText('Paid');
   await line.getByRole('button',{name:'View details',exact:true}).click();
@@ -967,10 +972,10 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   await page.keyboard.press('Escape');
   await button(page,'Sign out').click();
   await login(page,'Supplier');
-  await button(page,'Credit ledger').click();
-  await page.getByLabel('Select order').selectOption(String(order.id));
+  await page.locator('[data-page=finance]').click();
+  await page.locator('.cash-desk .order-link').filter({hasText:'ORD-'+String(order.id).padStart(5,'0')}).first().click();
   await panel.getByLabel('Cash received (BDT)').fill('192');
-  await panel.getByRole('button',{name:'Confirm cash'}).click();
+  await panel.locator('#cash-record').getByRole('button',{name:'Confirm cash',exact:true}).click();
   await expect(panel).toContainText('Supplier received cash');
 });
 

@@ -5,22 +5,24 @@ import {useLocale} from '../locale';
 
 export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:string;reviewing:(id?:number)=>void;id:number;token:string;role:string;refresh:()=>void}){
   const {t,lang}=useLocale();
+  const [failed,fail]=useState(false);
   const [data,set]=useState<any>();
   const [error,say]=useState('');
   const [busy,setBusy]=useState(false);
   const path='/complaints/'+id;
   useEffect(()=>{
     let active=true;
-    const update=()=>apiRequest(path+'/quantity',{token}).then(d=>{if(active){set(d);reviewing(d.review?.state==="escalated"?id:undefined)}}).catch(()=>{});
+    const update=()=>apiRequest(path+'/quantity',{token}).then(d=>{if(active){fail(false);set(d);reviewing(d.review?.state==="escalated"?id:undefined)}}).catch(()=>{if(active)fail(true)});
     void update();
     const timer=setInterval(update,10000);
     return ()=>{active=false;clearInterval(timer)};
   },[path,token,reviewing,id]);
   const q=data?.review;
-  if(!data)return null;
+  if(failed)return <p role="alert">{t('Delivery proof unavailable. Retrying…')}</p>;
+  if(!data)return <p role="status">{t('Loading…')}</p>;
   const supplier=role==='supplier',admin=role==='admin',matched=q.expected===q.proof&&(q.units==null||q.proof===q.units);
-  return <div className="rounded-xl bg-amber-50 p-3 grid gap-2 text-sm">
-    <strong>{t('Delivery proof')} · {t(status)}</strong>
+  return <div className="case-proof">
+    <strong>{t('Delivery proof')}</strong>
     {data.route&&<p>{code(data.route,'DLV')} · {data.driver_name} {data.driver&&code(data.driver,'DRV')}</p>}
     {data.delivered_at&&<p>{new Date(data.delivered_at).toLocaleString(lang==='bn'?'bn-BD':'en-GB',{timeZone:'Asia/Dhaka'})}</p>}
     {data.otp_verified&&<p>✓ {t('Delivery code verified')}</p>}
