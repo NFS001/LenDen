@@ -27,6 +27,7 @@ interface Props {
   role: string;
   view: 'catalogue' | 'cart' | 'orders';
   openLedger: (id:number)=>void;
+  trackOrder: (id:number)=>void;
   navigate: (view: Props['view']) => void;
   onPackCount: (count: number) => void;
 }
@@ -46,8 +47,30 @@ interface CartItem {
   image_path?: string | null;
 }
 
-export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLedger, onPackCount }: Props) {
+export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLedger, trackOrder, onPackCount }: Props) {
   const { lang, t } = useLocale();
+  const [quantities,setQuantities]=useState<Record<number,number>>({});
+  const [regulars,setRegulars]=useState<any[]>([]);
+  const digits=(value:string|number)=>lang==='bn'?String(value).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[Number(d)]):String(value);
+  const localUnit=(label:string)=>lang==='bn'?digits((label||"").replace(/\b(packet|bottle|piece|pack|kg|ml|litre|g|box|sachet|bar|roll|carton|ply)s?\b/gi,(_,unit)=>t(unit.toLowerCase()))):label;
+  const dealLabel=(value:string)=>lang==='bn'?digits(value.replace(/^Save (.+)% on (\d+)\+ packs$/i,'$2 বা তার বেশি প্যাকে $1% ছাড়')):value;
+  useEffect(()=>{
+    if(view!=='catalogue'||role!=='retailer') return;
+    let live=true;
+    apiRequest('/retailer/orders?page=1&page_size=20',{token}).then(async data=>{
+      const counts=new Map<number,{count:number;date:string}>();
+      for(const order of data.items) {
+        if(order.group==='closed') continue;
+        for(const item of order.items) counts.set(item.product_id,{count:1+(counts.get(item.product_id)?.count||0),date:counts.get(item.product_id)?.date||order.created_at});
+      }
+      const rows=await Promise.all([...counts].sort((a,b)=>b[1].count-a[1].count).slice(0,4).map(async ([id,info])=>{
+        const product=await apiRequest('/catalogue/products/'+id,{token}).catch(()=>null);
+        return product && product.available_packs>=product.minimum_packs ? {...product,last:info.date}:null;
+      }));
+      if(live)setRegulars(rows.filter(Boolean));
+    }).catch(()=>{if(live)setRegulars([])});
+    return ()=>{live=false};
+  },[token,view,role]);
   const [offerIdx, setOfferIdx] = useState(0);
   const [offerPaused, setOfferPaused] = useState(false);
   const [highlightedProductId, setHighlightedProductId] = useState<number | null>(null);
@@ -61,7 +84,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
     const msLeft = Math.max(0, Date.parse(expiresAt) - now);
     const days = Math.floor(msLeft / 86400000);
     const hours = Math.floor((msLeft % 86400000) / 3600000);
-    const label = msLeft === 0 ? 'Ended' : days >= 1 ? `${days}d ${hours}h left` : `${Math.max(1, hours)}h left`;
+    const label = lang==='bn' ? (msLeft===0?'শেষ':digits('বাকি '+(days?days+' দিন ':'')+Math.max(days?0:1,hours)+' ঘণ্টা')) : msLeft === 0 ? 'Ended' : days >= 1 ? `${days}d ${hours}h left` : `${Math.max(1, hours)}h left`;
     const pct = Math.min(100, Math.max(8, Math.round((msLeft / (14 * 86400000)) * 100)));
     return { label, pct };
   }
@@ -305,6 +328,9 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
       setErr(e.message);
     }
   }
+  function discountedPackPrice(price:number,discount:number){
+    return Math.round(Math.round(price*100)*(10000-Math.round(discount*100))/10000)/100;
+  }
   function linePricing(row: CartItem) {
     const discount = Math.max(
       0,
@@ -312,7 +338,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
         .filter((o) => row.quantity >= o.minimum_packs)
         .map((o) => Number(o.percent_off)),
     );
-    const unitPrice = Math.round(Math.round((row.price||0)*100) * (10000-Math.round(discount*100)) / 10000) / 100;
+    const unitPrice = discountedPackPrice(row.price||0,discount);
     return { discount, unitPrice, total: unitPrice * row.quantity };
   }
   const subtotal = cart.reduce((sum, row) => sum + linePricing(row).total, 0);
@@ -402,11 +428,11 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
     }
   }
 
-  async function buyAgain() {
-    if (!selectedOrder) return;
+  async function buyAgain(order=selectedOrder) {
+    if (!order) return;
     try {
       const listings = await Promise.all(
-        selectedOrder.items.map(async (item: any) => ({
+        order.items.map(async (item: any) => ({
           item,
           product: await apiRequest("/catalogue/products/" + item.product_id, {
             token,
@@ -661,7 +687,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
       {currentSpotlight ? (() => {
         const { product: sp, offer: so } = currentSpotlight;
         const origPrice = Number(sp.price_per_pack);
-        const dealPrice = Math.round(origPrice * (100 - Number(so.percent_off))) / 100;
+        const dealPrice = discountedPackPrice(origPrice,Number(so.percent_off));
         const timing = offerTiming(so.expires_at);
         const posterSrc = offerPoster(sp.sku, sp.image_path);
         return (
@@ -669,7 +695,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
             className="offer-hero"
             role="button"
             tabIndex={0}
-            aria-label={`${lang === "bn" ? sp.name_bn || sp.name : sp.name} · ${so.percent_off}% ${t("off")}`}
+            aria-label={`${lang === "bn" ? localUnit(sp.name_bn || sp.name) : sp.name} · ${so.percent_off}% ${t("off")}`}
             onMouseEnter={() => setOfferPaused(true)}
             onMouseLeave={() => setOfferPaused(false)}
             onClick={() => jumpToOfferProduct(sp.id)}
@@ -686,16 +712,16 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#df782e] text-white text-xs font-bold shadow-xs">
                   <Tag size={12} />
-                  {Number(so.percent_off)}% {t("off")}
+                  {digits(Number(so.percent_off))}% {t("off")}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-white/15 text-[#fffae8] text-xs font-medium">
-                  {so.target_areas?.length ? t("Local offer")+" · " : ""}{so.minimum_packs}+ {t("packs")}
+                  {so.target_areas?.length ? t("Local offer")+" · " : ""}{digits(so.minimum_packs)}+ {t("packs")}
                 </span>
                 <span className="text-xs text-[#dbe7d8] font-mono">{so.code}</span>
               </div>
 
               <h1 className="text-lg sm:text-xl font-bold text-[#fffbed] tracking-tight mt-1">
-                {lang === "bn" ? sp.name_bn || sp.name : sp.name}
+                {lang === "bn" ? localUnit(sp.name_bn || sp.name) : sp.name}
               </h1>
 
               <div className="flex flex-wrap items-baseline gap-2">
@@ -762,7 +788,16 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
           </div>
         </section>
       )}
-      {loading && <p role="status">{t("Loading…")}</p>}
+      {role==='retailer' && regulars.length>0 && !search && !brand && !supplier && !category && !area && !availableOnly && page===1 && <section className="repeat-stock">
+        <h3>{t('Buy again')}</h3>
+        <div>{regulars.map(p=><button key={p.id} onClick={()=>{addProductToCart(p);navigate('cart')}}>
+          {p.image_path&&<img src={p.image_path} alt=""/>}
+          <strong>{lang==='bn'?localUnit(p.name_bn||p.name):p.name}</strong>
+          <small>{t('Last ordered')} · {new Date(p.last).toLocaleDateString(lang==='bn'?'bn-BD':'en-GB',{month:'short',day:'numeric'})}</small>
+          <span>+ {t('Reorder')} · {digits(p.minimum_packs)} {t('packs')}</span>
+        </button>)}</div>
+      </section>}
+      {loading && <p className="page-loading" role="status">{t("Loading…")}</p>}
       {!loading && !products.length && <p>{t("No matching products")}</p>}
       <div id="catalogue-results" className="shelf">
         {[...products]
@@ -771,16 +806,19 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
               Number(Boolean(b.image_path)) - Number(Boolean(a.image_path)),
           )
           .map((p) => {
-            const bestOffer = (p.offers || []).reduce(
-              (best: any, cur: any) =>
-                !best || Number(cur.percent_off) > Number(best.percent_off) ? cur : best,
-              null,
-            );
+            const remaining=p.available_packs-(cart.find(row=>row.product_id===p.id)?.quantity||0);
+            const minimum=remaining===p.available_packs?p.minimum_packs:1;
+            const chosen=Math.max(minimum,Math.min(remaining,quantities[p.id]??minimum));
+            const selectedPacks=p.available_packs-remaining+Math.min(remaining,chosen);
+            const bestOffer=(p.offers||[])
+              .filter((offer:any)=>offer.minimum_packs<=selectedPacks)
+              .reduce((best:any,offer:any)=>!best || Number(offer.percent_off)>Number(best.percent_off)?offer:best,null);
             const basePrice = Number(p.price_per_pack);
             const offerPrice = bestOffer
-              ? Math.round(basePrice * (100 - Number(bestOffer.percent_off))) / 100
+              ? discountedPackPrice(basePrice,Number(bestOffer.percent_off))
               : basePrice;
-            const timing = bestOffer ? offerTiming(bestOffer.expires_at) : null;
+            const timedOffer=bestOffer||p.offers?.[0];
+            const timing=timedOffer?offerTiming(timedOffer.expires_at):null;
             return (
               <article
                 id={`product-${p.id}`}
@@ -794,7 +832,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                     <img
                       loading="lazy"
                       src={p.image_path}
-                      alt={lang === "bn" ? p.name_bn || p.name : p.name}
+                      alt={lang === "bn" ? localUnit(p.name_bn || p.name) : p.name}
                     />
                   ) : (
                     <Package size={42} aria-hidden="true" />
@@ -802,13 +840,13 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                 </div>
                 <div className="product-info">
                   <small>{p.brand}</small>
-                  <h3>{lang === "bn" ? p.name_bn || p.name : p.name}</h3>
+                  <h3>{lang === "bn" ? localUnit(p.name_bn || p.name) : p.name}</h3>
                   <p>
-                    {p.pack_label} · {p.supplier}
+                    {localUnit(p.pack_label)} · {p.supplier}
                   </p>
                   {p.offers.map((o: any) => (
                     <small key={o.code} className="deal">
-                      {o.label} · {o.target_areas?.length ? t("Local offer")+" · " : ""}{o.minimum_packs}+ {t("packs")} · {Number(o.percent_off)}% {t("off")}
+                      {dealLabel(o.label)} · {o.target_areas?.length ? t("Local offer")+" · " : ""}{digits(o.minimum_packs)}+ {t("packs")} · {digits(Number(o.percent_off))}% {t("off")}
                     </small>
                   ))}
                   {timing?.label && (
@@ -832,19 +870,24 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                       <strong>{money(offerPrice)} <small>/ {t("pack")}</small></strong>
                       {bestOffer && <s>{money(basePrice)}</s>}
                     </div>
+                    {Number(p.units_per_pack)>1&&<p>{money(offerPrice/Number(p.units_per_pack))} / {t(p.selling_label||p.unit||'piece')}</p>}
                     {p.retail_price && <p className="retail-price">{t('Suggested retail')} · {money(Number(p.retail_price))} / {t(p.selling_label)}</p>}
-                    <p>{p.minimum_packs === 1 ? t("Minimum 1 pack") : t("Minimum {} packs", p.minimum_packs)}</p>
-                    <p>{p.available_packs === 1 ? t("1 pack available") : t("{} packs available", p.available_packs)}</p>
+                    <p>{p.minimum_packs === 1 ? t("Minimum 1 pack") : t("Minimum {} packs", digits(p.minimum_packs))}</p>
+                    <p>{p.available_packs === 1 ? t("1 pack available") : t("{} packs available", digits(p.available_packs))}</p>
                   </div>
                   {role === "retailer" && (
-                    <button
+                    <><div className="pick-packs">
+                      <button type="button" aria-label={t('Decrease packs')+' · '+p.name} disabled={chosen<=minimum} onClick={()=>setQuantities({...quantities,[p.id]:chosen-1})}>−</button>
+                      <span>{digits(chosen)} {t(chosen===1?'pack':'packs')}</span>
+                      <button type="button" aria-label={t('Increase packs')+' · '+p.name} disabled={chosen>=remaining} onClick={()=>setQuantities({...quantities,[p.id]:chosen+1})}>+</button>
+                    </div><button
                       className="add"
                       disabled={
                         p.available_packs < p.minimum_packs ||
                         (cart.find((row) => row.product_id === p.id)?.quantity ||
                           0) >= p.available_packs
                       }
-                      onClick={() => addProductToCart(p, 1)}
+                      onClick={() => {addProductToCart(p, chosen);setQuantities({...quantities,[p.id]:1})}}
                     >
                       <Plus size={15} />
                       {t(
@@ -852,7 +895,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                           ? "Unavailable"
                           : "Add to cart",
                       )}
-                    </button>
+                    </button></>
                   )}
                 </div>
               </article>
@@ -937,7 +980,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                                 )}
                                 <div className="min-w-0 flex-1">
                                   <div className="text-xs font-semibold text-slate-900">
-                                    {lang === "bn" ? c.labelBn || c.label : c.label}
+                                    {lang === "bn" ? localUnit(c.labelBn || c.label) : c.label}
                                   </div>
                                   <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
                                     <span>{money(unitPrice)} / {t("pack")}</span>
@@ -1065,7 +1108,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                           <div className="font-semibold text-slate-900 truncate">{prodName}</div>
                           {prod && (
                             <div className="text-[11px] text-slate-600 truncate">
-                              {prod.pack_label} · {prod.supplier}
+                              {localUnit(prod.pack_label)} · {prod.supplier}
                             </div>
                           )}
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -1113,7 +1156,8 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
               </button>)}
           </div>
           {loadingOrders && <p role="status">{t('Loading…')}</p>}
-          {!loadingOrders && !orders.length && !err && <p className="orders-empty">{t('No orders in this view.')}</p>}
+          {!loadingOrders && !orders.length && !err && <div className="orders-empty"><h3>{t(orderGroup?'No orders in this view.':'No orders yet')}</h3>
+          <p>{t('Browse products from your suppliers to place an order.')}</p><button className="language" onClick={()=>navigate('catalogue')}>{t('Browse catalogue')} →</button></div>}
           <div className="order-list">
               {orders.map((o) => {
                 const isSelected = selectedOrder?.id === o.id;
@@ -1144,6 +1188,12 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                       <strong className="order-price">{money(Number(o.status==='pending'?o.requested_total:o.confirmed_total))}</strong>
                       <ChevronRight size={18} aria-hidden="true"/>
                     </button>
+            {o.group!=='closed' && <div className="order-progress">
+              {['Placed','Accepted','On the way','Delivered'].map((step,i)=><span key={step} data-done={i<=(o.group==='delivered'?3:o.delivery_stage!=='not_dispatched'?2:o.group==='processing'?1:0)}>{t(step)}</span>)}
+            </div>}
+            <div className="row-tools"><button onClick={()=>openSummary(o.id)}>{t('View details')}</button>
+            {o.group==='processing' && <button onClick={()=>trackOrder(o.id)}>{t('Track delivery')}</button>}
+            {!isSelected && <button onClick={()=>buyAgain(o)}>{t('Buy again')}</button>}</div>
             {isSelected && (
               <div className="order-detail space-y-3">
                 <div className="flex flex-wrap justify-between items-center gap-3">
@@ -1152,7 +1202,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                     <OrderLink id={o.id}/> {o.expected_delivery && ' · '+t('Expected delivery')+' '+o.expected_delivery}
                   </span>
                   <button className="language" onClick={()=>openLedger(o.id)}>{t('Ledger & payments')}</button>
-                  <button className="language" onClick={buyAgain}>
+                  <button className="language" onClick={()=>buyAgain()}>
                     <RotateCcw size={15} />
                     {t("Buy again")}
                   </button>
@@ -1189,7 +1239,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                       <div className="flex justify-between items-center">
                         <span className="font-medium">
                           {" "}
-                          {it.product_name} · {it.pack_label} · {money(Number(it.unit_price))}
+                          {it.product_name} · {localUnit(it.pack_label)} · {money(Number(it.unit_price))}
                         </span>
                         {selectedOrder.status === "pending" && selectedOrder.allows_pending_edits ? (
                           <input

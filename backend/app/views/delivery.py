@@ -55,6 +55,7 @@ class DriverAllocatedLine(BaseModel):
 
 
 class DriverStopDetail(BaseModel):
+    cash_to_collect: str | None = None
     order_id: int
     sequence: int
     priority: bool

@@ -43,10 +43,12 @@ def save_entrance(data: EntrancePin, session: Database, retailer: Retailer):
 
 def describe(session, plan):
     response = result(plan)
-    names = dict(session.execute(select(Order.id, Business.name).join(
-        Business, Business.id == Order.retailer_id).where(Order.id.in_([stop.order_id for stop in plan.stops]))).all())
+    shops = {row.id: row for row in session.execute(select(Order.id, Business.name, Order.delivery_stage).join(
+        Business, Business.id == Order.retailer_id).where(Order.id.in_([stop.order_id for stop in plan.stops])))}
     for stop in response.stops:
-        stop.retailer_name = names.get(stop.order_id)
+        if shop := shops.get(stop.order_id):
+            stop.retailer_name = shop.name
+            stop.delivered = shop.delivery_stage == "delivered_in_inspection"
     return response
 
 

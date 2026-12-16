@@ -51,6 +51,7 @@ class StopResult(StopInput):
     packs: int
     sequence: int
     retailer_name: str | None = None
+    delivered: bool = False
 
 
 class PlanResult(PlanFields):

@@ -22,7 +22,7 @@ export function QuickStock({token}:{token:string}) {
   },[open]);
   return <>
     <button className="quick-scan" type="button" title={t('Quick stock')} aria-label={t('Quick stock')}
-      onClick={()=>{setItems([]);setOpen(true);void load()}}><ScanLine size={25}/></button>
+      onClick={()=>{setItems([]);setOpen(true);void load()}}><ScanLine size={22}/><span className="scan-text">{t("Scan")}</span></button>
     {open && <dialog ref={dialog} className="quick-stock" aria-label={t('Quick stock')} onClose={()=>setOpen(false)}>
       <button className="quick-close" aria-label={t('Close')} onClick={()=>dialog.current?.close()}><X size={19}/></button>
       {error && <p role="alert">{error}</p>}

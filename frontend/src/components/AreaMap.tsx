@@ -1,3 +1,4 @@
+import {useLocale} from '../locale';
 import {useEffect,useRef,useState} from 'react';
 import type {AreaDemandBucket} from '../api';
 import type {Map as LeafletMap} from 'leaflet';
@@ -11,6 +12,7 @@ function colour(n:number){
 type Props={areas:AreaDemandBucket[];selected:string;heat:boolean;setHeat:(on:boolean)=>void;onSelect:(row:AreaDemandBucket)=>void};
 
 export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
+  const {t}=useLocale();
   const host=useRef<HTMLDivElement>(null);
   const mapRef=useRef<LeafletMap|null>(null);
   const reset=useRef(()=>{});
@@ -84,11 +86,11 @@ export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
   if(!available)return <p>No mapped areas with enough sales yet.</p>;
   return <div className="sales-geo" data-heat={heat}>
     <div className="map-actions">
-      {['Heatmap','Markers'].map((label,i)=><button key={label} aria-pressed={heat===(i===0)} onClick={()=>setHeat(i===0)}>{label}</button>)}
-      <button onClick={()=>reset.current()}><LocateFixed size={16}/> Fit areas</button>
+      {['Heatmap','Markers'].map((label,i)=><button key={label} aria-pressed={heat===(i===0)} onClick={()=>setHeat(i===0)}>{t(label)}</button>)}
+      <button onClick={()=>reset.current()}><LocateFixed size={16}/> {t('Fit areas')}</button>
     </div>
     <div className="sales-map" aria-label="Area sales map" ref={host}/>
-    <div className="sales-key">Low {[.1,.3,.5,.7,1].map(n=><i key={n} style={{background:colour(n)}}/>)} High <span>Relative units sold · Area centres</span></div>
+    <div className="sales-key">{t('Low')} {[.1,.3,.5,.7,1].map(n=><i key={n} style={{background:colour(n)}}/>)} {t('High')} <span>{t('Relative units sold · Area centres')}</span></div>
     {offline && <small>Some map tiles are unavailable. You can still select an area below.</small>}
   </div>;
 }

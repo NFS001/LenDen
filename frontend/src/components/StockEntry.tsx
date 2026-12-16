@@ -160,7 +160,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
   return (
     <section className="stock-entry">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-slate-900">{t("Stock entry")}</h3>
+        {quick&&<h3 className="font-semibold text-slate-900">{t("Stock entry")}</h3>}
         <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 text-xs">
           <button
             type="button"
@@ -196,6 +196,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
           {camera ? t("Close camera") : t("Scan with camera")}
         </button>
         <input
+          autoFocus={quick || window.matchMedia('(pointer:fine)').matches}
           aria-label={t("Barcode")}
           placeholder={t("Barcode")}
           value={barcode}

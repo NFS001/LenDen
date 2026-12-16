@@ -1,3 +1,4 @@
+import {useLocale} from '../locale';
 import {LaunchOffer,CampaignReport,type CampaignProduct} from './Campaigns';
 import {SalesTrends,Presets} from './SalesTrends';
 import {range} from './salesDates';
@@ -39,10 +40,11 @@ function Filters({
   onApply: (nextFilters: DemandFilterOptions) => void;
   loading: boolean;
 }) {
+  const {t}=useLocale();
   return (
     <div className="flex flex-wrap items-end gap-2 text-xs">
       <label className="flex flex-col gap-1">
-        <span className="text-slate-600">Start date</span>
+        <span className="text-slate-600">{t('Start date')}</span>
         <input
           type="date"
           value={filters.start_date || ''}
@@ -51,7 +53,7 @@ function Filters({
         />
       </label>
       <label className="flex flex-col gap-1">
-        <span className="text-slate-600">End date</span>
+        <span className="text-slate-600">{t('End date')}</span>
         <input
           type="date"
           value={filters.end_date || ''}
@@ -60,22 +62,22 @@ function Filters({
         />
       </label>
       <label className="flex flex-col gap-1">
-        <span className="text-slate-600">Category</span>
+        <span className="text-slate-600">{t('Category')}</span>
         <select aria-label="Category" value={filters.category||''} onChange={e=>onChange({...filters,category:e.target.value})}>
-          <option value="">All categories</option>
+          <option value="">{t('All categories')}</option>
           {[...new Set(products.map(p=>p.category))].sort().map(v=><option key={v}>{v}</option>)}
         </select>
       </label>
-      <label className="grid gap-1">Product<select aria-label="Product" className="border p-2" value={filters.product_id||''} onChange={e=>onChange({...filters,product_id:e.target.value})}>
-        <option value="">All products</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-      <label className="grid gap-1">Brand<select aria-label="Brand" className="border p-2" value={filters.brand_id||''} onChange={e=>onChange({...filters,brand_id:e.target.value})}>
-        <option value="">All brands</option>{brands.filter(b=>products.some(p=>p.brand_id===b.id)).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <label className="grid gap-1">{t('Product')}<select aria-label="Product" className="border p-2" value={filters.product_id||''} onChange={e=>onChange({...filters,product_id:e.target.value})}>
+        <option value="">{t('All products')}</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <label className="grid gap-1">{t('Brand')}<select aria-label="Brand" className="border p-2" value={filters.brand_id||''} onChange={e=>onChange({...filters,brand_id:e.target.value})}>
+        <option value="">{t('All brands')}</option>{brands.filter(b=>products.some(p=>p.brand_id===b.id)).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
       <button
         onClick={() => onApply(filters)}
         disabled={loading}
         className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg disabled:opacity-50"
       >
-        {loading ? 'Loading...' : 'Apply filters'}
+        {t(loading ? 'Loading...' : 'Apply filters')}
       </button>
       <button
         onClick={() => {
@@ -92,6 +94,9 @@ function Filters({
 
 function SupplierDemand({ token }: { token: string }) {
   const [err, setErr] = useState<string | null>(null);
+  const {t}=useLocale();
+  const [advanced,setAdvanced]=useState(false);
+  const sheet=useRef<HTMLDialogElement>(null);
   const [filters, setFilters] = useState<DemandFilterOptions>(()=>range(30));
   const [applied, setApplied] = useState<DemandFilterOptions>(()=>range(30));
   const [products,setProducts]=useState<CampaignProduct[]>([]);
@@ -180,44 +185,57 @@ function SupplierDemand({ token }: { token: string }) {
   const visible=areas.filter(a=>!a.suppressed);
   const units=visible.reduce((n,a)=>n+(a.total_units_sold||0),0);
   const reporting=visible.reduce((n,a)=>n+(a.distinct_shop_count||0),0);
+  const [sheetOpen,setSheetOpen]=useState(false);
   const active=visible.find(a=>a.area===selected);
   const matches=areas.filter(a=>a.area.toLowerCase().includes(search.trim().toLowerCase()));
   const fmt=(n:number|null)=>n?.toLocaleString('en-BD')??'—';
-  return (
-    <div className="area-sales space-y-5">
-      <header><h2>Sales heatmap</h2><p>Retail sales of your products by neighbourhood · Bangladesh time</p></header>
-      <Presets onChange={dates=>{const next={...filters,...dates};setFilters(next);setApplied(next);void loadHeatmap(next)}}/>
-      <Filters products={products} brands={brands} filters={filters} onChange={setFilters}
-        onApply={next=>{setApplied(next);void loadHeatmap(next)}} loading={loading}/>
-      {err && <p role="alert">{err}</p>}
-      <div className="sales-overview">
-        <div>Units sold<b>{visible.length?fmt(units):'—'}</b></div>
-        <div>Top area<b>{visible[0]?.area||'—'}</b></div>
-        <div>Reporting shops<b>{visible.length?reporting:'—'}</b></div>
-        <div>Visible areas<b>{visible.length}</b></div>
-      </div>
-      {loading?<p role="status">Loading sales…</p>:areas.length===0?<p>No recorded sales match these filters.</p>:<>
-        <div className="demand-frame">
-          <AreaMap heat={heat} setHeat={setHeat} areas={areas} selected={selected} onSelect={openArea}/>
+  const areaDetails=(
           <aside aria-live="polite">
-            <small>Selected neighbourhood</small>
-            {!active?<p>Select an area to see sales.</p>:<>
+            <small>{t('Selected neighbourhood')}</small>
+            {!active?<p>{t('Select an area to see sales.')}</p>:<>
               <h3>{active.area}</h3>
-              <strong>{fmt(active.total_units_sold)} units sold</strong>
+              <strong>{fmt(active.total_units_sold)} {t('Units sold')}</strong>
+              {!!active.previous_units&&active.total_units_sold!=null && <p className="sales-change">{t('{}% vs previous period', ((active.total_units_sold/active.previous_units-1)*100).toFixed(1))}</p>}
               <dl>
-                <div><dt>Reporting shops</dt><dd>{active.distinct_shop_count}</dd></div>
-                <div><dt>Units per shop</dt><dd>{((active.total_units_sold||0)/(active.distinct_shop_count||1)).toFixed(1)}</dd></div>
-                <div><dt>Sales recorded</dt><dd>{fmt(active.movement_count)}</dd></div>
-                <div><dt>Share of visible sales</dt><dd>{units?((active.total_units_sold||0)*100/units).toFixed(1)+'%':'—'}</dd></div>
+                <div><dt>{t('Reporting shops')}</dt><dd>{active.distinct_shop_count}</dd></div>
+                <div><dt>{t('Units per shop')}</dt><dd>{((active.total_units_sold||0)/(active.distinct_shop_count||1)).toFixed(1)}</dd></div>
+                <div><dt>{t('Sales recorded')}</dt><dd>{fmt(active.movement_count)}</dd></div>
+                <div><dt>{t('Share of visible sales')}</dt><dd>{units?((active.total_units_sold||0)*100/units).toFixed(1)+'%':'—'}</dd></div>
               </dl>
               <LaunchOffer area={active.area} initial={applied.product_id} token={token} products={products}
                 refresh={async()=>setProducts(await allPages('/supplier/products',token))}/>
-              <h4>Products by units sold</h4>
+              <h4>{t('Products by units sold')}</h4>
               {areaLoading?<p>Loading products…</p>:areaProducts?.products.length?
                 <ol>{areaProducts.products.map(p=><li key={p.product_id}><span>{p.product_name}</span><b>{fmt(p.total_units_sold)}</b></li>)}</ol>
                 :<p>No product with enough reporting shops.</p>}
             </>}
           </aside>
+  );
+  return (
+    <div className="area-sales space-y-5">
+      <header><h2>{t('Sales heatmap')}</h2><p>{t('Retail sales of your products by neighbourhood · Bangladesh time')}</p></header>
+      <Presets onChange={dates=>{const next={...filters,...dates};setFilters(next);setApplied(next);void loadHeatmap(next)}}/>
+      <button className="language mobile-filter" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}>{t('Filters')} · {applied.start_date} – {applied.end_date}</button>
+      <div className="advanced-filter" data-open={advanced}><Filters products={products} brands={brands} filters={filters} onChange={setFilters}
+        onApply={next=>{setAdvanced(false);setApplied(next);void loadHeatmap(next)}} loading={loading}/></div>
+      {err && <p role="alert">{err}</p>}
+      <div className="sales-overview">
+        <div>{t('Units sold')}<b>{visible.length?fmt(units):'—'}</b></div>
+        <div>{t('Top area')}<b>{visible[0]?.area||'—'}</b></div>
+        <div>{t('Reporting shops')}<b>{visible.length?reporting:'—'}</b></div>
+        <div>{t('Visible areas')}<b>{visible.length}</b></div>
+      </div>
+      {loading?<p role="status">Loading sales…</p>:areas.length===0?<p>{t('No recorded sales match these filters.')}</p>:<>
+        <div className="demand-frame">
+          <AreaMap heat={heat} setHeat={setHeat} areas={areas} selected={selected} onSelect={area=>{
+            void openArea(area);
+            if(!area.suppressed&&matchMedia('(max-width:850px)').matches){setSheetOpen(true);sheet.current?.showModal()}
+          }}/>
+          <div className="inline-area">{!sheetOpen&&areaDetails}</div>
+          <dialog ref={sheet} className="area-sheet" onClose={()=>setSheetOpen(false)}>
+            <form method="dialog"><button className="language">{t('Close')}</button></form>
+            {sheetOpen&&areaDetails}
+          </dialog>
         </div>
         {active&&<SalesTrends products={products} active={active} areas={visible} filters={applied}/>}
         <section className="sales-ranks">

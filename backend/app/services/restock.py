@@ -12,8 +12,7 @@ from app.models.inventory import StockBalance, StockMovement
 from app.services.catalogue import visible_products
 
 
-def restock_candidates(session, retailer=None):
-    now = datetime.now(timezone.utc)
+def sales_window(now):
     cutoff = (now - timedelta(days=29)).replace(hour=0, minute=0, second=0, microsecond=0)
     sales = select(StockMovement.item_id,
                    func.sum(-StockMovement.quantity_change).label("units")).where(
@@ -21,6 +20,18 @@ def restock_candidates(session, retailer=None):
     ).group_by(StockMovement.item_id).subquery()
     first = select(StockMovement.item_id, func.min(StockMovement.recorded_at).label("started")
                    ).group_by(StockMovement.item_id).subquery()
+    return sales, first
+
+
+def observation_days(now, started):
+    if not started:
+        return 1
+    return max(1, min(30, (now.date() - started.astimezone(timezone.utc).date()).days + 1))
+
+
+def restock_candidates(session, retailer=None):
+    now = datetime.now(timezone.utc)
+    sales, first = sales_window(now)
     query = (visible_products().add_columns(StockBalance, sales.c.units, first.c.started)
         .join(StockBalance, cast(Product.id, String) == StockBalance.sku_id)
         .outerjoin(sales, sales.c.item_id == StockBalance.item_id)
@@ -34,8 +45,8 @@ def restock_candidates(session, retailer=None):
             shop.verified, ~shop.suspended, shop.role == "retailer", shop.registration_mode == registration_mode()
         )
     for product, balance, sold, started in session.execute(query):
-        days = min(30, (now.date() - started.astimezone(timezone.utc).date()).days + 1) if started else 1
-        rate = Decimal(sold or 0) / max(1, days)
+        days = observation_days(now, started)
+        rate = Decimal(sold or 0) / days
         scale = 1 if balance.unit == "piece" else 1000
         if balance.quantity > Decimal(ceil(rate * product.lead_time_days * scale)) / scale:
             continue

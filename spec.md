@@ -195,3 +195,20 @@ GET /supplier/analytics/campaigns/{offer_id} is restricted to the owning supplie
 - Inventory and the notification sweep share the same visible catalogue, 30-day sales window and lead-time calculation. Round pieces up to whole units and kilograms or litres up to 0.001. At or below the threshold, respect minimum packs, the 100,000 pack ceiling and supplier availability. Only the interactive budget view applies a retailer-entered budget. Expired recommendations leave the unread count. Refresh active pack counts without duplicate messages.
 - Vercel calls GET `/api/cron/reminders` daily at 18:05 UTC (00:05 Bangladesh time, subject to scheduling delay). Production requires a private `CRON_SECRET`. The endpoint rejects missing or incorrect credentials. Inbox activity retains its once-per-minute refresh and the standalone server retains its periodic worker.
 - For a separate development API set `LENDEN_LOCAL_API_ORIGIN` in the ignored frontend .env.local. A non-default explicit `LENDEN_API_ORIGIN` overrides it for isolated tests. Registration distinguishes an unreachable service from a server error.
+
+## Workspace revision (16 December 2026)
+
+This section supersedes the previous mobile horizontal navigation and always-expanded maintenance controls. Desktop uses a 215 px navigation column and a fluid main column from first login. Shared stock scanner styles must load even when inventory has never opened. At 850 px or less, retailer, supplier and admin use a fixed role-specific dock with More for profile and secondary pages. Keep the retailer cart reachable while scrolling. Enforce staff permissions on mobile and desktop.
+
+| Workflow | Required behaviour |
+| --- | --- |
+| Catalogue and orders | Single-row brand strip, compact categories, current offers, up to four recent repeat products and pack quantity controls. Repeat purchase requires cart review. Show meaningful empty states, status milestones and order actions. |
+| Stock | Collapsible barcode entry precedes search. Highlight low quantities. Reorder opens a review. GET /inventory/items returns nullable days_remaining, rounded to one decimal using current quantity times observation days divided by units sold over the rolling 30-day window. |
+| Verification | Separate trading access, phone, identity and document status. Group proprietor changes and staff permissions. Preserve proof and verification history. |
+| Invoices | Show outstanding balance, amounts due from today through six days ahead, and overdue amounts before today. Use Bangladesh dates, exclude settled amounts, retain receipts and bilingual downloads. |
+| Supplier | Filter pending, eligible, travelling and completed-today orders. Keep secondary product actions in a menu. Show ready, assigned and completed routes separately. Display capacity usage, shop map and approximate travel and service minutes. |
+| Driver | GET /driver/profile includes available. GET /driver/routes includes completed stop counts. Stop detail includes nullable cash_to_collect for unrecorded COD collections. Supplier route stops include delivered. Prioritize the next shop, navigation, cargo and proof. |
+| Analytics | Collapse advanced mobile filters. Map selection opens an area sheet with sales, reporting shops, previous period comparison where available and the area offer action. |
+| Admin | Show pending actions, a clear queue indicator, named account references and activity filtering. Existing authorization and audit scope apply. |
+
+The pack selector uses the selected quantity plus packs already in the cart for promotion eligibility. Compute the same rounded unit price in the banner, product card and checkout. A banner advertises its stated threshold. Cards without sufficient quantity show the regular price. Inventory-only staff may scan stock but must not see add-to-cart actions, repeat purchases or a cart shortcut. Test both languages and fresh desktop sessions before publication.

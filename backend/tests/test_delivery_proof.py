@@ -46,6 +46,8 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     accepted = client.put(base + "/proof", headers=driver, json=proof)
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["stage"] == "delivered_in_inspection"
+    assert client.get(plan_path, headers=supplier).json()["stops"][0]["delivered"] is True
+    assert client.get("/driver/routes", headers=driver).json()[0]["completed"] == 1
     assert accepted.json() == client.put(base + "/proof", headers=driver, json=proof).json()
     assert client.put(base + "/proof", headers=driver, json=dict(proof, recipient="Someone else")).status_code == 409
     assert accepted.json() == client.get(track, headers=buyer).json()

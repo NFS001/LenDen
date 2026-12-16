@@ -523,26 +523,26 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                 <div className="grid sm:grid-cols-3 gap-2.5">
                   <div className={`p-3 rounded-xl border ${status.identity_passed ? 'bg-emerald-50/50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                     <div className="flex items-center justify-between text-slate-500 mb-1">
-                      <span className="inline-flex items-center gap-1 font-medium"><ScanFace size={13} />{t("Identity Verified:")}</span>
+                      <span className="inline-flex items-center gap-1 font-medium"><ScanFace size={13} />{t("Identity verification")}</span>
                       {status.identity_passed ? <CheckCircle2 size={15} className="text-emerald-600" /> : <AlertCircle size={15} className="text-amber-600" />}
                     </div>
                     <div className="font-semibold text-slate-900">
-                      {status.identity_passed ? t("Yes") : t("No")}
+                      {status.identity_passed ? t("Complete") : t("Pending")}
                       {status.identity_mismatch_count > 0 ? ` (${status.identity_mismatch_count})` : ''}
                     </div>
                   </div>
 
                   <div className={`p-3 rounded-xl border ${status.phone_verified ? 'bg-emerald-50/50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                     <div className="flex items-center justify-between text-slate-500 mb-1">
-                      <span className="inline-flex items-center gap-1 font-medium"><Phone size={13} />{t("Phone Verified:")}</span>
+                      <span className="inline-flex items-center gap-1 font-medium"><Phone size={13} />{t("Phone verification")}</span>
                       {status.phone_verified ? <CheckCircle2 size={15} className="text-emerald-600" /> : <Clock size={15} className="text-amber-600" />}
                     </div>
-                    <div className="font-semibold text-slate-900">{status.phone_verified ? t("Yes") : t("No")}</div>
+                    <div className="font-semibold text-slate-900">{status.phone_verified ? t("Complete") : t("Pending")}</div>
                   </div>
 
                   <div className={`p-3 rounded-xl border ${(status.missing_documents || []).length === 0 ? 'bg-emerald-50/50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                     <div className="flex items-center justify-between text-slate-500 mb-1">
-                      <span className="inline-flex items-center gap-1 font-medium"><FileCheck2 size={13} />{t("Missing Docs:")}</span>
+                      <span className="inline-flex items-center gap-1 font-medium"><FileCheck2 size={13} />{t("Documents required")}</span>
                       {(status.missing_documents || []).length === 0 ? <CheckCircle2 size={15} className="text-emerald-600" /> : <AlertCircle size={15} className="text-amber-600" />}
                     </div>
                     <div className="font-semibold text-slate-900">
@@ -562,7 +562,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
 
                 {status.receipts?.length > 0 && (
                   <details className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
-                    <summary className="cursor-pointer font-medium text-slate-700">{t("Verification receipts")}</summary>
+                    <summary className="cursor-pointer font-medium text-slate-700">{t("Verification history")}</summary>
                     <div className="mt-2 space-y-1 text-slate-600">
                       {status.receipts.map((r: any) => (
                         <p key={r.reference?.replace(/^demo[-:]/i,'')}>
@@ -585,8 +585,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
 
             {status?.verified && status.proprietor && (
               <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-slate-700">{t("Staff & Proprietor Controls")}</span>
+                <details className="fold"><summary>{t("Staff and permissions")}</summary><div>
                   <button type="button" onClick={createStaffInvite} className="px-2 py-1 bg-slate-800 text-white rounded"> {t("Generate invite code")} </button>
                 </div>
                 {inviteCode && <p className="font-mono bg-emerald-50 p-1.5 rounded text-emerald-900">{t("Invite code:")} {inviteCode}</p>}
@@ -603,14 +602,16 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                     )}
                   </div>
                 ))}
+                </details>
+                <details className="fold" open={!!status.pending_identity_update}><summary>{t("Business information")}</summary>
                 <form onSubmit={submitBusinessRenewal} className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2">
-                  <input placeholder={t("New business_name")} value={renewalEdit.business_name} onChange={e => setRenewalEdit({ ...renewalEdit, business_name: e.target.value })} className="px-2 py-1 border rounded" />
-                  <input placeholder={t("New tin")} value={renewalEdit.tin} onChange={e => setRenewalEdit({ ...renewalEdit, tin: e.target.value })} className="px-2 py-1 border rounded" />
-                  <input placeholder={t("New address")} value={renewalEdit.address} onChange={e => setRenewalEdit({ ...renewalEdit, address: e.target.value })} className="px-2 py-1 border rounded" />
-                  <input placeholder={t("New area")} value={renewalEdit.area} onChange={e => setRenewalEdit({ ...renewalEdit, area: e.target.value })} className="px-2 py-1 border rounded" />
-                  <input placeholder={t("New phone")} value={renewalEdit.phone} onChange={e => setRenewalEdit({ ...renewalEdit, phone: e.target.value })} className="px-2 py-1 border rounded" />
-                  <input placeholder={t("Renewed licence no")} value={renewalEdit.trade_license_no} onChange={e => setRenewalEdit({ ...renewalEdit, trade_license_no: e.target.value })} className="px-2 py-1 border rounded" />
-                  <button type="submit" className="col-span-2 px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded font-medium"> {t("Update / stage business identity")} </button>
+                  <label>{t("Business name")}<input value={renewalEdit.business_name} onChange={e => setRenewalEdit({ ...renewalEdit, business_name: e.target.value })} className="px-2 py-1 border rounded" /></label>
+                  <label>{t("Tax identification number")}<input value={renewalEdit.tin} onChange={e => setRenewalEdit({ ...renewalEdit, tin: e.target.value })} className="px-2 py-1 border rounded" /></label>
+                  <label>{t("Registered address")}<input value={renewalEdit.address} onChange={e => setRenewalEdit({ ...renewalEdit, address: e.target.value })} className="px-2 py-1 border rounded" /></label>
+                  <label>{t("Area")}<input value={renewalEdit.area} onChange={e => setRenewalEdit({ ...renewalEdit, area: e.target.value })} className="px-2 py-1 border rounded" /></label>
+                  <label>{t("Phone")}<input value={renewalEdit.phone} onChange={e => setRenewalEdit({ ...renewalEdit, phone: e.target.value })} className="px-2 py-1 border rounded" /></label>
+                  <label>{t("Trade licence number")}<input value={renewalEdit.trade_license_no} onChange={e => setRenewalEdit({ ...renewalEdit, trade_license_no: e.target.value })} className="px-2 py-1 border rounded" /></label>
+                  <button type="submit" className="col-span-2 px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded font-medium"> {t("Submit business changes")} </button>
                 </form>
                 {status.pending_identity_update?.phone && (
                   <form onSubmit={verifyRenewalOtp} className="flex gap-2">
@@ -619,6 +620,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                     <button type="submit" className="px-2 py-1 bg-emerald-600 text-white rounded">{t("Confirm phone")}</button>
                   </form>
                 )}
+                </details>
               </div>
             )}
             {status && !status.proprietor && !status.staff_active && (
@@ -773,16 +775,15 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
               </div>
             )}
 
-            <div className="space-y-2 pt-2 border-t border-slate-100">
-              <div className="text-xs font-medium text-slate-600"> {t("Submitted Documents (")}{docs.length})
-              </div>
+            <details className="fold" open={!status?.verified}>
+              <summary>{t("Submitted documents")} ({docs.length})</summary>
               {docs.map((d) => (
                 <div
                   key={d.id}
                   className="text-xs p-2 bg-slate-50 rounded border border-slate-200 flex justify-between items-center gap-2"
                 >
                   <span>
-                    {d.doc_type} — {(d.original_name || d.filename || d.original_filename || '').replace(/^demo\./i,'document.')}
+                    {documentLabel(d.doc_type)} — {(d.original_name || d.filename || d.original_filename || '').replace(/^demo\./i,'document.')}
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="text-slate-500">#{d.id}</span>
@@ -799,7 +800,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
               {canSubmit && docs.length === 0 && stagedFiles.length === 0 && (
                 <p className="text-xs text-slate-400">{t("No documents selected yet.")}</p>
               )}
-            </div>
+            </details>
 
             {status && (status.verification_status === 'pending' || status.verification_status === 'rejected') && !status.permanently_rejected && (
               <form onSubmit={saveProfileCorrection} className="pt-2 border-t border-slate-100 space-y-2 text-xs">

@@ -91,12 +91,25 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       const ledger=await allPages('/ledger',token);
       const byInvoice=new Map(ledger.map((entry:any)=>[entry.invoice_id,entry]));
       const displayed=rows.map(row=>withBalance(row,byInvoice.get(row.invoice_id)));
+      const today=new Date(Date.now()+21600000).toISOString().slice(0,10);
+      const end=new Date(Date.now()+21600000+6*86400000).toISOString().slice(0,10);
+      const totals=[0,0,0];
+      for(const row of displayed){
+        const amount=Number(row.balance_due);
+        if(!(amount>0))continue;
+        totals[0]+=amount;
+        if(!row.due_date)continue;
+        if(row.due_date<today) totals[2]+=amount;
+        else if(row.due_date<=end) totals[1]+=amount;
+      }
+      setBalances(totals);
       setInvoices(displayed.filter(row=>!nextStatus||row.status===nextStatus));
     } catch (e: any) {
       setErr(e.message);
     }
   }
 
+  const [balances,setBalances]=useState<number[]>();
   async function loadOrders() {
     try {
       const prefix = role === 'retailer' ? '/retailer' : '/supplier';
@@ -157,6 +170,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       row.invoice_id === invoice.invoice_id ? invoice : row
     );
     setInvoices(updated);
+    await loadInvoices();
   }
 
   async function applyAdjustment() {
@@ -205,7 +219,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     <div className="module-three space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-slate-900">
-          {t('Invoices & Payment Reconciliation')}
+          {t('Invoices & payments')}
         </h2>
         <button
           onClick={() => {
@@ -226,6 +240,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         {t('Open an invoice to see payments or download a copy in English or Bangla.')}
       </div>
 
+      {balances && <div className="pulse">{['Outstanding','Due in 7 days','Overdue'].map((label,i)=><div key={label} data-tone={balances[i]?['','amber','red'][i]:''}>{t(label)}<strong>{money(balances[i])}</strong></div>)}</div>}
       {status==="" && deliveredOrders.some(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)) && <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div>
           <h3 className="font-medium text-slate-800">{t('Awaiting delivery confirmation')}</h3>
@@ -327,9 +342,9 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
                         onClick={() => openSummary(invoice.supplier_order_id)}
                         className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded"
                       >
-                        {t('Open')}
+                        {t(role==='retailer'&&Number(invoice.balance_due)>0?'Pay now':'View details')}
                       </button>
-                      <button type="button" className="ml-2 underline" onClick={()=>openInvoice(invoice.invoice_id)}>{t('Accounting records')}</button>
+                      <button type="button" className="ml-2 underline" onClick={()=>openInvoice(invoice.invoice_id)}>{t(Number(invoice.paid_amount)>0?'View receipt':'Accounting records')}</button>
                     </td>
                   </tr>
                 ))}

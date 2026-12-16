@@ -1,6 +1,6 @@
 import { StockAmount } from './StockAmount';
 import { one, unitLabel, baseAmount, type Amount } from './stockUnits';
-import './inventory.css';
+
 import { useLocale } from '../locale';
 import { useEffectEvent, useEffect, useState } from 'react';
 import { Package, Search, RotateCw, ShoppingBag, Plus, Minus, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -141,7 +141,10 @@ export function InventoryTab({ focus, token }: Props) {
       {err && <p role="alert" className="text-red-800">{err}</p>}
       {msg && <p role="status" className="text-emerald-800">{msg}</p>}
       <div id="stock-entry">
+        <details open className="fold entry-fold" onToggle={e=>{if(e.currentTarget.open)e.currentTarget.querySelector('input')?.focus({preventScroll:true})}}>
+        <summary>{t('Stock entry')}</summary>
         <StockEntry token={token} items={items} refresh={loadInventory}/>
+      </details>
       </div>
 
       <div className="stock-sheet bg-white border border-slate-200">
@@ -200,7 +203,7 @@ export function InventoryTab({ focus, token }: Props) {
               const symbol = t(unitLabel(a.unit));
               return (
                 <div
-                  key={a.item_id}
+                  key={a.item_id} id={"restock-"+a.item_id} tabIndex={-1}
                   className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 text-xs flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2">
@@ -267,11 +270,13 @@ export function InventoryTab({ focus, token }: Props) {
           const amount = qtyByItem[id] ?? (it.quantity > 0 && it.quantity < 1
             ? {input:String(it.quantity),small:false} : one);
           const qty = baseAmount(amount,it.unit);
-          const low = alertByItemId.has(id);
+          const alert=alertByItemId.get(id);
+          const low = !!alert;
+          const days=it.days_remaining ?? null;
           const disabled = !qty || qty > it.quantity || busyItem !== null;
           const issue = !qty ? t(it.unit==='piece' || amount.small ? 'Enter a positive whole number.' : 'Enter a positive amount with up to 3 decimals.')
             : qty>it.quantity && it.quantity>0 ? t('Not enough stock.') : '';
-          return <div key={id} id={'stock-'+id} data-focus={String(id)===focus} className="stock-line" >
+          return <div key={id} id={'stock-'+id} data-focus={String(id)===focus} className="stock-line" data-low={low||!it.quantity} >
             <div className="stock-product">
               {it.image_path ? <img alt="" src={it.image_path}/> : <Package size={26}/>}
               <div><strong>{it.displayName}</strong><small>{it.sku || t('Store product')} {it.pack_label && ' · '+it.pack_label}</small></div>
@@ -279,6 +284,13 @@ export function InventoryTab({ focus, token }: Props) {
             <div className="stock-count">
               <strong>{it.quantity} {t(it.selling_label || unitLabel(it.unit))}</strong>
               {(!it.quantity || low) && <small>{t(it.quantity ? 'Restock needed' : 'Out of stock')}</small>}
+              {days!==null&&it.quantity>0&&<span>{t('About {} days left',Number(days).toLocaleString(lang==='bn'?'bn-BD':'en-GB',{maximumFractionDigits:1}))}</span>}
+              {alert?.suggested_packs>0&&<button className="reorder-link" onClick={()=>{
+                const panel=document.querySelector<HTMLDetailsElement>('.stock-restock');
+                if(panel)panel.open=true;
+                const target=document.getElementById('restock-'+id);
+                target?.focus();target?.scrollIntoView({block:'center'});
+              }}>{t('Reorder')} →</button>}
             </div>
             <StockAmount amount={amount} unit={it.unit} label={t('Quantity')+' · '+it.displayName}
               onChange={value=>{setQtyByItem(prev=>({...prev,[id]:value})); setNotice(null);}}/>

@@ -31,7 +31,8 @@ def save_profile(data: Photo, account: Account, session: Database, response: Res
 
 @router.get("/driver/profile")
 def driver_profile(session: Database, credentials: Credentials, response: Response):
-    return profile(current_driver(session, credentials), response)
+    driver = current_driver(session, credentials)
+    return {**profile(driver, response), "available": driver.available}
 
 
 @router.put("/driver/profile")

@@ -93,10 +93,14 @@ test('supplier selects neighbourhoods and retailer manages sharing in Profile',a
   await expect(page.locator('.demand-glow')).toBeHidden();
   await page.setViewportSize({width:390,height:760});
   expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
+  await page.locator('.sales-pin').first().click();
+  await expect(page.locator('.area-sheet')).toBeVisible();
+  await page.locator('.area-sheet form[method=dialog] button').click();
   await press('Sign out');
   await signIn('rahman');
   await expect(page.locator('.workspace-nav')).not.toContainText(/Analytics privacy|Sales heatmap/);
-  await page.locator('.workspace-nav .avatar').click();
+  await press('More');
+  await page.locator('#more-pages .avatar').click();
   await page.getByText('Privacy & Data Sharing',{exact:true}).click();
   await page.getByPlaceholder('Find supplier').fill('PRAN');
   await expect(page.getByRole('switch',{name:'PRAN Foods'})).toBeVisible();
@@ -214,4 +218,43 @@ test('administrator can inspect accounts and review the activity trail',async ({
   await page.getByPlaceholder('Search person, action or record').fill('Account revoke');
   await page.locator('.audit-row').first().locator('summary').click();
   await expect(page.locator('.audit-row').first()).toContainText('Session review');
+});
+
+
+test('catalogue prices follow the selected pack threshold in both languages',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Switch to English'}).click();
+  await page.locator('#auth-email').fill('rahman@lenden.test');
+  await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);
+  await page.locator('form button[type=submit]').click();
+  const card=page.locator('.product-card').filter({hasText:'ACI Pure Salt'}).first();
+  await expect(card).toContainText('3+ packs');
+  const price=card.locator('.pack-price strong');
+  const original=await price.innerText();
+  const increase=card.getByRole('button',{name:/Increase packs/});
+  await increase.click();
+  await expect(price).toHaveText(original);
+  await increase.click();
+  await expect(price).not.toHaveText(original);
+  await expect(card.locator('.pack-price s')).toBeVisible();
+  await page.locator('header button').filter({hasText:'বাংলা'}).click();
+  await expect(page.locator('.product-card').filter({hasText:'এসিআই পিওর লবণ'}).first()).toContainText('৩ বা তার বেশি প্যাকে');
+});
+
+test('inventory-only staff have no mobile checkout shortcut',async({page})=>{
+  await page.setViewportSize({width:360,height:800});
+  await page.route('**/api/activity',route=>route.fulfill({json:{
+    items:[],badges:[],preferences:{},tasks:{},staff:true,permissions:['inventory']
+  }}));
+  await page.goto('/');
+  await page.getByRole('button',{name:'Switch to English'}).click();
+  await page.locator('#auth-email').fill('rahman@lenden.test');
+  await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);
+  await page.locator('form button[type=submit]').click();
+  await expect(page.locator('.product-card').first()).toBeVisible();
+  await expect(page.locator('.product-card .add')).toHaveCount(0);
+  await expect(page.locator('.mini-cart')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Quick stock'})).toBeVisible();
+  await page.getByRole('button',{name:'More',exact:true}).click();
+  await expect(page.locator('#more-pages button[data-page=cart]')).toHaveCount(0);
 });

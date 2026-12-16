@@ -95,10 +95,12 @@ export function FleetPanel({token,fleet,orders,onUse,refresh,showRoutes}:{
             <small>{t(points.length===1?'Shop entrance':'Shop stops · Straight-line estimate')}</small></div>}
           <div className="route-body">
           <div className="fleet-title"><strong>{r.area} · {r.date}</strong>{r.estimated_km>0 && <span>{t('Est. {} km',r.estimated_km)}</span>}</div>
+          <p>{t('{} stops',r.order_ids.length)} · {t('Allow about {} min', Math.ceil(r.estimated_km/15*60+10*r.order_ids.length))}</p>
+          <small>{t('Estimate at 15 km/h and 10 minutes per stop. Traffic and travel to the first stop excluded.')}</small>
           <ol>{r.order_ids.map(id=><li key={id}>{names.get(id)} <small>#{id}</small></li>)}</ol>
           <div className="fleet-vehicle"><Truck size={19}/><div><strong>{d.name}</strong>
             <p>{t(d.vehicle)} · {d.plate}</p></div></div>
-          <div className="fleet-load"><progress max={d.capacity} value={r.packs}/>{t('{} of {} packs',r.packs,d.capacity)}</div>
+          <div className="fleet-load"><progress max={d.capacity} value={r.packs}/>{t('{} of {} packs',r.packs,d.capacity)} · {Math.round(100*r.packs/d.capacity)}%</div>
           <button className="fleet-primary" disabled={r.order_ids.some(id=>!names.has(id))} onClick={()=>onUse(r,d)}>{t('Use suggestion')}</button>
         </div></article>;
       })}</div>}</>}

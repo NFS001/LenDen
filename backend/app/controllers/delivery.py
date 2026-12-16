@@ -107,10 +107,17 @@ def assignments(driver):
 @router.get("/driver/routes")
 def routes(session: Database, credentials: Credentials, response: Response):
     driver = current_driver(session, credentials)
-    rows = session.scalars(assignments(driver).order_by(DeliveryPlan.delivery_date.desc(), DeliveryPlan.id.desc()))
+    from sqlalchemy.orm import selectinload
+    rows = session.scalars(assignments(driver).options(selectinload(DeliveryPlan.stops))
+                           .order_by(DeliveryPlan.delivery_date.desc(), DeliveryPlan.id.desc())).all()
+    ids = [stop.order_id for plan in rows for stop in plan.stops]
+    delivered = set(session.scalars(select(Order.id).where(
+        Order.id.in_(ids), Order.delivery_stage == "delivered_in_inspection"
+    ))) if ids else set()
     response.headers["Cache-Control"] = "no-store"
     return [dict(id=p.id, date=p.delivery_date, area=p.area, unread=p.seen_at is None,
-                 assigned_at=p.assigned_at, count=len(p.stops)) for p in rows]
+                 assigned_at=p.assigned_at, count=len(p.stops),
+                 completed=sum(stop.order_id in delivered for stop in p.stops)) for p in rows]
 
 
 @router.post("/driver/routes/{plan_id}/seen")
@@ -136,6 +143,12 @@ def assigned_deliveries(session: Database, credentials: Credentials, plan_id: Pa
         order = session.get(Order, stop.order_id)
         retailer = session.get(Business, order.retailer_id) if order else None
         proof = session.get(DeliveryProof, stop.order_id)
+        cash_to_collect = None
+        if order and order.payment_method in ("cod", "advance_cod") and not proof and "driver" not in (order.cash or {}):
+            from app.controllers.demo_payments import summary
+            due = summary(session, order)["cash_due"]
+            if due is not None:
+                cash_to_collect = str(due)
         alloc_rows = session.execute(
             select(StockAllocation, OrderItem)
             .join(OrderItem, StockAllocation.item_id == OrderItem.id)
@@ -169,6 +182,7 @@ def assigned_deliveries(session: Database, credentials: Credentials, plan_id: Pa
                 retailer_name=retailer.name if retailer else f"Retailer #{order.retailer_id if order else ''}",
                 retailer_address=retailer.address if retailer else None,
                 retailer_phone=retailer.phone if retailer else None,
+                cash_to_collect=cash_to_collect,
                 order_status=order.status if order else "unknown",
                 delivery_stage=order.delivery_stage if order else "not_dispatched",
                 allocated_items=allocated_items,

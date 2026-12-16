@@ -1,4 +1,7 @@
 import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
+import { Ellipsis } from 'lucide-react';
+import './components/inventory.css';
+import './refinements.css';
 import {QuickStock} from './components/QuickStock';
 import {OrderSheet} from './components/OrderSheet';
 import { Wallet } from 'lucide-react';
@@ -95,6 +98,13 @@ export function App() {
   }, []);
 
   const [health, setHealth] = useState<'checking' | 'ok' | 'down'>('checking');
+  const [mobile,setMobile] = useState(()=>matchMedia('(max-width:850px)').matches);
+  useEffect(()=>{
+    const media=matchMedia('(max-width:850px)');
+    const sync=()=>setMobile(media.matches);
+    media.addEventListener('change',sync);
+    return ()=>media.removeEventListener('change',sync);
+  },[]);
   const [packCount, setPackCount] = useState(0);
   const [financeOrder, setFinanceOrder]=useState('');
   const [tab, setTab] = useState<TabKey>(() => {
@@ -177,6 +187,7 @@ export function App() {
   }, [role, isVerified]);
 
   function navigate(key: TabKey) {
+    document.querySelector<HTMLDialogElement>('#more-pages')?.close();
     setFocus(undefined);
     if ((role === 'retailer' || role === 'supplier') && isVerified && key !== tab) {
       window.history.pushState(null, '', '#' + key);
@@ -190,9 +201,8 @@ export function App() {
     if (!token || isVerified === null) return;
     window.scrollTo(0, 0);
     const active = document.querySelector<HTMLElement>('.workspace-nav [aria-current="page"]');
-    if (tab === 'cart' && active?.parentElement) active.parentElement.scrollLeft = 0;
-    else active?.scrollIntoView({block:'nearest', inline:'nearest'});
-  }, [tab, token, isVerified]);
+    if(!mobile) active?.scrollIntoView({block:'nearest', inline:'nearest'});
+  }, [tab, token, isVerified,mobile]);
 
   function handleLogin(newToken: string, userEmail: string) {
     localStorage.setItem('lenden_token', newToken);
@@ -261,11 +271,39 @@ export function App() {
     setTab(visibleTabs[0].key as TabKey);
   }
 
+  const canOrder=visibleTabs.some(item=>item.key==='cart');
+  const dock=mobile && (business || role==='admin');
+  const keys=role==='retailer'?['catalogue','orders','inventory']:role==='supplier'?['incoming','products','delivery','analytics']:['overview','accounts','audit'];
+  const primary=keys.flatMap(key=>visibleTabs.filter(item=>item.key===key));
+  const shortNames:Partial<Record<TabKey,string>>={catalogue:'Home',orders:'Orders',inventory:'Stock',incoming:'Orders',products:'Products',delivery:'Deliveries',analytics:'Analytics',accounts:'Users',audit:'Activity'};
+  const scanner=token && role==='retailer' && isVerified && (!inbox.feed?.staff||inbox.feed.permissions.includes('inventory')) && <QuickStock key={token} token={token}/>;
+  const account=token && <AccountBadge key={token} role={role} token={token} email={email} shopId={shopId}/>;
+  const pageButton=(item:typeof visibleTabs[number], short?:string)=>(
+<button
+                key={item.key}
+                aria-current={tab === item.key ? 'page' : undefined}
+                onClick={() => navigate(item.key)}
+                data-page={item.key}
+                aria-label={t(short || item.label)}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap ${
+                  tab === item.key
+                    ? 'border-emerald-600 text-emerald-700'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {(() => { const Icon = { overview:LayoutDashboard, accounts:Users, audit:History, catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, finance: Wallet, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
+                {t(short || item.label)}
+                <Bubble page={item.key} feed={inbox.feed} count={role==='admin'?admin.counts[item.key]:0}/>
+                {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
+              </button>
+  );
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className={token ? "masthead" : "masthead entry-header"}>
         <div className="wordmark"><LenDenMark />LenDen<span className="brand-dot">.</span></div>
         <div className="mast-actions">
+          {token && dock && canOrder && <button aria-label={t('My Cart')} className="language mini-cart" onClick={()=>navigate('cart')}><ShoppingCart size={17}/>{packCount||''}</button>}
           {token && business && <Inbox key={token} token={token} inbox={inbox} go={n=>{
             navigate((isLockedUnverified?'verification':n.page) as TabKey);
             setFocus(n);
@@ -298,32 +336,28 @@ export function App() {
       ) : isVerified === null ? (
         <main role="status" className="p-6">{t('Loading…')}</main>
       ) : (
-        <div className="workspace-layout">
-          {role==='retailer' && isVerified && (!inbox.feed?.staff||inbox.feed.permissions.includes('inventory')) && <QuickStock key={token} token={token}/>}
+        <div className={dock?'workspace-layout dock-layout':'workspace-layout'}>
+
           <OrderSheet key={token} token={token} role={role}/>
           <nav aria-label="Workspace" className="workspace-nav">
 
-            <AccountBadge key={token} role={role} token={token} email={email} shopId={shopId}/>
-            {visibleTabs.map((item) => (
-              <button
-                key={item.key}
-                aria-current={tab === item.key ? 'page' : undefined}
-                onClick={() => navigate(item.key)}
-                data-page={item.key}
-                aria-label={t(item.label)}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap ${
-                  tab === item.key
-                    ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {(() => { const Icon = { overview:LayoutDashboard, accounts:Users, audit:History, catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, finance: Wallet, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
-                {t(item.label)}
-                <Bubble page={item.key} feed={inbox.feed} count={role==='admin'?admin.counts[item.key]:0}/>
-                {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
+            {dock ? <>
+              {primary.slice(0,2).map(item=>pageButton(item,shortNames[item.key]))}
+              {scanner}
+              {primary.slice(2).map(item=>pageButton(item,shortNames[item.key]))}
+              <button type="button" data-active={!primary.some(item=>item.key===tab)} aria-haspopup="dialog" aria-controls="more-pages" onClick={()=>document.querySelector<HTMLDialogElement>('#more-pages')?.showModal()}>
+                <Ellipsis size={20}/>{t('More')}
               </button>
-            ))}
+            </> : <>{account}{visibleTabs.map(item=>pageButton(item))}</>}
           </nav>
+          {!dock && scanner}
+          {dock && <dialog id="more-pages" className="more-pages" aria-label={t('More')} onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close()}}>
+            <div>
+              <form method="dialog"><button className="language">{t('Close')}</button></form>
+              {account}
+              {visibleTabs.filter(item=>!primary.includes(item)).map(item=>pageButton(item))}
+            </div>
+          </dialog>}
 
           <main className="workspace-content min-w-0 w-full mx-auto p-4 md:p-6 space-y-4">
             {isLockedUnverified && (
@@ -338,13 +372,14 @@ export function App() {
                 <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
               )}
               {(tab === 'catalogue' || (!isLockedUnverified && (tab === 'cart' || tab === 'orders'))) && (
-                <CatalogueOrdersTab key={role+(focus?.id||'')} focus={focus?.page==='catalogue'?focus.detail:undefined} token={token} role={isLockedUnverified ? 'browser' : role}
+                <CatalogueOrdersTab key={role+(focus?.id||'')} focus={focus?.page==='catalogue'?focus.detail:undefined} token={token} role={!canOrder ? 'browser' : role}
+                  trackOrder={id=>{navigate('delivery');setFocus({page:'delivery',ref:String(id),id,detail:''})}}
                   openLedger={id=>{navigate('finance');setFinanceOrder(String(id));}} view={tab} navigate={navigate} onPackCount={setPackCount} />
               )}
               {!isLockedUnverified && tab === 'inventory' && <InventoryTab key={focus?.id} focus={focus?.ref} token={token} />}
               {role==='supplier' && (tab==='products'||(!isLockedUnverified && tab==='incoming')) && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
               {!isLockedUnverified && tab === 'delivery' && (
-                <DeliveryRoutingTab shopId={shopId} token={token} role={role} />
+                <DeliveryRoutingTab initialOrder={focus?.page==='delivery'?focus.ref:undefined} shopId={shopId} token={token} role={role} />
               )}
               {!isLockedUnverified && tab==='finance' && <Finance initial={financeOrder} {...{token,role,demo}}/>}
               {role==='supplier' && !isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}

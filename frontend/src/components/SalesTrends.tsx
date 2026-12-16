@@ -1,3 +1,4 @@
+import {useLocale} from '../locale';
 import type {CampaignProduct} from './Campaigns';
 import {useState} from 'react';
 import type {AreaDemandBucket as Area,DemandFilterOptions} from '../api';
@@ -6,8 +7,9 @@ import './campaigns.css';
 
 import {day,range,growth} from './salesDates';
 export function Presets({onChange}:{onChange:(opts:DemandFilterOptions)=>void}){
+  const {t}=useLocale();
   return <div className="period-choices">{[[1,'Today'],[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],[0,'This month']].map(([n,label])=>
-    <button key={label} type="button" onClick={()=>onChange(range(Number(n)))}>{label}</button>)}</div>
+    <button key={label} type="button" onClick={()=>onChange(range(Number(n)))}>{t(String(label))}</button>)}</div>
 }
 const colours=['#13533c','#bb5c1c','#4263a1'];
 export function SalesTrends({active,areas,filters,products}:{active:Area;areas:Area[];filters:DemandFilterOptions;products:CampaignProduct[]}){

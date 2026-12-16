@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated
 from uuid import uuid4
@@ -8,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.core.auth import Database, Retailer
 from app.services.catalogue import PathID
-from app.services.restock import restock_candidates
+from app.services.restock import observation_days, restock_candidates, sales_window
 from app.models.core import Brand, Business, Order, OrderItem, Product, ReorderRecommendation, StockAllocation
 from app.models.delivery import DeliveryProof
 from app.models.returns import DeliveryReceipt
@@ -63,8 +64,12 @@ def delivery_lines(session: Database, retailer: Retailer):
 
 @router.get("/items")
 def list_items(session: Database, retailer: Retailer):
+    now = datetime.now(timezone.utc)
+    sales, first = sales_window(now)
     rows = session.execute(
-        select(StockBalance, Product, Brand)
+        select(StockBalance, Product, Brand, sales.c.units, first.c.started)
+        .outerjoin(sales, sales.c.item_id == StockBalance.item_id)
+        .outerjoin(first, first.c.item_id == StockBalance.item_id)
         .outerjoin(Product, cast(Product.id, String) == StockBalance.sku_id)
         .outerjoin(Brand, Brand.id == Product.brand_id)
         .where(StockBalance.store_id == str(retailer.id))
@@ -74,6 +79,7 @@ def list_items(session: Database, retailer: Retailer):
         {
             "item_id": balance.item_id,
             "product_id": balance.sku_id,
+            "days_remaining": round(float(balance.quantity * observation_days(now, started) / sold), 1) if sold else None,
             "name": product.name if product else balance.local_name,
             "sku": product.sku if product else None,
             "retail_price": product.retail_price if product else None,
@@ -88,7 +94,7 @@ def list_items(session: Database, retailer: Retailer):
             "unit": balance.unit,
             "name_bn": product.name_bn if product else "খোলা চাল" if balance.sku_id == "local-demo-rice" else None,
         }
-        for balance, product, brand in rows
+        for balance, product, brand, sold, started in rows
     ]
 
 

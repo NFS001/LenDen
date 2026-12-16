@@ -41,8 +41,9 @@ test('mobile retailer checks out across suppliers and checks verified status', a
   await page.getByRole('button',{name:/Place order/}).click();
   await expect(page).toHaveURL(/#orders$/);
   await expect(page.getByText(/Created 2 order/)).toBeVisible();
-  await button(page,'Stock & receipts').click();
+  await button(page,'Stock').click();
   await expect(button(page,'New product / barcode')).toBeVisible();
+  await button(page,'More').click();
   await button(page,'Business verification').click();
   await expect(page.getByText('Trading enabled')).toBeVisible();
   await expect(button(page,'Open selfie camera')).toHaveCount(0);
@@ -299,8 +300,9 @@ test('approved proprietor stages renewal evidence while trading stays available'
   await expect(page.getByText('Trading enabled')).toBeVisible();
   await expect(button(page,'Submit for Verification')).toHaveCount(0);
   await expect(button(page,'Send Phone OTP')).toHaveCount(0);
-  await page.getByPlaceholder('Renewed licence no').fill('TL-'+Date.now());
-  await button(page,'Update / stage business identity').click();
+  await page.locator('summary').filter({hasText:'Business information'}).click();
+  await page.getByLabel('Trade licence number').fill('TL-'+Date.now());
+  await button(page,'Submit business changes').click();
   const upload = button(page,'Upload renewal documents');
   await expect(upload).toBeVisible();
   const buffer = await page.locator('header').first().screenshot();
@@ -313,7 +315,7 @@ test('approved proprietor stages renewal evidence while trading stays available'
 test('weighed sales and whole pieces on mobile', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await login(page,'Retailer');
-  await button(page,'Stock & receipts').click();
+  await button(page,'Stock').click();
   const rice = page.locator('.stock-line').filter({hasText:'Loose rice'});
   const potata = page.locator('.stock-line').filter({hasText:'Potata'});
   await expect(rice).toBeVisible();
@@ -384,7 +386,7 @@ test('mobile receipt uses the delivered limit and moves a counted line to histor
     return r.fulfill({status:201,json:{receipt_id:72}});
   });
   await login(page,'Retailer');
-  await button(page,'Stock & receipts').click();
+  await button(page,'Stock').click();
   const count = page.getByLabel('Count received · Rice');
   await count.fill('16');
   await expect(button(page,'Add to stock')).toBeDisabled();
@@ -412,7 +414,7 @@ test('pinned shopping navigation preserves the cart and opens orders in place', 
   await page.locator('.order-summary').first().click();
   await page.locator('.order-sheet .sheet-title button').click();
   await expect(page.locator('.order-detail')).toBeVisible();
-  await button(page,'Buy again').click();
+  await page.locator('.order-detail').getByRole('button',{name:'Buy again'}).click();
   await expect(page.locator('.checkout-summary')).toBeVisible();
   expect(await page.locator('.checkout-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
   await expect(page.locator('.cart-lines')).toContainText('Potata');
@@ -720,6 +722,7 @@ test('driver registers by invitation, admin reviews and supplier applies an edit
   await expect(page.locator('.driver-join')).toContainText('Application submitted');
   await button(page,'Back to sign in').click();
   await login(page,'Admin');
+  if(page.viewportSize()!.width<=850) await button(page,'More').click();
   await button(page,'Driver applications').click();
   const card=page.locator('.fleet article').filter({hasText:'Driver '+id});
   await expect(card.getByText('Approve driver')).toBeDisabled();
@@ -778,6 +781,7 @@ test('supplier can filter products, export the selection and manage their pictur
   await search.fill('not-a-real-sku');
   await expect(button(page,'Export CSV')).toBeDisabled();
   await search.clear();
+  await page.locator('.product-menu summary').first().click();
   await expect(button(page,'Duplicate').first()).toBeVisible();
   const download=page.waitForEvent('download');
   await button(page,'Export CSV').click();
@@ -949,7 +953,7 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   await button(page,'Invoices & payments').click();
   const line=page.locator('tr').filter({hasText:'ORD-'+String(order.id).padStart(5,'0')});
   await expect(line).toContainText('Paid');
-  await line.getByRole('button',{name:'Open',exact:true}).click();
+  await line.getByRole('button',{name:'View details',exact:true}).click();
   await expect(panel).toContainText('Receipt confirmed');
   await page.keyboard.press('Escape');
   await button(page,'Sign out').click();
@@ -986,4 +990,20 @@ test('credit warnings use a label and a color even with a high score',async({pag
   await page.locator('.profile-name').click();
   await expect(page.locator('.account-score')).toContainText('Critical overdue');
   await expect(page.locator('.account-score')).toContainText('Credit paused');
+});
+
+
+test('fresh catalogue reserves its columns before inventory loads and has a mobile dock',async({page})=>{
+  await page.setViewportSize({width:1366,height:768});
+  await login(page,'Retailer');
+  await expect(page.locator('.product-card').first()).toBeVisible();
+  await expect(page.locator('.quick-scan')).toHaveCSS('position','fixed');
+  expect((await page.locator('.workspace-content').boundingBox())!.width).toBeGreaterThan(1000);
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.locator('.workspace-nav')).toBeInViewport();
+  await button(page,'More').click();
+  await expect(button(page,'Business verification')).toBeVisible();
+  await button(page,'Invoices & payments').click();
+  await expect(page.locator('.pulse')).toBeVisible();
+  await expect(page.locator('#more-pages')).toBeHidden();
 });

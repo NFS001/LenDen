@@ -1,3 +1,4 @@
+import {useLocale} from '../locale';
 import {useEffect,useState} from 'react';
 import {ArrowRight,ShieldCheck,Download,RefreshCw} from 'lucide-react';
 import {apiRequest} from '../api';
@@ -9,14 +10,16 @@ const pretty=(s:string)=>s.replaceAll('_',' ').replace(/^./,v=>v.toUpperCase());
 const when=(s:string)=>new Date(s).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'});
 const key=(u:User)=>(u.role==='driver'?'driver':'business')+'/'+u.id;
 const display=(v:unknown)=>v==null?'—':typeof v==='object'?JSON.stringify(v):String(v);
-function Events({token,preview=false,refresh}:{token:string;preview?:boolean;refresh:()=>void}){
+function Events({token,preview=false,refresh,users}:{users:User[];token:string;preview?:boolean;refresh:()=>void}){
+  const {t}=useLocale();
+  const [category,setCategory]=useState('');
   const [rows,set]=useState<Row[]>([]);
   const [q,search]=useState('');
   const [flags,filter]=useState(false);
   const [err,fail]=useState('');
   const [version,reload]=useState(0);
   const [more,hasMore]=useState(false);
-  const path='/admin/activity?q='+encodeURIComponent(q)+'&flagged='+flags+'&limit='+(preview?5:100);
+  const path='/admin/activity?q='+encodeURIComponent(q)+'&flagged='+flags+'&limit='+(preview&&!category&&!q?5:100);
   useEffect(()=>{
     let active=true;
     const timer=setTimeout(()=>apiRequest<Row[]>(path,{token}).then(list=>{if(active){set(list);hasMore(list.length===100);fail('')}}).catch(e=>{if(active)fail(e.message)}),150);
@@ -30,16 +33,25 @@ function Events({token,preview=false,refresh}:{token:string;preview?:boolean;ref
     try{await apiRequest('/admin/activity/'+id+'/review',{token,method:'POST',body:JSON.stringify({reason})});refresh();reload(v=>v+1)}
     catch(e:any){fail(e.message)}
   }
+  const shown=rows.filter(r=>{
+    const finance=/payment|cash|invoice|settlement|ledger|refund/i.test(r.action+' '+r.subject);
+    const login=/sign(ed)?[ -]?in|login/i.test(r.action);
+    return !category||(category==='finance'?finance:category==='login'?login:!finance&&!login);
+  });
   return <section className="admin-card">
     <header><h3>{preview?'Recent activity':'Activity log'}</h3><button onClick={()=>reload(v=>v+1)}><RefreshCw size={15}/> Refresh</button></header>
-    {!preview&&<div className="admin-tools"><input type="search" placeholder="Search person, action or record" value={q} onChange={e=>search(e.target.value)}/>
+    <div className="admin-tools">
+      <select value={category} onChange={e=>setCategory(e.target.value)} aria-label={t('Activity type')}>
+        <option value="">{t('All activity')}</option><option value="finance">{t('Financial activity')}</option>
+        <option value="login">{t('Sign-ins')}</option><option value="other">{t('Other changes')}</option>
+      </select><input type="search" placeholder="Search person, action or record" value={q} onChange={e=>search(e.target.value)}/>
       <button aria-pressed={flags} onClick={()=>filter(!flags)}>Needs review</button>
-      <button disabled={!rows.length} onClick={()=>downloadCsv('activity',rows.map(r=>({Time:r.at,Actor:r.actor_name,Account:r.actor,Action:r.action,Record:r.subject,Changes:JSON.stringify(r.changes),Flag:r.flag,Review:r.review})))}><Download size={15}/> Export shown</button>
-    </div>}
+      {!preview&&<button disabled={!shown.length} onClick={()=>downloadCsv('activity',shown.map(r=>({Time:r.at,Actor:r.actor_name,Account:r.actor,Action:r.action,Record:r.subject,Changes:JSON.stringify(r.changes),Flag:r.flag,Review:r.review})))}><Download size={15}/> Export shown</button>
+    }</div>
     {err&&<p role="alert">{err}</p>}
-    {!rows.length&&<p>No matching activity.</p>}
-    {rows.map(r=><details key={r.id} className="audit-row">
-      <summary><b>{r.action} {r.flag&&!r.review&&<em>Review</em>}</b><span>{r.actor_name} · {r.subject}</span><time>{when(r.at)}</time></summary>
+    {!shown.length&&<p>No matching activity.</p>}
+    {(preview?shown.slice(0,5):shown).map(r=><details key={r.id} className="audit-row">
+      <summary><b>{r.action} {r.flag&&!r.review&&<em>Review</em>}</b><span>{r.actor_name} · {String(r.subject).replace(/^Business (\d+)$/, (subject,id)=>{const business=users.find(u=>u.id===Number(id)&&u.role!=='driver');return business?business.name+' · '+subject:subject})}</span><time>{when(r.at)}</time></summary>
       <p>Recorded by {r.actor_name} · {r.actor} · Event {r.id}</p>
       {Object.entries(r.changes).map(([field,value])=><p key={field}><b>{pretty(field)}</b> {Array.isArray(value)?value.map(display).join(' → '):display(value)}</p>)}
       {r.flag&&<p><strong>{r.flag}</strong></p>}
@@ -91,6 +103,7 @@ function Manage({user,token,admin,close}:{user:User;token:string;admin:ReturnTyp
 
 export function Administration({page,token,admin,go}:{page:string;token:string;admin:ReturnType<typeof useAdministration>;go:(page:keyof typeof adminPages)=>void}){
   const [selected,select]=useState<User>();
+  const {t}=useLocale();
   const [term,search]=useState('');
   const [role,filter]=useState('');
   const roles=['retailer','supplier','driver','agent'];
@@ -100,10 +113,11 @@ export function Administration({page,token,admin,go}:{page:string;token:string;a
     {admin.error&&<p role="alert">{admin.error}</p>}
     {page==='overview'&&<>
       <div className="admin-tiles">{roles.slice(0,3).map(v=><button key={v} onClick={()=>{filter(v);go('accounts')}}><span>{pretty(v)}s</span><strong>{admin.users.filter(u=>u.role===v&&!u.staff).length}</strong></button>)}</div>
-      <section className="admin-card"><h3>Needs your attention</h3>
+      <section className="admin-card"><h3>{t('Pending actions')}</h3>
+        {admin.users.length>0&&!Object.values(admin.counts).some(Boolean)&&<p className="all-clear">✓ {t('All review queues are clear.')}</p>}
         {(['verification','drivers','complaints','finance','audit'] as const).map(v=><button className="admin-task" key={v} onClick={()=>go(v)}>
           <span>{v==='audit'?'Flagged activity':v==='finance'?'Cash discrepancies':adminPages[v]}</span>
-          <b>{admin.counts[v]||0}</b><ArrowRight size={17}/></button>)}
+          <b data-urgent={!!admin.counts[v]}>{admin.counts[v]||0}</b><ArrowRight size={17}/></button>)}
       </section></>}
     {page==='accounts'?<div className="account-columns"><section className="admin-card">
       <div className="admin-tools"><input type="search" value={term} onChange={e=>search(e.target.value)} placeholder="Name, email, phone or area"/>
@@ -114,6 +128,6 @@ export function Administration({page,token,admin,go}:{page:string;token:string;a
         <em data-warn={u.suspended||!u.active||u.status!=='approved'}>{u.suspended?'Suspended':!u.active?'Inactive':pretty(u.status)}</em></button>)}</div>
     </section>
       {selected?<Manage key={key(selected)} token={token} admin={admin} user={selected} close={()=>select(undefined)}/>:<section className="admin-card"><ShieldCheck/><h3>Select an account</h3><p>Review its activity and manage access.</p></section>}
-    </div>:<Events token={token} key={page} preview={page==='overview'} refresh={admin.reload}/>}
+    </div>:<Events users={admin.users} token={token} key={page} preview={page==='overview'} refresh={admin.reload}/>}
   </div>
 }

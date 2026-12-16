@@ -10,6 +10,7 @@ import { apiRequest } from '../api';
 
 interface Props {
   shopId?: number;
+  initialOrder?: string;
   token: string;
   role: string;
 
@@ -20,18 +21,18 @@ interface StopConfig {
   priority: boolean;
 }
 
-export function DeliveryRoutingTab({ shopId, token, role }: Props) {
+export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props) {
   const { t } = useLocale();
   // Supplier delivery planning (F7)
   const [plans, setPlans] = useState<any[]>([]);
   const [eligibleOrders, setEligibleOrders] = useState<any[]>([]);
   const [stopConfigs, setStopConfigs] = useState<Record<number, StopConfig>>({});
   const [selectedPlan, setSelectedPlan] = useState<any>(null);
-  const [screen,setScreen]=useState<'ready'|'edit'|'assigned'>('ready');
+  const [screen,setScreen]=useState<'ready'|'edit'|'assigned'|'completed'>('ready');
   const [busy,setBusy]=useState(false);
   const [optimizing,setOptimizing]=useState(false);
   const [feedback,setFeedback]=useState('');
-  const [routes,setRoutes]=useState<{id:number;date:string;area:string;count:number;unread:boolean}[]>();
+  const [routes,setRoutes]=useState<{id:number;date:string;area:string;count:number;completed:number;unread:boolean}[]>();
   const currentRoute=useRef<number | undefined>(undefined);
   const generation=useRef(0);
   const invalidateRequest=()=>{generation.current++;};
@@ -56,7 +57,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
 
   // Order delivery tracking & discrepancy report (F8)
   const [orders, setOrders] = useState<any[]>([]);
-  const [trackOrderId, setTrackOrderId] = useState('');
+  const [trackOrderId, setTrackOrderId] = useState(initialOrder||'');
   const [trackData, setTrackData] = useState<any>(null);
   const [issueText, setIssueText] = useState('');
 
@@ -109,8 +110,16 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
       ]);
       setFleet(fleetRes);
       const planList = Array.isArray(planRes) ? planRes : planRes.items || [];
+      if(Array.isArray(planRes) && planRes.length===50){
+        for(let page=2;;page++){
+          const more=await apiRequest<any[]>('/supplier/delivery-plans?page_size=50&page='+page,{token});
+          planList.push(...more);
+          if(more.length<50)break;
+        }
+      }
       setPlans(planList);
-      setSelectedPlan((prev:any)=>planList.find((p:any)=>p.id===prev?.id) ?? planList[0] ?? null);
+      const current=planList.filter((p:any)=>complete(p)===(screen==='completed'));
+      setSelectedPlan((prev:any)=>current.find((p:any)=>p.id===prev?.id) ?? current[0] ?? null);
       const elig = Array.isArray(eligibleRes) ? eligibleRes : [];
       setEligibleOrders(elig);
       setStopConfigs((prev) => {
@@ -362,6 +371,17 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
     }
   }
 
+  const openTracking=useEffectEvent((id:string)=>{
+    setTrackOrderId(id);
+    void trackOrderDelivery(id);
+    document.getElementById('tracking-title')?.scrollIntoView({block:'center'});
+  });
+  useEffect(()=>{
+    if(role!=='retailer'||!initialOrder||!/^\d+$/.test(initialOrder))return;
+    const timer=window.setTimeout(()=>openTracking(initialOrder),0);
+    return ()=>clearTimeout(timer);
+  },[initialOrder,role]);
+
   async function trackOrderDelivery(oid?: string) {
     const target = oid || trackOrderId;
     if (!target) return;
@@ -441,6 +461,22 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
       ? { key: stage, label: t(trackData?.receipt_state==='ready'?'Delivered · awaiting confirmation':'Delivered, awaiting inspection'), Icon: Clock }
       : { key: 'delivered', label: t('Delivered'), Icon: CheckCircle2 },
   ];
+  const [driver,setDriver]=useState<{name:string;available:boolean}>();
+  useEffect(()=>{
+    if(role!=='driver')return;
+    let active=true;
+    apiRequest('/driver/profile',{token}).then(p=>{if(active)setDriver(p)}).catch(()=>{});
+    return ()=>{active=false};
+  },[role,token]);
+  const [today]=useState(()=>new Date(Date.now()+21600000).toISOString().slice(0,10));
+  const daily=routes?.filter(r=>r.date===today)??[];
+  const assignedToday=daily.reduce((total,r)=>total+r.count,0);
+  const completedToday=daily.reduce((total,r)=>total+(r.completed||0),0);
+  function complete(p:any){return p.stops.length>0&&p.stops.every((s:any)=>s.delivered)}
+  const activePlans=plans.filter(p=>!complete(p));
+  const donePlans=plans.filter(complete);
+  const shownPlans=screen==='completed'?donePlans:activePlans;
+  const nextStop=driverData?.stops.find((s:any)=>!s.proof && s.delivery_stage!=='delivered_in_inspection');
   const currentIdx = stepMeta.findIndex(step => step.key === stage);
 
   return (
@@ -464,10 +500,11 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
 
       {role === 'supplier' && <section className="fleet dispatch scroll-mt-24" id="route-editor">
         <div className="planner-tabs">
-          <button aria-pressed={screen!=='assigned'} onClick={()=>{setScreen('ready');setErr(null);setFeedback('');}}>
+          <button aria-pressed={screen==='ready'||screen==='edit'} onClick={()=>{setScreen('ready');setErr(null);setFeedback('');}}>
             {t('Ready to assign')} · {eligibleOrders.length}</button>
-          <button aria-pressed={screen==='assigned'} onClick={()=>{setScreen('assigned');setFeedback('');setErr(null);}}>
-            {t('Assigned routes')} · {plans.length}</button>
+          <button aria-pressed={screen==='assigned'} onClick={()=>{setSelectedPlan(activePlans[0]??null);setScreen('assigned');setFeedback('');setErr(null);}}>
+            {t('Assigned routes')} · {activePlans.length}</button>
+          <button aria-pressed={screen==='completed'} onClick={()=>{setSelectedPlan(donePlans[0]??null);setScreen('completed');setErr(null);setFeedback('')}}>{t('Completed routes')} · {donePlans.length}</button>
           {screen==='ready' && <button className="manual-route" onClick={()=>{
             setScreen('edit');setShopSearch('');setStopConfigs(prev=>Object.fromEntries(Object.entries(prev).map(([id,c])=>[id,{...c,selected:false,priority:false}])));
             setDriverId(undefined);setCapacityPacks(undefined);setDeliveryDate('');setErr(null);
@@ -612,18 +649,18 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
               </div>
             </form>
         </div>}
-        {screen==='assigned' && <div className="assigned-grid">
+        {(screen==='assigned'||screen==='completed') && <div className="assigned-grid">
           <div className="plan-list">
-            {!plans.length && <p>{t('No delivery plans created yet.')}</p>}
-            {plans.map(p=><button key={p.id} aria-pressed={selectedPlan?.id===p.id} disabled={busy} onClick={()=>openPlan(p.id)}>
+            {!shownPlans.length && <p>{t(screen==='completed'?'No completed routes yet.':'No assigned routes yet.')}</p>}
+            {shownPlans.map(p=><button key={p.id} aria-pressed={selectedPlan?.id===p.id} disabled={busy} onClick={()=>openPlan(p.id)}>
               <strong>{code(p.id,'DLV')} · {p.area} · {p.delivery_date}</strong>
               <span>{p.driver_reference} · {t('{} stops',p.stops.length)}</span>
             </button>)}
           </div>
-          {selectedPlan ? <div className="plan-detail space-y-3">
+          {selectedPlan && shownPlans.some(p=>p.id===selectedPlan.id) ? <div className="plan-detail space-y-3">
             <h3>{selectedPlan.driver_reference} · {selectedPlan.area}</h3>
             <PinMap pin={null} route={selectedPlan.stops}/>
-            <div className="fleet-title">
+            {screen!=='completed' && <><div className="fleet-title">
               <small>{selectedPlan.stops.length===1?t('Shop entrance'):t('Between shops · {} km straight-line',selectedPlan.estimated_km)}</small>
               {selectedPlan.stops.length>1 ?
                 <button disabled={busy} onClick={optimizePlan} className="fleet-primary">{t(optimizing?'Optimizing…':'Auto-Optimize Route')}</button>
@@ -673,12 +710,17 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                     ))}
                   </div>
                 </div>
-          </div> : plans.length>0 && <p>{t('Select a route to review the map, reorder stops or change the driver.')}</p>}
+          </>}
+          {screen==='completed'&&<ol>{selectedPlan.stops.map((stop:any)=><li key={stop.order_id}>✓ {stop.retailer_name} · <OrderLink id={stop.order_id}/></li>)}</ol>}
+          </div> : shownPlans.length>0 && <p>{t('Select a route to review the map, reorder stops or change the driver.')}</p>}
         </div>}
       </section>}
 
       {role === 'driver' && (
         <div className="space-y-4">
+          {driver && <div className="driver-welcome"><h3>{t('Welcome, {}',driver.name)}</h3><span>{t(driver.available?'Available for delivery':'Unavailable for new routes')}</span></div>}
+          {routes && <><h3>{t("Today's deliveries")}</h3>
+            <div className="pulse">{['Assigned','Completed','Remaining'].map((label,i)=><div key={label}>{t(label)}<strong>{[assignedToday,completedToday,assignedToday-completedToday][i]}</strong></div>)}</div></>}
           <div aria-live="polite" className="driver-notices">
             {routes?.filter(r=>r.unread).map(r=><button key={r.id} onClick={()=>viewNotice(r.id)}>
               {t('New route')} · {r.area} · {r.date} · {t('{} stops',r.count)} — {t('View route')}
@@ -698,13 +740,19 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                 </div>
               </div>
 
+              {nextStop && <div className="next-stop">
+                <span>{t('Next destination')} · {nextStop.sequence}</span>
+                <h3>{nextStop.retailer_name}</h3><p>{nextStop.retailer_address}</p>
+                <a href={`https://www.google.com/maps/dir/?api=1&destination=${nextStop.latitude},${nextStop.longitude}&travelmode=driving`} target="_blank" rel="noreferrer">{t('Navigate to shop entrance')} ↗</a>
+                <button onClick={()=>document.getElementById('drop-'+nextStop.order_id)?.scrollIntoView({block:'start'})}>{t('Review delivery')} ↓</button>
+              </div>}
               <div className="driver-map">
                 <PinMap pin={null} route={driverData.stops}/>
                 <small>{t('Shop stops · Straight-line estimate')}</small>
               </div>
               <div className="space-y-3">
                 {(driverData.stops || []).map((s: any) => (
-                  <div key={s.order_id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
+                  <div id={"drop-"+s.order_id} key={s.order_id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
                     <div className="flex flex-wrap justify-between items-start gap-2">
                       <div>
                         <div className="font-semibold text-sm text-slate-900"> {t("Stop #")}{s.sequence} · <OrderLink id={s.order_id}/> — {s.retailer_name}
@@ -717,6 +765,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                       </span>
                     </div>
 
+                    {s.cash_to_collect!=null && <h3>{t('Cash to collect')} · ৳{s.cash_to_collect}</h3>}
                     <OrderLink id={s.order_id}>{t("Order details & cash")}</OrderLink>
                     <ul className="driver-load">
                       {s.allocated_items.map((item:any)=><li key={item.line_id+'-'+item.product_id}>
@@ -724,7 +773,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
                       </li>)}
                     </ul>
                     <div className="flex flex-wrap gap-2 driver-actions">
-                      <a href={`https://www.google.com/maps/dir/?api=1&destination=${s.latitude},${s.longitude}&travelmode=driving`} target="_blank" rel="noreferrer">{t("Navigate to shop entrance")}</a>
+                      {nextStop?.order_id!==s.order_id && !s.proof && <a aria-label={t("Navigate to shop entrance")+" · "+s.sequence} href={`https://www.google.com/maps/dir/?api=1&destination=${s.latitude},${s.longitude}&travelmode=driving`} target="_blank" rel="noreferrer">{t("Navigate to shop entrance")}</a>}
                       {s.delivery_stage === 'not_dispatched' && (
                         <button
                           onClick={() => updateDriverStatus(s.order_id, 'on_route')}
@@ -813,7 +862,7 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
       {(role === 'retailer' || role === 'supplier') && (
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium text-slate-800">{t("Track Order Delivery & Proof")}</h3>
+            <h3 id="tracking-title" className="font-medium text-slate-800">{t("Track Order Delivery & Proof")}</h3>
           </div>
 
           <div className="flex flex-wrap gap-2 items-center">

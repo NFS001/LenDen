@@ -4,26 +4,27 @@ import { useLocale } from '../locale';
 import { downloadCsv } from './workspaceTools';
 
 type Props={
-  title:string; hint:string; query:string; search:(v:string)=>void;
+  summary?:ReactNode; empty?:boolean; title:string; hint:string; query:string; search:(v:string)=>void;
   filter:string; choose:(v:string)=>void; filters:[string,string,number][];
   sort:string; order:(v:string)=>void; sorts:[string,string][];
   rows:Record<string,unknown>[]; refresh:()=>void; children?:ReactNode;
 };
 
-export function Worklist({title,hint,query,search,filter,choose,filters,sort,order,sorts,rows,refresh,children}:Props){
+export function Worklist({summary,empty,title,hint,query,search,filter,choose,filters,sort,order,sorts,rows,refresh,children}:Props){
   const {t}=useLocale();
   return <>
     <div className="desk-heading">
       <h2>{t(title)}</h2>
       <div>
         <button type="button" onClick={refresh}><RefreshCw size={15}/>{t('Refresh')}</button>
-        <button type="button" className="desk-primary" disabled={!rows.length}
+        {!empty && <button type="button" className="desk-primary" disabled={!rows.length}
           onClick={()=>downloadCsv(title.toLowerCase().replaceAll(' ','-'),rows)}>
           <Download size={16}/>{t('Export CSV')}
-        </button>
+        </button>}
       </div>
     </div>
-    <div className="worklist">
+    {summary}
+    {!empty&&<div className="worklist">
       <div className="desk-filters" role="group" aria-label={t('Filter results')}>
         {filters.map(([id,label,count])=><button type="button" key={id} aria-pressed={id===filter}
           onClick={()=>choose(id)}>{t(label).replaceAll("_"," ").replace(/^[a-z]/,c=>c.toUpperCase())} <span>{count}</span></button>)}
@@ -37,6 +38,6 @@ export function Worklist({title,hint,query,search,filter,choose,filters,sort,ord
         </select>
       </div>
       <small role="status">{t('{} shown · CSV includes these results',rows.length)}</small>
-    </div>
+    </div>}
   </>;
 }

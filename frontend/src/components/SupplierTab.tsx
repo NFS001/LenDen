@@ -36,6 +36,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
   const { lang, t } = useLocale();
   const [products, setProducts] = useState<any[]>([]);
   const [brands, setBrands] = useState<{ id: number; name: string }[]>([]);
+  const [dispatchable,setDispatchable]=useState<Set<number>>();
   const [orders, setOrders] = useState<any[]>([]);
   const incoming=section==='incoming';
   const [query,setQuery]=useState('');
@@ -68,11 +69,13 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
   async function loadAll() {
     setErr(null);
     try {
-      const [prods,ords,brds]=await Promise.all([
+      const [prods,ords,brds,eligible]=await Promise.all([
         allPages('/supplier/products',token),
         incoming && !draftOnly ? allPages('/supplier/orders',token) : [],
         incoming ? [] : apiRequest<{id:number;name:string}[]>('/supplier/brands',{token}),
+        incoming&&!draftOnly?apiRequest<any[]>('/supplier/delivery-plans/eligible-orders',{token}).catch(()=>null):null,
       ]);
+      setDispatchable(eligible?new Set(eligible.map(o=>o.order_id)):undefined);
       setProducts(prods);
       setOrders(ords);
       setReady(true);
@@ -252,7 +255,14 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
   }
 
   const pendingCount=orders.filter(o=>o.status==='pending').length;
-  const visibleOrders=orders.filter(o=>(!orderGroup || o.group===orderGroup) &&
+  const [today]=useState(()=>new Date(Date.now()+21600000).toISOString().slice(0,10));
+  function inQueue(o:any,group:string){
+    if(group==='ready')return dispatchable?.has(o.id)??false;
+    if(group==='transit')return ['on_route','arrived'].includes(o.delivery_stage);
+    if(group==='today')return o.history?.some((event:any)=>event.status==='delivered'&&new Date(Date.parse(event.at)+21600000).toISOString().slice(0,10)===today);
+    return !group||o.group===group;
+  }
+  const visibleOrders=orders.filter(o=>inQueue(o,orderGroup) &&
     matches(query,'#'+o.id,shopCode(o.retailer_id),o.retailer_name,o.retailer_area,o.status,
       o.items.map((i:any)=>i.product_name).join(' ')))
     .sort((a,b)=>sort==='value'?Number(b.requested_total)-Number(a.requested_total):
@@ -277,7 +287,13 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
   }
   return (
     <div className="desk space-y-4">
-      {incoming ? <Worklist title="Incoming Orders" hint="Search order, shop or product" query={query}
+      {incoming ? <Worklist title="Incoming Orders" empty={ready&&!orders.length}
+        summary={!!orders.length&&<div className="pulse queues">
+          {[['pending','Pending orders','amber'],['ready','Ready to dispatch',''],['transit','In transit','blue'],['today','Completed today','green']].map(([key,label,tone])=>
+            <button key={key} disabled={key==='ready'&&!dispatchable} data-tone={tone} aria-pressed={orderGroup===key} onClick={()=>{setOrderGroup(key);setSelectedOrder(null);setQuery('')}}>
+              {t(label)}<strong>{key==='ready'&&!dispatchable?'—':orders.filter(o=>inQueue(o,key)).length}</strong>
+            </button>)}
+        </div>} hint="Search order, shop or product" query={query}
         search={value=>{setQuery(value);setSelectedOrder(null);}} refresh={loadAll}
         filter={orderGroup} choose={value=>{setOrderGroup(value);setSelectedOrder(null);}}
         filters={['','pending','processing','delivered','closed'].map(key=>[key,key||'All',orders.filter(o=>!key||o.group===key).length])}
@@ -318,12 +334,13 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
         {/* Supplier Orders & Fulfilment */}
         {incoming && !draftOnly && <div className="incoming-orders bg-white p-5 rounded-xl border border-slate-200 space-y-4">
           <div className="flex flex-wrap gap-2 items-center">
-            <strong>{t('Requested value')} · ৳{total.toLocaleString('en-BD',{maximumFractionDigits:2})}</strong>
+            {!!orders.length && <strong>{t('Requested value')} · ৳{total.toLocaleString('en-BD',{maximumFractionDigits:2})}</strong>}
             {!!pendingCount && <span className="waiting-chip">{t('{} pending',pendingCount)}</span>}
           </div>
 
           <div className="space-y-2 max-h-96 overflow-auto">
-            {ready && !visibleOrders.length && <p className="queue-empty">{t(query ? 'No matching orders' : orderGroup === 'pending' ? 'No pending orders' : 'No orders in this group')}</p>}
+            {ready && !orders.length && <p className="queue-empty">{t('New orders will appear here for you to review and accept.')}</p>}
+            {ready && !!orders.length && !visibleOrders.length && <p className="queue-empty">{t(query ? 'No matching orders' : orderGroup === 'pending' ? 'No pending orders' : 'No orders in this group')}</p>}
             {visibleOrders.map((o) => (
               <button key={o.id} type="button" onClick={() => {void openOrder(o.id); if(o.status!=="pending") openSummary(o.id)}}
                 aria-expanded={selectedOrder?.id === o.id}
@@ -602,9 +619,12 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
                     </form>
                   </div>
                   <div className="flex gap-1.5 flex-wrap">
+                    <details className="product-menu"><summary aria-label={t('More')+' · '+p.name}>•••</summary>
                     <button type="button" className="desk-secondary" onClick={()=>{
                       startEditProduct(p);setEditingProductId(null);setProdForm(prev=>({...prev,sku:'',available_packs:'0',active:false}));
                     }}>{t('Duplicate')}</button>
+                    {!draftOnly && <button className="desk-secondary" onClick={()=>{startEditProduct(p);setProdForm(prev=>({...prev,active:!p.active}))}}>{t(p.active?'Deactivate':'Activate')}</button>}
+                    </details>
                     <button
                       type="button"
                       onClick={() => startEditProduct(p)}

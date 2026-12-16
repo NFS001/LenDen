@@ -183,6 +183,8 @@ def test_delivered_rice_can_be_sold_by_weight(demo, delivery):
     assert client.get(path, headers=retailer).json()["unit"] == "kg"
     result = client.post(path + "/sales", headers=retailer, json={"quantity": 12.25})
     assert result.json()["quantity_remaining"] == 2.75
+    balances = client.get("/inventory/items", headers=retailer).json()
+    assert next(item for item in balances if item["item_id"] == receipt["item_id"])["days_remaining"] == 0.2
     alerts = client.get("/inventory/reorder-alerts", headers=retailer).json()
     rice = next(a for a in alerts if a["item_id"] == receipt["item_id"])
     assert (rice["unit"], rice["sales_units"], rice["stock_units"]) == ("kg", 12.25, 2.75)
