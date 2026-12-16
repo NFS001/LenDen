@@ -11,6 +11,7 @@ import { Tag, Pencil, PackagePlus, CheckCircle2 } from 'lucide-react';
 import { apiRequest } from '../api';
 
 interface Props {
+  initialOrder?:string;
   token: string;
   draftOnly?: boolean;
   section:'incoming'|'products';
@@ -32,7 +33,7 @@ const EMPTY_PROD = {
   active: true,
 };
 
-export function SupplierTab({ token, section, draftOnly = false }: Props) {
+export function SupplierTab({ initialOrder, token, section, draftOnly = false }: Props) {
   const { lang, t } = useLocale();
   const [products, setProducts] = useState<any[]>([]);
   const [brands, setBrands] = useState<{ id: number; name: string }[]>([]);
@@ -87,6 +88,8 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
     }
   }
 
+  const review=useEffectEvent((id:number)=>{void openOrder(id)});
+  useEffect(()=>{if(initialOrder)review(Number(initialOrder))},[initialOrder]);
   const loadPage = useEffectEvent(() => {
     loadAll();
   });
@@ -251,6 +254,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
         body: JSON.stringify(body),
       });
       setSelectedOrder(res);
+      openSummary(res.id);
       setMsg(
         t(["advance_cod","advance_credit","online"].includes(res.payment_method) && ["accepted","partially_fulfilled"].includes(res.status) ? "{} confirmed. Waiting for payment before dispatch." : "{} updated. Check delivery readiness under Deliveries.",code(selectedOrder.id))
       );

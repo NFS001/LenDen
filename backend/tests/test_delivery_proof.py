@@ -43,6 +43,10 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
         assert client.put(base + "/status", headers=driver, json={"stage": stage}).status_code == 200
         assert client.get(track, headers=buyer).json()["stage"] == stage
     assert client.put(base + "/proof", headers=driver, json=dict(proof, quantities=[dict(qty, units=25)])).status_code == 422
+    assert client.put(base + "/proof", headers=driver, json=proof).status_code == 409
+    proof["otp"] = client.post(track + "/otp", headers=buyer).json()["code"]
+    assert client.post(track + "/otp", headers=buyer).status_code == 429
+    assert client.put(base + "/proof", headers=driver, json=dict(proof, otp="wrong")).status_code == 422
     accepted = client.put(base + "/proof", headers=driver, json=proof)
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["stage"] == "delivered_in_inspection"
@@ -60,6 +64,9 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     complaint = client.post(f"/orders/{order['id']}/complaints", headers=buyer,
                             json={"description": "Four units missing", "order_line_id": str(line["id"])})
     assert complaint.status_code == 201, complaint.text
+    assert client.get(track, headers=buyer).json()["issue_id"] == complaint.json()["complaint_id"]
+    assert client.post(f"/orders/{order['id']}/complaints", headers=buyer,
+                       json={"description":"Repeat report"}).status_code == 409
 
 
 def test_driver_account_login_and_eligible_orders_flow(demo):
@@ -99,7 +106,7 @@ def test_driver_account_login_and_eligible_orders_flow(demo):
                       json={"stage": "arrived"}).status_code == 200
     item_line = stop["allocated_items"][0]
     proof_res = client.put(f"/driver/orders/{order['id']}/delivery/proof", headers=driver_headers, json={
-        "recipient": "Shop Owner",
+        "otp": client.post(f"/retailer/orders/{order['id']}/delivery/otp", headers=buyer).json()["code"], "recipient": "Shop Owner",
         "quantities": [{"line_id": item_line["line_id"], "product_id": item_line["product_id"], "units": 24}],
     })
     assert proof_res.status_code == 200

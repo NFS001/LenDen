@@ -914,7 +914,7 @@ def test_supplier_rep_without_pricing_blocked_from_financial_return_approvals(de
     client.put(
         f"/driver/orders/{order['id']}/delivery/proof",
         headers=drv,
-        json={"recipient": "Shop Owner", "quantities": [{"line_id": line, "product_id": lime.id, "units": 24}]},
+        json={"otp": client.post(f"/retailer/orders/{order['id']}/delivery/otp", headers=buyer).json()["code"], "recipient": "Shop Owner", "quantities": [{"line_id": line, "product_id": lime.id, "units": 24}]},
     )
     receipt = client.post(f"/retailer/order-lines/{line}/receipt", headers=buyer, json={"product_id": lime.id, "units": 24}).json()
     ret = client.post(

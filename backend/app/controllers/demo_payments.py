@@ -67,6 +67,22 @@ def release(session, order, invoice):
         payment.reconciled_at = payment.reconciled_at or datetime.now(UTC)
 
 
+def advance_invoice(order, payment):
+    view = order_view(order)
+    lines = []
+    for item in view.items:
+        for product, count in [(item, item.quantity if order.status == "pending" else item.confirmed_packs),
+                               (item.replacement, item.replacement.quantity if item.replacement and
+                                item.replacement.status == "approved" else 0)]:
+            if count:
+                lines.append(dict(name=product.product_name, packs=count, pack=product.pack_label,
+                                  price=str(product.unit_price)))
+    total = view.requested_total if order.status == "pending" else view.confirmed_total
+    return dict(number=f"ADV-{payment.id:06d}", order_id=order.id, at=payment.confirmed_at.isoformat(),
+                supplier=view.supplier_name, shop=view.retailer_name, channel=payment.channel,
+                paid=str(payment.amount), due=str(max(Decimal(0), total-payment.amount)), total=str(total), lines=lines)
+
+
 def summary(session, order):
     invoice = session.scalar(select(Invoice).filter_by(supplier_order_id=order.id))
     closed = order.status in ("cancelled", "rejected")
@@ -90,14 +106,14 @@ def summary(session, order):
         if phase == "balance" and order.payment_method not in ("advance_credit","credit"):
             phase = None
     cash_paid = Decimal(order.cash["retailer"]) if order.cash.get("matched") else Decimal(0)
-    return dict(method=order.payment_method, cash=order.cash, target=target, paid=paid, cash_paid=cash_paid,
+    return dict(method=order.payment_method, cash_request=order.cash_request, cash=order.cash, target=target, paid=paid, cash_paid=cash_paid,
                 cash_due=due if order.payment_method in ("cod","advance_cod") and not closed else None,
                 simulation=True, order_id=order.id, phase=phase,
                 deadline=invoice.due_date if invoice else None, remaining=0 if closed else max(Decimal(0),due-cash_paid),
                 review=bool((invoice and not ready) or paid > total or (closed and paid)),
                 payments=[dict(channel=p.channel, reference=p.payment_reference, amount=p.amount, phase=p.payment_phase,
                     status="Failed" if p.confirmation_status == "failed" else
-                    "Released" if p.reconciled_at else "Refund pending" if closed else "Held")
+                    "Cash received" if p.channel == "Cash" else "Released" if p.reconciled_at else "Refund pending" if closed else "Held")
                     for p in records])
 
 
@@ -127,11 +143,16 @@ def pay(order_id: PathID, data: Charge, session: Database, retailer: Retailer):
         raise HTTPException(409, "Pay the confirmed advance amount.")
     if state["phase"] != data.phase or data.amount > state["remaining"]:
         raise HTTPException(409, "Check the order stage and remaining amount.")
-    session.add(PaymentRecord(supplier_order_id=order.id, retailer_id=order.retailer_id,
+    if order.cash_request:
+        raise HTTPException(409, "Cash confirmation is pending.")
+    payment = PaymentRecord(supplier_order_id=order.id, retailer_id=order.retailer_id,
         supplier_id=order.supplier_id, provider=PROVIDER, payment_reference=reference,
         channel=data.channel, amount=data.amount, currency="BDT", payment_phase=data.phase, is_test=True,
-        confirmation_status=status, confirmed_at=datetime.now(UTC) if status=="test_confirmed" else None))
+        confirmation_status=status, confirmed_at=datetime.now(UTC) if status=="test_confirmed" else None)
+    session.add(payment)
     session.flush()
+    if data.phase == "advance" and payment.confirmed_at:
+        order.advance_document = advance_invoice(order, payment)
     release(session, order, invoice)
     result = summary(session, order)
     session.commit()

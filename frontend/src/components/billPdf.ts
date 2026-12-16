@@ -3,6 +3,7 @@ import {PDFDocument} from 'pdf-lib';
 // Draw after browser shaping so conjuncts and dependent Bengali vowels stay together.
 export async function downloadBill(row:any,bn:boolean){
   const bill=row.invoice;
+  const advance=!!row.advance;
   const label=(en:string,bangla:string)=>bn?bangla:en;
   const locale=bn?'bn-BD':'en-BD';
   const amount=(n:unknown)=>'৳ '+Number(n||0).toLocaleString(locale,{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -19,12 +20,12 @@ export async function downloadBill(row:any,bn:boolean){
   };
   function header(){
     ctx.fillStyle='#fffdf7';ctx.fillRect(0,0,1240,1754);
-    ctx.fillStyle='#164d38';y=112;draw('LenDen',76,57);draw(label('Invoice','চালান')+' · '+bill.invoice_number,1164,36,true);
+    ctx.fillStyle='#164d38';y=112;draw('LenDen',76,57);draw((advance?label('Advance invoice','অগ্রিম বিল'):label('Invoice','চালান'))+' · '+bill.invoice_number,1164,36,true);
     y+=70;draw(bill.supplier_name+' → '+bill.retailer_name,76,34);
-    y+=55;draw(label('Issued','ইস্যু')+' '+date(bill.issued_at)+'     '+(Number(row.balance.outstanding)>0?label('Due','পরিশোধের শেষ তারিখ')+' '+(bill.due_date?date(bill.due_date):'—'):label('Paid in full','সম্পূর্ণ পরিশোধিত')),76);
+    y+=55;draw(label('Issued','ইস্যু')+' '+date(bill.issued_at)+'     '+(advance?row.advance.channel:Number(row.balance.outstanding)>0?label('Due','পরিশোধের শেষ তারিখ')+' '+(bill.due_date?date(bill.due_date):'—'):label('Paid in full','সম্পূর্ণ পরিশোধিত')),76);
     draw('ORD-'+String(row.id).padStart(5,'0'),1164,29,true);
     y+=72;
-    draw(label('Product','পণ্য'),76);draw(label('Units','একক'),680,28,true);draw(label('Price / pack','প্যাকের দাম'),915,28,true);draw(label('Amount','পরিমাণ'),1164,28,true);
+    draw(label('Product','পণ্য'),76);draw(advance?label('Packs','প্যাক'):label('Units','একক'),680,28,true);draw(label('Price / pack','প্যাকের দাম'),915,28,true);draw(label('Amount','পরিমাণ'),1164,28,true);
     y+=26;
   }
   async function flush(){
@@ -41,11 +42,15 @@ export async function downloadBill(row:any,bn:boolean){
     draw(bn&&row.products[i.product_id]?.bn||i.product_name,76,31,false,495);
     draw(Number(i.received_units).toLocaleString(locale),680,29,true);
     draw(amount(i.unit_pack_price),915,29,true,218);draw(amount(i.line_total),1164,29,true,230);
-    y+=40;draw(i.pack_label+' · '+Number(i.pack_size).toLocaleString(locale)+' '+label('units per pack','একক প্রতি প্যাক'),76,24,false,700);y+=28;
+    y+=40;draw(advance?i.pack_label:i.pack_label+' · '+Number(i.pack_size).toLocaleString(locale)+' '+label('units per pack','একক প্রতি প্যাক'),76,24,false,700);y+=28;
   }
   if(y>1070){await flush();header()}
   const paid=Number(bill.paid_amount)+Number(row.balance.simulation_paid||row.balance.cash_paid||0);
-  for(const [title,value] of [[label('Gross','মোট দাম'),bill.gross_amount],[label('Discount','ছাড়'),bill.discount_amount],
+  for(const [title,value] of advance?[
+    [label('Advance paid','অগ্রিম পরিশোধ'),paid],
+    [label('Balance at payment','পেমেন্টের সময় বাকি'),row.balance.outstanding],
+    [label('Order total','অর্ডারের মোট মূল্য'),bill.net_total]
+  ]:[[label('Gross','মোট দাম'),bill.gross_amount],[label('Discount','ছাড়'),bill.discount_amount],
     [label('Returns','ফেরত'),bill.adjustment_total],[label('Corrections','সংশোধন'),bill.quantity_correction_total],
     [label('Invoice total','চালান মূল্য'),bill.net_total],[label('Paid','পরিশোধিত'),paid],[label('Balance due','বকেয়া'),row.balance.outstanding]]){
     y+=60;draw(title,76,32);draw(amount(value),1164,32,true)
@@ -54,4 +59,15 @@ export async function downloadBill(row:any,bn:boolean){
   const url=URL.createObjectURL(new Blob([new Uint8Array(await pdf.save())],{type:'application/pdf'}));
   const link=document.createElement('a');link.href=url;link.download=bill.invoice_number+(bn?'-bn':'-en')+'.pdf';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000)
+}
+
+
+export function downloadAdvance(doc:any,bn:boolean){
+  return downloadBill({
+    advance:doc, id:doc.order_id, products:{}, balance:{outstanding:doc.due},
+    invoice:{invoice_number:doc.number, supplier_name:doc.supplier, retailer_name:doc.shop,
+      issued_at:doc.at, paid_amount:doc.paid, net_total:doc.total,
+      items:doc.lines.map((line:any)=>({product_name:line.name,received_units:line.packs,pack_label:line.pack,
+        unit_pack_price:line.price,line_total:Number(line.price)*line.packs}))}
+  },bn);
 }

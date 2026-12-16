@@ -1,5 +1,6 @@
 import {useLocale} from '../locale';
 import { PasswordField } from './PasswordField';
+import {openSummary} from './orderTools';
 import {OrderLink} from './OrderSheet';
 import {code} from './orderTools';
 import { useEffect, useState, useRef } from 'react';
@@ -98,7 +99,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
     <div className="fin-panel"><h3>{business?t('Order details'):t('Inspect an order')}</h3>
       {business && <p>{t('Select an order to pay, confirm delivery or request a correction.')}</p>}
       {admin?<form onSubmit={e=>{e.preventDefault();choose(String(new FormData(e.currentTarget).get('order')))}}><label>{t('Order ID')}<input type="number" name="order" min={1} required/></label><button>{t('Open order')}</button></form>:
-        <select aria-label={t('Select order')} value={id} onChange={e=>choose(e.target.value)}>
+        <select aria-label={t('Select order')} value={agent?id:''} onChange={e=>{const value=e.target.value;choose(value);if(value&&!agent)openSummary(value)}}>
           <option value="">{t('Select order')}</option>{orders.map(o=><option key={o.id} value={o.id}>{code(o.id)} {o.items?.map((r:Data)=>r.product_name).join(', ')} {o.status&&' · '+statuses(o.status)}</option>)}</select>}
       {balance && <p>{Number(balance.outstanding)>0?t('Balance due')+' '+money(balance.outstanding)+' · '+t('Due')+' '+new Date(balance.next_unpaid_deadline||balance.original_deadline).toLocaleDateString(locale,{timeZone:'Asia/Dhaka'}):t('Paid in full')}</p>}
       {id && <OrderPanel key={id+'-'+version} {...{token,role,demo,id,agents,selected,busy,send}}/>}
@@ -108,19 +109,19 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
 }
 
 type Send=(path:string,body:Data,ok:string,method?:string)=>Promise<void>;
-function OrderPanel({id,token,role,demo,agents,selected,busy,send}:Props & {
+function OrderPanel({id,token,role,agents,selected,busy,send}:Props & {
   id:string;agents:Data[];selected?:Data;busy:boolean;send:Send;
 }){
-  const {t,money,day,statuses}=useLedgerLocale();
+  const {t,statuses}=useLedgerLocale();
   const admin=role==='admin', agent=role==='agent', retail=role==='retailer';
   const [check,setCheck]=useState<Data>();
-  const [payment,setPayment]=useState<Data>();
+
   const [requests,setRequests]=useState<Data[]>([]);
   const [error,setError]=useState('');
   const request=useRef(crypto.randomUUID());
   const root='/orders/'+id;
   const corrections=root+'/ledger-corrections';
-  const path='/demo'+root+'/payments';
+
   useEffect(()=>{
     let active=true;
     const get=(url:string,save:(v:any)=>void,optional=false)=>apiRequest(url,{token}).then(v=>{
@@ -128,9 +129,9 @@ function OrderPanel({id,token,role,demo,agents,selected,busy,send}:Props & {
     }).catch(e=>{if(active && !(optional && /assign|inspection not found/i.test(e.message)))setError(e.message)});
     void get(root+'/inspection',setCheck,true);
     if(!agent)void get(corrections,setRequests);
-    if(demo && !admin && !agent)void get(path,setPayment);
+
     return ()=>{active=false};
-  },[token,root,corrections,path,agent,admin,demo]);
+  },[token,root,corrections,agent]);
   const review=check && !check.confirmed_at && ((agent&&!check.witnessed_at)||(retail&&check.witnessed_at));
   function confirm(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
@@ -147,19 +148,7 @@ function OrderPanel({id,token,role,demo,agents,selected,busy,send}:Props & {
   return <>
     {error && <p role="alert">{error}</p>}
     {selected?.retailer_credit && !retail && <p>{t('Retailer rating')} · {selected.retailer_credit.rating}/100 · {t(selected.retailer_credit.warning)}</p>}
-    {!agent && <OrderLink id={id}>{t('Order details and payments')}</OrderLink>}
-    {payment?.method==="flex" && <div className="fin-demo"><h3>{t('Payment summary')}</h3>
-      <p>{t('Remaining balance')} <strong>{money(payment.remaining)}</strong> {Number(payment.remaining)>0?(payment.deadline?' · '+t('Due')+' '+day(payment.deadline):' · '+t('Due 14 days after invoicing')):' · '+t('Paid in full')}</p>
-      {payment.payments.map((p:Data)=><div key={p.reference}><strong>{money(p.amount)} · {t(p.phase)} · {t(p.status)}</strong><p>{p.reference.replace(/^SIM-/,'PAY-')}</p></div>)}
-      {payment.review && <p>{t('Review required. No automatic release of held funds.')}</p>}
-      {retail && payment.phase && <form onSubmit={e=>{
-        e.preventDefault();const f=new FormData(e.currentTarget);
-        void send(path,{amount:f.get('amount'),outcome:'success',phase:payment.phase,request_id:request.current},
-          'Payment recorded.');
-      }}><label>{payment.phase==='advance'?t('Advance (BDT)'):t('Balance payment (BDT)')}<input name="amount" type="number" min="0.01" step="0.01" required max={payment.remaining}/></label>
-        <button disabled={busy}>{t('Confirm payment')}</button></form>}
-      {!payment.deadline && <p>{t('The advance is held until the shop confirms delivery.')}</p>}
-    </div>}
+    {admin && <OrderLink id={id}>{t('Order details and payments')}</OrderLink>}
     {admin && !check && <form onSubmit={e=>{e.preventDefault();void send('/admin'+root+'/inspection-agent',{agent_id:Number(new FormData(e.currentTarget).get('agent'))},'Agent assigned.','PUT')}}>
       <label>{t('Agent for')} {code(id)}<select name="agent" required><option value="">{t('Choose agent')}</option>{agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><button disabled={busy}>{t('Assign agent')}</button></form>}
     {!check && !admin && !agent && selected?.delivery_stage==='delivered_in_inspection' && <p>{retail?t('Open order details to review the delivery and issue your invoice.'):t('Waiting for the shop to confirm delivery.')}</p>}

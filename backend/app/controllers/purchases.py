@@ -186,3 +186,69 @@ def resolve(order_id: PathID,session: Database,admin: Admin,data: Resolution):
     order.cash={"history":history}
     session.commit()
     return {"review":False}
+
+
+@router.get("/payments/advance-invoices")
+def advance_documents(session: Database, actor: Trader):
+    from app.models.invoicing import PaymentRecord
+    from app.controllers.demo_payments import advance_invoice
+    if "payments" not in session.info.get("staff_rights", ["payments"]):
+        raise HTTPException(403, "Payment permission required.")
+    owner = Order.supplier_id if actor.role == "supplier" else Order.retailer_id
+    records = session.execute(select(Order, PaymentRecord, Invoice.invoice_number)
+        .join(PaymentRecord, PaymentRecord.supplier_order_id == Order.id)
+        .outerjoin(Invoice, Invoice.supplier_order_id == Order.id)
+        .where(owner == actor.id, PaymentRecord.payment_phase == "advance",
+               PaymentRecord.retailer_id == Order.retailer_id, PaymentRecord.supplier_id == Order.supplier_id,
+               PaymentRecord.confirmation_status.in_(("test_confirmed", "verified")))
+        .order_by(PaymentRecord.id.desc()))
+    return [dict(order.advance_document or advance_invoice(order, payment), final=final,
+                 cancelled=order.status in ("cancelled", "rejected")) for order, payment, final in records]
+
+
+@router.post("/retailer/orders/{order_id}/cash-advance")
+def request_cash_advance(order_id: PathID, session: Database, retailer: Retailer):
+    from app.controllers.demo_payments import require_demo
+    from app.services.activity import notify
+    if "payments" not in session.info.get("staff_rights", ["payments"]):
+        raise HTTPException(403, "Payment permission required.")
+    require_demo()
+    order = owned_order(session, retailer, order_id, lock=True)
+    state = summary(session, order)
+    if (order.payment_method not in ("advance_cod", "advance_credit") or state["phase"] != "advance"
+            or not state["target"] or order.cash_request):
+        raise HTTPException(409, "Cash advance unavailable.")
+    order.cash_request = dict(amount=str(state["target"]), at=datetime.now(timezone.utc).isoformat())
+    notify(session, order.supplier_id, "orders", "incoming", "Confirm cash advance", str(state["target"]), order_id=order.id)
+    session.commit()
+    return {"pending": True}
+
+
+class CashDecision(BaseModel):
+    received: bool
+
+
+@router.post("/supplier/orders/{order_id}/cash-advance")
+def confirm_cash_advance(order_id: PathID, session: Database, supplier: Supplier, data: CashDecision):
+    from app.controllers.demo_payments import require_demo, advance_invoice, PROVIDER
+    from app.models.invoicing import PaymentRecord
+    from uuid import uuid4
+    if "payments" not in session.info.get("staff_rights", ["payments"]):
+        raise HTTPException(403, "Payment permission required.")
+    require_demo()
+    order = owned_order(session, supplier, order_id, lock=True)
+    state = summary(session, order)
+    if not order.cash_request or state["phase"] != "advance" or state["target"] != Decimal(order.cash_request["amount"]):
+        raise HTTPException(409, "Cash advance unavailable.")
+    order.cash_request = None
+    if data.received:
+        payment = PaymentRecord(supplier_order_id=order.id, retailer_id=order.retailer_id,
+            supplier_id=order.supplier_id, provider=PROVIDER, payment_reference=f"SIM-{order.id}-{uuid4()}",
+            channel="Cash", amount=state["target"], currency="BDT", payment_phase="advance", is_test=True,
+            confirmation_status="test_confirmed", confirmed_at=datetime.now(timezone.utc))
+        session.add(payment)
+        session.flush()
+        order.advance_document = advance_invoice(order, payment)
+    add_history(order, supplier, "cash_advance_received" if data.received else "cash_advance_declined")
+    session.commit()
+    return {"received": data.received}

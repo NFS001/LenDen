@@ -189,14 +189,33 @@ export function InventoryTab({ focus, token }: Props) {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-3">
-            <label className="restock-terms md:col-span-2">{t('Payment terms')}
+            {alerts.some(a=>!a.local)&&<label className="restock-terms md:col-span-2">{t('Payment terms')}
               <select value={restockTerms} onChange={e=>setRestockTerms(e.target.value)}>
                 {Object.entries(methods).filter(([key])=>key!=='flex').map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}
               </select>
-            </label>
+            </label>}
             {alerts.map((a) => {
               const matched = items.find((it) => it.item_id === a.item_id);
               const productName = matched?.displayName || t("Product #{}", a.product_id);
+              if (a.local) return <form key={a.item_id} id={'restock-'+a.item_id} tabIndex={-1}
+                className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 text-sm space-y-2"
+                onSubmit={async e=>{
+                  e.preventDefault();
+                  if(busyItem!==null)return;
+                  setBusyItem(a.item_id);
+                  try{
+                    await apiRequest('/inventory/items/'+a.item_id+'/external-purchases',{method:'POST',token,
+                      body:JSON.stringify({quantity:Number(new FormData(e.currentTarget).get('qty'))})});
+                    await loadInventory();
+                  }catch(error:any){setErr(error.message)}finally{setBusyItem(null)}
+                }}>
+                <strong>{productName}</strong>
+                <p>{t('Sold')} {Number(a.sales_units)} · {t('On hand')} {Number(a.stock_units)} {t(unitLabel(a.unit))}</p>
+                <p>{t('Suggested for 7 days')} · <b>{Number(a.suggested_units)} {t(unitLabel(a.unit))}</b></p>
+                <label>{t('Quantity received')} <input key={a.suggested_units} required name="qty" className="w-24 border rounded p-2"
+                  type="number" step={a.unit==='piece'?1:.001} min={a.unit==='piece'?1:.001} defaultValue={Number(a.suggested_units)}/></label>
+                <button className="rounded-lg bg-emerald-900 text-white p-2" disabled={busyItem!==null}>{t('Add to stock')}</button>
+              </form>
               const chosenPacks = alertPacks[a.item_id] ?? a.suggested_packs ?? 1;
               const unitCost = a.suggested_packs > 0 ? Number(a.estimated_cost || 0) / a.suggested_packs : 0;
               const estTotal = Math.round(unitCost * chosenPacks * 100) / 100;
@@ -285,12 +304,12 @@ export function InventoryTab({ focus, token }: Props) {
               <strong>{it.quantity} {t(it.selling_label || unitLabel(it.unit))}</strong>
               {(!it.quantity || low) && <small>{t(it.quantity ? 'Restock needed' : 'Out of stock')}</small>}
               {days!==null&&it.quantity>0&&<span>{t('About {} days left',Number(days).toLocaleString(lang==='bn'?'bn-BD':'en-GB',{maximumFractionDigits:1}))}</span>}
-              {alert?.suggested_packs>0&&<button className="reorder-link" onClick={()=>{
+              {(alert?.local||alert?.suggested_packs>0)&&<button className="reorder-link" onClick={()=>{
                 const panel=document.querySelector<HTMLDetailsElement>('.stock-restock');
                 if(panel)panel.open=true;
                 const target=document.getElementById('restock-'+id);
                 target?.focus();target?.scrollIntoView({block:'center'});
-              }}>{t('Reorder')} →</button>}
+              }}>{t(alert.local?'Add stock':'Reorder')} →</button>}
             </div>
             <StockAmount amount={amount} unit={it.unit} label={t('Quantity')+' · '+it.displayName}
               onChange={value=>{setQtyByItem(prev=>({...prev,[id]:value})); setNotice(null);}}/>

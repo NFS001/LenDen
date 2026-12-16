@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.core.auth import Database, Retailer
 from app.services.catalogue import PathID
-from app.services.restock import observation_days, restock_candidates, sales_window
+from app.services.restock import local_restock, observation_days, restock_candidates, sales_window
 from app.models.core import Brand, Business, Order, OrderItem, Product, ReorderRecommendation, StockAllocation
 from app.models.delivery import DeliveryProof
 from app.models.returns import DeliveryReceipt
@@ -237,6 +237,7 @@ def alerts(session, retailer, budget):
                            units_per_pack=product.units_per_pack, minimum_packs=product.minimum_packs,
                            available_packs=product.available_packs, desired_packs=desired, suggested_packs=packs,
                            estimated_cost=cost, explanation=reason))
+    result.extend(row for _, row in local_restock(session, retailer))
     return result
 
 

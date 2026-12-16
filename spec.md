@@ -225,3 +225,13 @@ These decisions supersede earlier behaviour.
 - Driver counts reflect stops on the selected route regardless of date. Proof completes the stop. Show cargo once.
 - Save optional custom or suggested brand, opening stock and barcode together. Scanning or entering the barcode prepares the sale amount. Record sale deducts stock. Use the receipt, credit note or transaction number for a completed return.
 - Apply store_brand_0020 before the inventory API update. It adds the nullable local_brand column on inventory_stock_balances.
+
+
+## 16 December 2026 · Guided orders and receipt
+
+1. Open the selected ledger order immediately. Show the next role-specific action and refresh active order and tracking views. Supplier assignment preselects order, area and date.
+2. For outside products suggest a seven-day shortfall from store sales, editable in stock units. Keep the supplier pack calculation for catalogue goods.
+3. Payment choices show provider logos and use only LD42 locally. Confirm online payments immediately in the prototype. Cash advances require supplier acknowledgment. Show ADV invoices, balances and bilingual downloads to both owners. Link to the final invoice without counting the advance twice.
+4. Require a shop-generated delivery code at driver proof. Enforce ownership, assigned driver, arrival, five-minute expiry, five attempts, 30-second resend delay and single use. Keep stock acceptance separate from handoff.
+5. Lock repeat reports during review. Send the remedy preference to Complaints. Review shortages at inspection. For received products, link to Returns and support a one-time adjustment from completed refunds or credit notes.
+6. Deploy handoff_0021 after store_brand_0020. The new orders columns are delivery_challenge, advance_document and cash_request.

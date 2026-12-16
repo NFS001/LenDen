@@ -43,3 +43,11 @@ main button.order-link,.profile-dialog button.order-link{font:inherit;display:in
 .payment-state[data-status=Held] {color:#8a4500}
 .payment-state[data-status=Released] {color:#126139}
 .payment-state[data-status=Failed] {color:#962b1e}
+
+.order-sheet .next-guide{background:#fff1cd;border-color:#ebd29b;gap:6px}
+.payment-logos{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:6px;margin:8px 0}
+.payment-logos button{display:grid;justify-items:center;font-size:12px;background:white;border-radius:10px;border:1px solid #ccd7cb;padding:6px 2px}
+.payment-logos img{height:38px;width:70px;object-fit:contain}
+.payment-logos button[aria-pressed=true]{outline:2px solid #164d38}
+.handoff :is(input,select,textarea){display:block;width:100%;background:white;border:1px solid #ccd7cb;padding:9px;border-radius:8px}
+.order-sheet .handoff{margin-bottom:12px}

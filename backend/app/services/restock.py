@@ -54,3 +54,25 @@ def restock_candidates(session, retailer=None):
         desired = max(product.minimum_packs, ceil(Decimal(gap) / product.units_per_pack)) if sold else 0
         coverage = Decimal(balance.quantity) / rate if rate else Decimal("Infinity")
         yield coverage, product.id, product, balance, sold or 0, days, desired
+
+
+def local_restock(session, retailer=None):
+    # There is no minimum pack size or supplier lead time for outside purchases.
+    now = datetime.now(timezone.utc)
+    sales, first = sales_window(now)
+    query = (select(StockBalance, sales.c.units, first.c.started)
+             .join(Business, cast(Business.id, String) == StockBalance.store_id)
+             .join(sales, sales.c.item_id == StockBalance.item_id)
+             .join(first, first.c.item_id == StockBalance.item_id)
+             .where(StockBalance.sku_id.like("local-%"), Business.verified, ~Business.suspended,
+                    Business.role == "retailer", Business.registration_mode == registration_mode()))
+    if retailer is not None:
+        query = query.where(Business.id == retailer.id)
+    for balance, sold, started in session.execute(query):
+        days = observation_days(now, started)
+        scale = 1 if balance.unit == "piece" else 1000
+        gap = Decimal(ceil(Decimal(sold) * 7 * scale / days)) / scale - balance.quantity
+        if gap > 0:
+            yield balance, dict(local=True, item_id=balance.item_id, product_id=None, unit=balance.unit,
+                                stock_units=balance.quantity, sales_units=sold, observation_days=days,
+                                suggested_units=gap, suggested_packs=0)

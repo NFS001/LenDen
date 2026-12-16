@@ -48,6 +48,8 @@ class ReturnView(BaseModel):
     status: str
     decision_reason: str | None
     reference: str | None
+    adjustable_invoice: int | None = None
+    adjusted: bool = False
 
     @computed_field
     @property

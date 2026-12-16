@@ -86,7 +86,7 @@ def _prepare_delivered_order_with_receipt(demo):
         f"/driver/orders/{order['id']}/delivery/proof",
         headers=driver,
         json={
-            "recipient": "Shop Manager",
+            "otp": client.post(f"/retailer/orders/{order['id']}/delivery/otp", headers=retailer).json()["code"], "recipient": "Shop Manager",
             "quantities": [
                 {"line_id": line["id"], "product_id": lime_id, "units": 18},
                 {"line_id": line["id"], "product_id": orange_id, "units": 6},
@@ -284,6 +284,10 @@ def test_feature10_one_time_adjustments_and_test_payment_isolation(demo):
     client.post(f"/retailer/returns/{cn_case['id']}/handover", headers=retailer)
     client.post(f"/retailer/returns/{cn_case['id']}/settlement", headers=retailer, json={"reference": "CN-SETTLE-77"})
 
+    def listed_return():
+        rows = client.get("/supplier/returns", headers=supplier).json()
+        return next(row for row in rows if row["id"] == cn_case["id"])
+    assert listed_return()["adjustable_invoice"] == invoice_id
     # Apply one-time Feature 10 adjustment.
     adj_res = client.post(
         f"/supplier/invoices/{invoice_id}/adjustments",
@@ -291,6 +295,7 @@ def test_feature10_one_time_adjustments_and_test_payment_isolation(demo):
         json={"return_case_id": cn_case["id"]},
     )
     assert adj_res.status_code == 201, adj_res.text
+    assert listed_return()["adjusted"] and not listed_return()["adjustable_invoice"]
     adj_body = adj_res.json()
     assert adj_body["adjustment_total"] == "54.00"
     assert adj_body["net_total"] == "202.50"
@@ -414,7 +419,7 @@ def test_zero_unit_shortage_rounding_cap_and_overpaid_status(demo):
         f"/driver/orders/{order['id']}/delivery/proof",
         headers=driver,
         json={
-            "recipient": "Shopkeeper",
+            "otp": client.post(f"/retailer/orders/{order['id']}/delivery/otp", headers=retailer).json()["code"], "recipient": "Shopkeeper",
             "quantities": [
                 {"line_id": lime_line["id"], "product_id": lime.id, "units": 0},
                 {"line_id": tea_line["id"], "product_id": tea.id, "units": 3},

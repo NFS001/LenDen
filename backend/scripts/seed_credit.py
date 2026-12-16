@@ -201,6 +201,7 @@ def dispatch(client, engine, who, name, delivered=10, confirmed=10, order_id=Non
             f"/driver/orders/{oid}/delivery/proof",
             driver,
             {
+                "otp": api(client, "POST", f"/retailer/orders/{oid}/delivery/otp", who["r"], {})["code"],
                 "recipient": "Fictional shopkeeper",
                 "quantities": [{"line_id": line_id, "product_id": who["product"], "units": delivered}],
             },

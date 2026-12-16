@@ -78,10 +78,12 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const [advances,setAdvances]=useState<any[]>([]);
   const [online,setOnline]=useState<{id:number;order_id:number;shop:string;amount:string;channel:string;at:string;phase:string;state:string}[]>([]);
   async function loadInvoices(nextStatus = status) {
     setErr(null);
     try {
+      setAdvances(await apiRequest('/payments/advance-invoices',{token}));
       if(role==='supplier')setOnline(await apiRequest('/supplier/payments/online',{token}));
       const page = await fetchInvoices(token, role, '' ,1,100);
       const rows = [...page.items];
@@ -243,6 +245,25 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       </div>
 
       {balances && <div className="pulse">{['Outstanding','Due in 7 days','Overdue'].map((label,i)=><div key={label} data-tone={balances[i]?['','amber','red'][i]:''}>{t(label)}<strong>{money(balances[i])}</strong></div>)}</div>}
+      {!status&&advances.length>0&&<section className="bg-white rounded-xl p-4 border space-y-2">
+        <h3 className="font-semibold">{t('Advance invoices')}</h3>
+        <div className="max-h-80 overflow-auto">{advances.map(a=><details className="border-t py-3 text-sm" key={a.number}>
+          <summary className="cursor-pointer">{a.number} · {role==='supplier'?a.shop:a.supplier} · {t(a.channel)} · {formatDate(a.at,lang)}
+            <span className="flex flex-wrap gap-3 mt-1">
+              <strong>{t('Paid')} {money(a.paid)}</strong>
+              <strong>{a.cancelled?t('Cancelled'):a.final?t('Final invoice')+' '+a.final:t('Balance due')+' '+money(a.due)}</strong>
+              <span>{t('Total')} {money(a.total)}</span>
+            </span>
+          </summary>
+          <OrderLink id={a.order_id}/>
+          {a.lines.map((l:any,i:number)=><p key={i}>{l.name} · {l.pack} · {l.packs} × {money(l.price)}</p>)}
+          <p>{t('Balance at payment')} · {money(a.due)}</p>
+          {!a.cancelled&&<div className="flex flex-wrap gap-2 mt-2">{['English','বাংলা'].map(l=>
+            <button className="border rounded-lg px-3 py-2" key={l} onClick={()=>void run(async()=>{
+              const {downloadAdvance}=await import('./billPdf');await downloadAdvance(a,l==='বাংলা');
+            })} disabled={busy}>{l} PDF</button>)}</div>}
+        </details>)}</div>
+      </section>}
       {role==='supplier' && status==="" && online.length>0 && <section className="bg-white p-4 rounded-xl border border-slate-200 space-y-2">
         <h3 className="font-semibold">{t('Online payments')}</h3>
         <p className="text-sm">{t('Held payments are released after delivery is confirmed.')}</p>
@@ -255,7 +276,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         <div>
           <h3 className="font-medium text-slate-800">{t('Awaiting delivery confirmation')}</h3>
           <p className="text-xs text-slate-500">
-            {t('Invoices are issued after delivery confirmation. Check each invoice for its payment deadline.')}
+            {t('Final invoices are issued after delivery confirmation. Check each invoice for its payment deadline.')}
           </p>
         </div>
 
@@ -291,7 +312,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
 
       <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium text-slate-800">{t('Invoices')} ({invoices.length})</h3>
+          <h3 className="font-medium text-slate-800">{t('Final invoices')} ({invoices.length})</h3>
           <div className="flex gap-1 text-xs">
             {STATUS_FILTERS.map((filter) => (
               <button
@@ -313,7 +334,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         </div>
 
         {invoices.length === 0 ? (
-          <p className="text-sm text-slate-500">{t('No invoices for this filter.')}</p>
+          <p className="text-sm text-slate-500">{t(advances.length?'No final invoices for this filter.':'No invoices for this filter.')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">

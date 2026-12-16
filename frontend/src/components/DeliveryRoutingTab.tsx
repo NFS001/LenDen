@@ -1,3 +1,4 @@
+import {Handoff} from './Handoff';
 import {OrderLink} from './OrderSheet';
 import {code} from './orderTools';
 import { FleetPanel, type Fleet, type Driver } from './Fleet';
@@ -59,7 +60,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
   const [orders, setOrders] = useState<any[]>([]);
   const [trackOrderId, setTrackOrderId] = useState(initialOrder||'');
   const [trackData, setTrackData] = useState<any>(null);
-  const [issueText, setIssueText] = useState('');
+  const focused=useRef(false);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -122,11 +123,21 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       setSelectedPlan((prev:any)=>current.find((p:any)=>p.id===prev?.id) ?? current[0] ?? null);
       const elig = Array.isArray(eligibleRes) ? eligibleRes : [];
       setEligibleOrders(elig);
+      const requested=elig.find(o=>String(o.order_id)===initialOrder);
+      const assigned=planList.find((p:any)=>p.stops.some((s:any)=>String(s.order_id)===initialOrder));
+      if(initialOrder&&!focused.current){
+        focused.current=true;
+        if(requested){
+          setArea(requested.area);setDeliveryDate(requested.expected_delivery);setScreen('edit');
+        }else if(assigned){
+          setSelectedPlan(assigned);setScreen(complete(assigned)?'completed':'assigned');
+        }else setErr(t('This order is not ready for dispatch. Check payment and shop location.'));
+      }
       setStopConfigs((prev) => {
         const next: Record<number, StopConfig> = {};
         elig.forEach((o: any) => {
           next[o.order_id] = {
-            selected: prev[o.order_id]?.selected ?? false,
+            selected: prev[o.order_id]?.selected ?? (requested?.order_id===o.order_id),
             priority: prev[o.order_id]?.priority ?? false,
           };
         });
@@ -361,7 +372,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       await apiRequest(`/driver/orders/${stop.order_id}/delivery/proof`, {
         method: 'PUT',
         token,
-        body: JSON.stringify({ recipient, quantities }),
+        body: JSON.stringify({ recipient, quantities, otp:new FormData(e.currentTarget as HTMLFormElement).get('otp') }),
       });
       setProofOrderId(null);
       setMsg(t("Proof saved for {}. Waiting for the shop to confirm delivery.", code(stop.order_id)));
@@ -382,6 +393,20 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
     return ()=>clearTimeout(timer);
   },[initialOrder,role]);
 
+  const follow=useEffectEvent((order:number)=>{
+    if(document.hidden)return;
+    apiRequest('/retailer/orders/'+order+'/delivery',{token}).then(result=>{
+      setTrackData((previous:any)=>previous?.order_id===order?result:previous);
+    }).catch(()=>{});
+  });
+  const tracking=trackData?.order_id;
+  useEffect(()=>{
+    if(role!=='retailer'||!tracking)return;
+    const refresh=()=>follow(tracking);
+    const timer=setInterval(refresh,8000);
+    window.addEventListener('lenden-finance',refresh);
+    return ()=>{clearInterval(timer);window.removeEventListener('lenden-finance',refresh)};
+  },[role,tracking]);
   async function trackOrderDelivery(oid?: string) {
     const target = oid || trackOrderId;
     if (!target) return;
@@ -395,24 +420,6 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       setTrackData(res);
     } catch (e: any) {
       setTrackData(null);
-      setErr(t(e.message));
-    }
-  }
-
-  async function reportMissingOrIncorrect(e: React.FormEvent) {
-    e.preventDefault();
-    if (!trackData || !issueText.trim()) return;
-    setErr(null);
-    setMsg(null);
-    try {
-      const res = await apiRequest<any>(`/orders/${trackData.order_id}/complaints`, {
-        method: 'POST',
-        token,
-        body: JSON.stringify({ description: issueText.trim() }),
-      });
-      setIssueText('');
-      setMsg(t("Reported delivery discrepancy (Complaint #{}). View in Complaints.", res.complaint_id || res.id));
-    } catch (e: any) {
       setErr(t(e.message));
     }
   }
@@ -521,6 +528,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
         {screen==='edit' && <div className="route-review">
           <div className="space-y-4 min-w-0">
             <h3>{t('Review orders')}</h3>
+            {initialOrder&&<p className="rounded-lg bg-amber-50 p-3">{code(initialOrder)} · {t('Check the selected order, then choose an available driver.')}</p>}
             <label className="shop-search">
               {t('Shop ID')}
               <input placeholder={t('Enter shop ID, e.g. LD-R-0001')} value={shopSearch} onChange={e=>setShopSearch(e.target.value)}/>
@@ -795,6 +803,9 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
 
                     {proofOrderId === s.order_id && (
                       <form onSubmit={(e) => submitProof(e, s)} className="p-3 bg-white rounded-lg border border-emerald-200 space-y-3">
+                        <label className="grid gap-1">{t('Delivery code from retailer')}
+                          <input name="otp" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="off" className="border rounded-lg p-2"/>
+                        </label>
                         <div className="font-semibold text-slate-800">{t("Proof of delivery")} · {code(s.order_id)}</div>
                         <div>
                           <label className="block text-[11px] text-slate-500 mb-1">{t("Recipient Name")}</label>
@@ -968,22 +979,9 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
                 </div>
               )}
 
-              {role === 'retailer' && (
-                <form onSubmit={reportMissingOrIncorrect} className="p-3 bg-white rounded border border-slate-200 space-y-2">
-                  <div className="font-semibold text-slate-800">{t("Report Missing or Incorrect Products")}</div>
-                  <div className="grid justify-items-start gap-2">
-                    <textarea
-                      rows={3}
-                      required
-                      value={issueText}
-                      onChange={(e) => setIssueText(e.target.value)}
-                      placeholder={t("Describe missing, damaged, or wrong items on this delivery...")}
-                      className="w-full"
-                    />
-                    <button type="submit" className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded font-medium"> {t("Report Issue")} </button>
-                  </div>
-                </form>
-              )}
+              {role==='retailer' && <Handoff key={trackData.order_id} token={token} id={trackData.order_id}
+                issue={trackData.issue_id} stage={trackData.stage} refresh={()=>trackOrderDelivery(String(trackData.order_id))}/>}
+              {trackData.receipt_state==='ready'&&<OrderLink id={trackData.order_id}>{t('Confirm complete delivery')}</OrderLink>}
             </div>
           )}
         </div>

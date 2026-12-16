@@ -29,6 +29,13 @@ def open_complaint(order_id: str, report: OpenComplaint, session: Database, acto
     if report.order_line_id is not None and report.order_line_id not in order.line_ids:
         raise HTTPException(status_code=422, detail="Selected line does not belong to this order")
 
+    from app.models.core import Order
+    order_id = str(int(order_id))
+    session.execute(select(Order.id).where(Order.id == int(order_id)).with_for_update())
+    active = session.scalar(select(Complaint).where(Complaint.order_id == order_id,
+        Complaint.status.in_(["open", "escalated"])))
+    if active:
+        raise HTTPException(409, "An issue is already awaiting review. Open Complaints.")
     complaint = Complaint(
         order_id=order_id,
         order_line_id=report.order_line_id,

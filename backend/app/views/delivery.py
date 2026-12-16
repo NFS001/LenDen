@@ -17,13 +17,17 @@ class DeliveredLine(BaseModel):
     units: Count
 
 
-class ProofInput(BaseModel):
+class ProofLines(BaseModel):
     model_config = ConfigDict(extra="forbid")
     recipient: Annotated[str, label(120)]
     quantities: list[DeliveredLine] = Field(min_length=1)
 
 
-class ProofView(ProofInput):
+class ProofInput(ProofLines):
+    otp: str = Field(default="", max_length=6)
+
+
+class ProofView(ProofLines):
     model_config = ConfigDict(from_attributes=True)
     driver_reference: str
     delivered_at: datetime
@@ -34,6 +38,7 @@ class ProofView(ProofInput):
 
 
 class DeliveryView(BaseModel):
+    issue_id: int | None = None
     receipt_state: str
     order_id: int
     stage: str

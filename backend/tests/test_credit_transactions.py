@@ -134,6 +134,7 @@ def test_multiline_rollback_then_single_incident(demo):
         base + "/proof",
         driver,
         {
+            "otp": api(client, "POST", f"/retailer/orders/{oid}/delivery/otp", who["r"], {})["code"],
             "recipient": "Fictional customer",
             "quantities": [
                 {"line_id": i["id"], "product_id": i["product_id"], "units": 1} for i in order["items"]

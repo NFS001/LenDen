@@ -236,9 +236,15 @@ def sweep_activity(session):
                    "urgent" if days<0 else "action",bill.supplier_order_id,key=key)
     session.execute(text("""UPDATE notices SET seen=true WHERE NOT seen AND dedup LIKE 'due:%'
         AND NOT(dedup=ANY(CAST(:keys AS text[])))"""),dict(keys=active_due))
-    from app.services.restock import restock_candidates
+    from app.services.restock import local_restock, restock_candidates
 
     active = []
+    for balance, suggestion in local_restock(session):
+        key = f"low:{balance.item_id}"
+        active.append(key)
+        notify(session, int(balance.store_id), "inventory", "inventory", "Reorder suggested",
+               f"{balance.local_name} · {suggestion['suggested_units']:g} {balance.unit}", "action",
+               ref=balance.item_id, key=key)
     for _, _, product, balance, _, _, desired in restock_candidates(session):
         key = f"low:{balance.item_id}"
         active.append(key)

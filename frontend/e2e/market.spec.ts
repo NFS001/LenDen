@@ -174,6 +174,8 @@ test('compare neighbourhoods, publish from Banani and check out at the local pri
     const line=(await result.json())[0].items[0];
     expect(line.unit_price).toBe('204.00');
     expect(line.offer_code).toBe(code);
+    await expect(page.locator('.order-sheet')).toContainText('Next step');
+    await page.keyboard.press('Escape');
   }
   await press('Sign out');
   await signIn('pran');
@@ -337,7 +339,7 @@ test('image licence reads locally and an unrelated PDF never supplies a licence'
 });
 
 test('supplier proposes replacement, retailer approves, advance appears and driver completes the selected route',async({page,request,browser})=>{
-  test.setTimeout(60000);
+  test.setTimeout(90000);
   const password=process.env.LENDEN_DEMO_PASSWORD!;
   const buyer=await request.post('/api/auth/login',{data:{email:'rahman@lenden.test',password}});
   const headers={Authorization:'Bearer '+(await buyer.json()).access_token};
@@ -381,9 +383,21 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
     await expect(row).toContainText('Review replacement');
     await row.click();
     await shop.locator('.order-sheet').getByText('Accept replacement').click();
+    await shop.locator('.order-sheet').getByRole('button',{name:'Nagad'}).click();
+    await shop.getByPlaceholder('LD42').fill('LD42');
     await shop.locator('.order-sheet').getByText('Confirm payment').click();
     await expect(shop.locator('.order-sheet')).toContainText('Held');
+    await expect(page.getByRole('button',{name:/Assign to delivery driver/})).toBeVisible({timeout:15000});
+    await page.getByRole('button',{name:/Assign to delivery driver/}).click();
+    await expect(page.locator('.route-review').getByRole('checkbox',{name:new RegExp(ref)})).toBeChecked();
     await page.locator('[data-page=invoices]').click();
+    await expect(page.getByText('Advance invoices',{exact:true})).toBeVisible();
+    const document=page.locator('.module-three details').filter({hasText:ref}).first();
+    await document.locator('summary').click();
+    await expect(document).toContainText('Balance at payment');
+    const downloaded=page.waitForEvent('download');
+    await document.getByText('বাংলা PDF').click();
+    expect((await downloaded).suggestedFilename()).toMatch(/^ADV-.*-bn[.]pdf$/);
     await expect(page.locator('.module-three section').filter({hasText:'Online payments'})).toContainText(ref);
     const booked=await plan();
     expect(booked.ok(),await booked.text()).toBeTruthy();
@@ -404,8 +418,59 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
       await courier.keyboard.press('Escape');
       for(const action of ['Mark On Route','Mark Arrived','Record Proof & Complete Delivery'])await stop.getByText(action,{exact:true}).click();
       await stop.getByPlaceholder('Person who received the delivery').fill('Shop owner');
+      await shop.getByRole('button',{name:'Generate delivery code'}).click({timeout:15000});
+      const otp=await shop.locator('.handoff [role=status]').innerText();
+      await stop.getByLabel('Delivery code from retailer').fill(otp);
       await stop.getByText('Complete & Save Proof').click();
       await expect(courier.locator('.pulse strong')).toHaveText(['1','1','0']);
+      await shop.getByRole('button',{name:'Confirm complete delivery'}).click({timeout:15000});
+      await expect(shop.locator('.order-sheet')).toContainText('INV-');
+      await expect(shop.locator('.order-sheet')).toContainText('Released');
     }finally{await courier.close()}
   }finally{await shop.close()}
+});
+
+
+test('shop-only restock, direct ledger and duplicate issue protection',async({page,request})=>{
+  const email='rahman@lenden.test',password=process.env.LENDEN_DEMO_PASSWORD!;
+  const auth=await request.post('/api/auth/login',{data:{email,password}});
+  const headers={Authorization:'Bearer '+(await auth.json()).access_token};
+  const name='Local biscuit '+Date.now();
+  const created=await request.post('/api/inventory/items',{headers,data:{name,opening:5}});
+  const item=(await created.json()).item_id;
+  await page.goto('/');
+  await page.getByRole('button',{name:'Switch to English'}).click();
+  await page.locator('#auth-email').fill(email);
+  await page.locator('#auth-password').fill(password);
+  await page.locator('form button[type=submit]').click();
+  await page.locator('[data-page=inventory]').click();
+  const line=page.locator('#stock-'+item);
+  await line.getByRole('button',{name:'Sell'}).click();
+  await line.locator('.reorder-link').click();
+  const suggestion=page.locator('#restock-'+item);
+  await expect(suggestion.locator('input')).toHaveValue('3');
+  await suggestion.getByRole('button').click();
+  await expect(line.locator('.stock-count strong')).toContainText('7');
+  await expect(suggestion).toHaveCount(0);
+  const orders=await (await request.get('/api/retailer/orders?page_size=50',{headers})).json();
+  const delivered=orders.items.find((o:any)=>o.status==='delivered');
+  expect(delivered).toBeTruthy();
+  await page.locator('[data-page=finance]').click();
+  const select=page.getByLabel('Select order',{exact:true});
+  await select.selectOption(String(delivered.id));
+  const sheet=page.locator('dialog.order-sheet');
+  await expect(sheet).toBeVisible();
+  const report=sheet.locator('.handoff');
+  await expect(report).toBeVisible();
+  if(await report.locator('summary').count()){
+    await report.locator('summary').click();
+    await report.getByLabel('Affected units').fill('2');
+    await report.getByLabel('Product and details').fill('Two missing test units');
+    await report.getByRole('button',{name:'Send report'}).click();
+  }
+  await expect(report).toContainText('Awaiting review');
+  await page.keyboard.press('Escape');
+  await select.selectOption(String(delivered.id));
+  await expect(report).toContainText('Awaiting review');
+  await expect(report.locator('summary')).toHaveCount(0);
 });

@@ -151,6 +151,9 @@ class Order(Base):
     advance_percent: Mapped[int] = mapped_column(server_default="20")
     credit_days: Mapped[int] = mapped_column(server_default="14")
     payment_method: Mapped[str] = mapped_column(String(24), server_default="flex")
+    delivery_challenge: Mapped[dict | None] = mapped_column(JSON)
+    advance_document: Mapped[dict | None] = mapped_column(JSON)
+    cash_request: Mapped[dict | None] = mapped_column(JSON)
     cash: Mapped[dict] = mapped_column(JSON, server_default="{}")
     __tablename__ = "orders"
     __table_args__ = (UniqueConstraint("retailer_id", "request_id", "supplier_id"),)

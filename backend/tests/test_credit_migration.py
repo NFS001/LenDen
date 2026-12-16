@@ -47,7 +47,7 @@ def test_upgrade_preserves_base_and_legacy_invoices(demo):
             )
             conn.commit()
             command.upgrade(config, "head")
-            assert conn.scalar(text("select version_num from alembic_version")) == "store_brand_0020"
+            assert conn.scalar(text("select version_num from alembic_version")) == "handoff_0021"
             assert conn.execute(select(Order.id, Order.status).order_by(Order.id)).all() == orders
             assert conn.scalars(select(Business.id).order_by(Business.id)).all() == accounts
             assert (

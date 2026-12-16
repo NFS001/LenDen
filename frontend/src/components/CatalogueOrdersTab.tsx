@@ -400,6 +400,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
       setOrderGroup('');
       setSelectedOrder(null);
       navigate('orders');
+      if(created.length===1)openSummary(created[0].id);
       void loadCatalogue();
     } catch (e: any) {
       setErr(e.message);

@@ -160,7 +160,7 @@ def test_feature7_8_10_shop_driver_attribution_and_settlement_validation(demo):
     client.put(
         f"/driver/orders/{order['id']}/delivery/proof",
         headers=drv,
-        json={"recipient": "Shop Owner", "quantities": [{"line_id": line["id"], "product_id": line["product_id"], "units": 24}]},
+        json={"otp": client.post(f"/retailer/orders/{order['id']}/delivery/otp", headers=buyer).json()["code"], "recipient": "Shop Owner", "quantities": [{"line_id": line["id"], "product_id": line["product_id"], "units": 24}]},
     )
 
     history = client.get(f"/retailer/orders/{order['id']}", headers=buyer).json()["history"]

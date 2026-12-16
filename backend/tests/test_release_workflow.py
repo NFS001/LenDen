@@ -58,7 +58,7 @@ def test_fresh_registration_to_multi_supplier_replacement(demo, monkeypatch):
     for stage in ("on_route", "arrived"):
         assert client.put(delivery + "/status", headers=driver, json={"stage": stage}).status_code == 200
     line = order["items"][0]["id"]
-    assert client.put(delivery + "/proof", headers=driver, json={"recipient": "Demo proprietor",
+    assert client.put(delivery + "/proof", headers=driver, json={"otp": client.post(f"/retailer/orders/{order['id']}/delivery/otp", headers=buyer).json()["code"], "recipient": "Demo proprietor",
         "quantities": [{"line_id": line, "product_id": lime.id, "units": 20}]}).status_code == 200
     path = f"/retailer/order-lines/{line}/receipt"
     received = {"product_id": lime.id, "units": 20}
@@ -91,6 +91,8 @@ def test_external_purchases_and_pack_barcode_scope(demo):
         assert client.get("/inventory/barcode", headers=buyer, params={"barcode": code}).json()["units"] == units
         assert client.get("/inventory/barcode", headers=other, params={"barcode": code}).status_code == 404
     assert client.post(path + "/sales", headers=buyer, json={"quantity": 12}).json()["quantity_remaining"] == 12
+    alerts = client.get("/inventory/reorder-alerts", headers=buyer).json()
+    assert float(next(a for a in alerts if a["item_id"] == item)["suggested_units"]) == 72
     assert client.post(path + "/damage", headers=buyer, json={"quantity": 1}).json()["quantity_remaining"] == 11
 
 

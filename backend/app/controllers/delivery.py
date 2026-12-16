@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timedelta, timezone
 from argon2.exceptions import VerificationError, InvalidHashError
 from typing import Annotated
@@ -21,7 +22,7 @@ from app.models.core import Business, Order, OrderItem, StockAllocation
 from app.models.delivery import DeliveryProof
 from app.models.routing import DeliveryPlan, DeliveryStop, FleetDriver
 from app.services.fleet import today
-from app.services.verification import normalise_phone
+from app.services.verification import normalise_phone, hash_secret_code
 from app.services.catalogue import PathID
 from app.services.fulfilment import record_delivery_stage
 from app.services.orders import owned_order
@@ -228,7 +229,10 @@ def delivery_view(session, order, proof=None):
     if proof is None:
         proof = session.get(DeliveryProof, order.id)
     from app.services.receipt_state import receipt_state
+    from app.models.complaints import Complaint
     return DeliveryView(
+        issue_id=session.scalar(select(Complaint.complaint_id).where(
+            Complaint.order_id == str(order.id), Complaint.status.in_(["open","escalated"]))),
         receipt_state=receipt_state(session, order),
         order_id=order.id,
         stage=order.delivery_stage,
@@ -252,6 +256,41 @@ def update_progress(order_id: PathID, data: DeliveryProgress, session: Database,
     record_delivery_stage(session, supplier, order, data.stage)
     session.commit()
     return delivery_view(session, order)
+
+
+@router.post("/retailer/orders/{order_id}/delivery/otp")
+def delivery_code(order_id: PathID, session: Database, retailer: Retailer, response: Response):
+    order = owned_order(session, retailer, order_id, lock=True)
+    if order.delivery_stage != "arrived":
+        raise HTTPException(409, "Wait for the driver to arrive.")
+    driver = session.scalar(select(DeliveryPlan.driver_id).join(DeliveryStop).where(DeliveryStop.order_id == order.id))
+    if not driver:
+        raise HTTPException(409, "No driver assigned.")
+    now = datetime.now(timezone.utc).timestamp()
+    previous = order.delivery_challenge or {}
+    if now < previous.get("retry", 0):
+        raise HTTPException(429, "Wait before requesting another delivery code.")
+    code = f"{secrets.randbelow(1000000):06d}"
+    order.delivery_challenge = dict(digest=hash_secret_code(f"delivery:{order.id}:{driver}", code),
+                                    expires=now+300, retry=now+30, attempts=0)
+    session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"code": code}
+
+
+def verify_delivery_code(session, order, driver, code):
+    challenge = order.delivery_challenge or {}
+    if challenge.get("expires", 0) <= datetime.now(timezone.utc).timestamp() or challenge["attempts"] >= 5:
+        raise HTTPException(409, "Ask the shop for a new delivery code.")
+    digest = hash_secret_code(f"delivery:{order.id}:{driver}", code)
+    if not secrets.compare_digest(digest, challenge["digest"]):
+        challenge = dict(challenge, attempts=challenge["attempts"] + 1)
+        if challenge["attempts"] >= 5:
+            challenge["retry"] = challenge["expires"]
+        order.delivery_challenge = challenge
+        session.commit()
+        raise HTTPException(422, "Incorrect delivery code.")
+    order.delivery_challenge = None
 
 
 @router.put("/driver/orders/{order_id}/delivery/proof", response_model=DeliveryView)
@@ -280,6 +319,7 @@ def record_proof(order_id: PathID, data: ProofInput, session: Database, credenti
         raise HTTPException(422, "Provide one count for each allocated line and product")
     if any(count > limits[key] for key, count in counts.items()):
         raise HTTPException(422, "Delivered units exceed allocated units")
+    verify_delivery_code(session, order, plan.driver_id, data.otp)
     proof = DeliveryProof(
         order_id=order.id,
         recipient=data.recipient,

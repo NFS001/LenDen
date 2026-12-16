@@ -4,8 +4,11 @@ import pytest
 from test_workflows import login, driver_login, product, fulfil
 
 
-@pytest.mark.parametrize("method", ["cod", "advance_cod", "online", "advance_credit", "credit"])
+@pytest.mark.parametrize("method", ["cash", "cod", "advance_cod", "online", "advance_credit", "credit"])
 def test_settlement(demo, method, monkeypatch):
+    offline = method == "cash"
+    if offline:
+        method = "advance_cod"
     client, _, password = demo
     retailer = login(demo, "retailer-a")
     supplier = login(demo, "supplier-a")
@@ -28,15 +31,27 @@ def test_settlement(demo, method, monkeypatch):
     if method not in ("cod", "credit"):
         assert oid not in [r["order_id"] for r in client.get("/supplier/delivery-plans/eligible-orders", headers=supplier).json()]
         assert route().status_code == 409
-        for _ in range(2):
-            assert client.post("/demo"+path+"/payments", headers=retailer, json=advance).is_success
+        if offline:
+            assert client.post("/retailer"+path+"/cash-advance", headers=retailer).is_success
+            assert client.post("/demo"+path+"/payments", headers=retailer, json=advance).status_code == 409
+            assert route().status_code == 409
+            assert client.post("/supplier"+path+"/cash-advance",headers=supplier,json={"received":True}).is_success
+        else:
+            for _ in range(2):
+                assert client.post("/demo"+path+"/payments", headers=retailer, json=advance).is_success
+        for owner in (supplier, retailer):
+            doc, = client.get("/payments/advance-invoices", headers=owner).json()
+            assert doc["order_id"] == oid and doc["lines"] and not doc["final"]
+            assert Decimal(doc["paid"]) == advance["amount"]
+            assert Decimal(doc["due"]) == 240-advance["amount"]
+        assert not client.get("/payments/advance-invoices", headers=login(demo, "retailer-b")).json()
     assert oid in [r["order_id"] for r in client.get("/supplier/delivery-plans/eligible-orders", headers=supplier).json()]
     assert route().is_success
     assert "payment" not in client.get("/driver"+path+"/summary", headers=driver).json()
     for stage in ("on_route", "arrived"):
         assert client.put("/driver"+path+"/delivery/status", headers=driver, json=dict(stage=stage)).is_success
     assert client.put("/driver"+path+"/delivery/proof", headers=driver, json=dict(
-        recipient="Shop owner", quantities=[dict(line_id=order["items"][0]["id"], product_id=pid, units=24)])).is_success
+        otp=client.post("/retailer"+path+"/delivery/otp",headers=retailer).json()["code"], recipient="Shop owner", quantities=[dict(line_id=order["items"][0]["id"], product_id=pid, units=24)])).is_success
     assert client.get(path+"/summary",headers=retailer).json()["delivery"]["receipt_state"]=="ready"
     pending = client.post("/retailer"+path+"/invoice",headers=retailer,json={})
     assert pending.status_code == 409 and "confirm delivery" in pending.text

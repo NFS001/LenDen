@@ -338,7 +338,11 @@ export function App() {
       ) : (
         <div className={dock?'workspace-layout dock-layout':'workspace-layout'}>
 
-          <OrderSheet key={token} token={token} role={role}/>
+          <OrderSheet key={token} token={token} role={role} go={(page,ref)=>{
+            navigate(page as TabKey);
+            if(page==='finance')setFinanceOrder(ref);
+            setFocus({page,ref,id:Date.now(),detail:''});
+          }}/>
           <nav aria-label="Workspace" className="workspace-nav">
 
             {dock ? <>
@@ -377,15 +381,16 @@ export function App() {
                   openLedger={id=>{navigate('finance');setFinanceOrder(String(id));}} view={tab} navigate={navigate} onPackCount={setPackCount} />
               )}
               {!isLockedUnverified && tab === 'inventory' && <InventoryTab key={focus?.id} focus={focus?.ref} token={token} />}
-              {role==='supplier' && !isLockedUnverified && (tab==='products'||tab==='incoming') && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
+              {role==='supplier' && !isLockedUnverified && (tab==='products'||tab==='incoming') && <SupplierTab key={tab+(focus?.id||'')} initialOrder={focus?.page==='incoming'?focus.ref:undefined} section={tab} token={token} draftOnly={isLockedUnverified} />}
               {!isLockedUnverified && tab === 'delivery' && (
-                <DeliveryRoutingTab initialOrder={focus?.page==='delivery'?focus.ref:undefined} shopId={shopId} token={token} role={role} />
+                <DeliveryRoutingTab key={focus?.id} initialOrder={focus?.page==='delivery'?focus.ref:undefined} shopId={shopId} token={token} role={role} />
               )}
-              {!isLockedUnverified && tab==='finance' && <Finance initial={financeOrder} {...{token,role,demo}}/>}
+              {!isLockedUnverified && tab==='finance' && <Finance key={focus?.id} initial={financeOrder} {...{token,role,demo}}/>}
               {role==='supplier' && !isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}
               {!isLockedUnverified && tab==='invoices' && <InvoicesPaymentsTab token={token} role={role} />}
               {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (
-                <ComplaintsReturnsTab key={tab} focus={focus?.page==='complaints'?focus.ref:undefined} section={tab} token={token} role={role} />
+                <ComplaintsReturnsTab key={tab+(focus?.id||'')} orderRef={focus?.page==='returns'?focus.ref:undefined}
+                  startReturn={ref=>{navigate('returns');setFocus({page:'returns',ref,id:Date.now(),detail:''})}} focus={focus?.page==='complaints'?focus.ref:undefined} section={tab} token={token} role={role} />
               )}
             </Suspense>
           </main>

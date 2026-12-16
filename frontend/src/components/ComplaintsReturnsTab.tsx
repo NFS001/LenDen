@@ -5,7 +5,7 @@ import { allPages, matches } from './workspaceTools';
 import { useLocale } from '../locale';
 import { useEffectEvent, useEffect, useRef, useState } from 'react';
 import { MessageSquareWarning, RotateCcw, Send, CheckCircle2, AlertTriangle, Search } from 'lucide-react';
-import { apiRequest } from '../api';
+import { apiRequest,applyInvoiceAdjustment } from '../api';
 
 function caseBadge(status: string) {
   if (['resolved', 'approved', 'completed', 'settled'].includes(status)) return 'bg-emerald-100 text-emerald-800';
@@ -16,12 +16,14 @@ function caseBadge(status: string) {
 
 interface Props {
   focus?:string;
+  orderRef?:string;
+  startReturn:(order:string)=>void;
   token: string;
   role:string;
   section:'complaints'|'returns';
 }
 
-export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
+export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, section }: Props) {
   const { t } = useLocale();
   // Complaints (F9)
   const returns=section==='returns';
@@ -33,6 +35,8 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
   const [orders, setOrders] = useState<any[]>([]);
   const [compOrderId, setCompOrderId] = useState('');
   const [compLineId, setCompLineId] = useState('');
+  const [adjusting,setAdjusting]=useState(false);
+  const [compRemedy,setCompRemedy]=useState('');
   const [compDesc, setCompDesc] = useState('');
   const [compLookupId, setCompLookupId] = useState('');
   const [complaint, setComplaint] = useState<any>(null);
@@ -74,6 +78,10 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
         ]);
         setReturnsList(cases);
         setReceiptOptions(receipts);
+        if(orderRef){
+          const matches=receipts.filter(r=>String(r.order_id)===orderRef);
+          if(matches.length===1)setRetReceiptId(String(matches[0].receipt_id));
+        }
       }else{
         const [cases,orders]=await Promise.all([
           apiRequest<any[]>(compListPath,{token}),
@@ -102,7 +110,7 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
     setErr(null);
     setMsg(null);
     try {
-      const body: any = { description: compDesc };
+      const body: any = { description: compDesc+(compRemedy?' · '+t('Requested remedy')+' · '+t(compRemedy):'') };
       if (compLineId) body.order_line_id = compLineId;
       const res = await apiRequest<any>(`/orders/${compOrderId}/complaints`, {
         method: 'POST',
@@ -213,6 +221,7 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
         reason: retReason,
         remedy: retRemedy,
       };
+      if(!retReceiptId)return;
       if (retDamageId) body.damage_id = Number(retDamageId);
       const payload = JSON.stringify(body);
       if (pendingReturn.current.payload !== payload) pendingReturn.current = { payload, id: crypto.randomUUID() };
@@ -378,6 +387,10 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
                   ))}
                 </select>
               </div>
+              <select value={compRemedy} onChange={e=>setCompRemedy(e.target.value)} aria-label={t('Requested remedy')}>
+                <option value="">{t('Requested remedy')}</option>
+                {['Refund','Replacement','Reduce invoice balance'].map(k=><option value={k} key={k}>{t(k)}</option>)}
+              </select>
               <textarea
                 rows={3}
                 required
@@ -455,6 +468,8 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
                   <span className="px-2 py-0.5 rounded bg-slate-200 font-medium">{t(complaint.status)}</span>
                 </div>
                 <div className="text-slate-700">{complaint.description}</div>
+                <p className="case-next">{t('Missing goods need inspection. For received goods, request a return for a refund, credit or replacement.')}</p>
+                {role==='retailer'&&<button className="service-secondary" onClick={()=>startReturn(String(complaint.order_id))}>{t('Create Return Request')}</button>}
 
                 {(complaint.replies || []).length > 0 && (
                   <div className="pt-2 border-t border-slate-200 space-y-1">
@@ -547,33 +562,24 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
             </div>
 
             {role === 'retailer' && (
-              <details className="case-new"><summary>{t('Create Return Request')}</summary><form onSubmit={createReturn} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <details open={!!orderRef} className="case-new"><summary>{t('Create Return Request')}</summary><form onSubmit={createReturn} className="space-y-2.5 text-xs p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="font-semibold text-slate-800">{t("Create Return Request")}</div>
+                {orderRef&&!receiptOptions.some(r=>String(r.order_id)===orderRef)&&
+                  <p className="case-next">{t('No returnable goods for this order. Check delivery or contact the supplier.')}</p>}
                 {receiptOptions.length > 0 && (
                   <select
-                    aria-label={t("Choose receipt")} value={retReceiptId}
+                    required aria-label={t("Choose receipt")} value={retReceiptId}
                     onChange={(e) => {setRetReceiptId(e.target.value);setRetQty("1");}}
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
                   >
                     <option value="">{t("Select a received delivery receipt...")}</option>
-                    {receiptOptions.map((rc) => (
+                    {receiptOptions.filter(r=>!orderRef||String(r.order_id)===orderRef).map((rc) => (
                       <option key={rc.receipt_id} value={rc.receipt_id}> {t("Receipt #")}{rc.receipt_id} {t("• Order #")}{rc.order_id} · {rc.product_name} · {t("{} remaining",rc.remaining)} </option>
                     ))}
                   </select>
                 )}
                 {receipt && <p className="desk-tag">{receipt.product_name} · {t('{} of {} units available to return',receipt.remaining,receipt.units)}</p>}
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Receipt ID")}</label>
-                    <input
-                      required
-                      type="number"
-                      placeholder={t("Receipt ID")}
-                      value={retReceiptId}
-                      onChange={(e) => setRetReceiptId(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
+                <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("Qty (units)")}</label>
                     <input
@@ -630,6 +636,14 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
                     <span className={`px-2 py-0.5 rounded-full font-semibold ${caseBadge(r.status)}`}>{t(r.status)}</span>
                   </div>
                   <strong>{r.product_name}</strong>
+                  {r.adjusted&&<strong> · {t('Invoice adjusted')}</strong>}
+                  {r.adjustable_invoice&&<button className="service-secondary" disabled={adjusting} onClick={async()=>{
+                    setAdjusting(true);setErr(null);
+                    try{
+                      await applyInvoiceAdjustment(token,r.adjustable_invoice,r.id);
+                      setMsg(t('Invoice adjusted'));await loadAll();
+                    }catch(e:any){setErr(t(e.message))}finally{setAdjusting(false)}
+                  }}>{t('Adjust invoice for this return')}</button>}
                   <p className="case-next">{t('Next step')} · {t(next(r))}</p>
                   <div className="text-slate-600"> {t("Reason:")} {r.reason} {t("• Requested:")} <strong>{t(r.requested_remedy)}</strong> {r.status !== 'pending' && <>{t("• Remedy:")} <strong>{t(r.remedy)}</strong></>}
                   </div>

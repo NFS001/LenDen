@@ -841,8 +841,11 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   await button(page,'Credit ledger').click();
   await page.getByLabel('Select order').selectOption(String(order.id));
   await page.getByLabel('Advance (BDT)').fill('50');
+  await page.locator('.order-sheet').getByRole('button',{name:'Nagad'}).click();
+  await page.getByPlaceholder('LD42').fill('LD42');
   await button(page,'Confirm payment').click();
-  await expect(page.locator('.fin-demo')).toContainText('Held');
+  await expect(page.locator('.order-sheet')).toContainText('Held');
+  await page.keyboard.press('Escape');
   await expect(await request.post('/api/supplier/orders/'+order.id+'/fulfilment',{headers:supplier,
     data:{expected_delivery:day,items:[{item_id:order.items[0].id,confirmed_packs:2}]}})).toBeOK();
   await expect(await request.post('/api/supplier/delivery-plans',{headers:supplier,data:{
@@ -854,7 +857,7 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   const driver={Authorization:'Bearer '+(await (await request.post('/api/driver/login',{data:{phone:'01700000001',password}})).json()).access_token};
   const base='/api/driver/orders/'+order.id+'/delivery/';
   for(const stage of ['on_route','arrived'])await expect(await request.put(base+'status',{headers:driver,data:{stage}})).toBeOK();
-  await expect(await request.put(base+'proof',{headers:driver,data:{recipient:'Test shop',quantities:[{line_id:order.items[0].id,product_id:product.id,units:24}]}})).toBeOK();
+  await expect(await request.put(base+'proof',{headers:driver,data:{otp:(await (await request.post('/api/retailer/orders/'+order.id+'/delivery/otp',{headers:retailer})).json()).code,recipient:'Test shop',quantities:[{line_id:order.items[0].id,product_id:product.id,units:24}]}})).toBeOK();
   await button(page,'Sign out').click();
   await page.locator('#auth-email').fill(email);
   await page.locator('#auth-password').fill(password);
@@ -868,12 +871,17 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   await login(page,'Retailer');
   await button(page,'Credit ledger').click();
   await page.getByLabel('Select order').selectOption(String(order.id));
+  await page.keyboard.press('Escape');
   await page.getByLabel('Evidence').fill('All goods received');
   await button(page,'Confirm receipt and issue invoice').click();
-  await expect(page.locator('.fin-demo')).toContainText('Released');
-  await page.getByLabel('Balance payment (BDT)').fill('190');
+  await page.getByLabel('Select order').selectOption(String(order.id));
+  await expect(page.locator('.order-sheet')).toContainText('Released');
+  await page.getByLabel('Pay now (BDT)').fill('190');
+  await page.locator('.order-sheet').getByRole('button',{name:'Nagad'}).click();
+  await page.getByPlaceholder('LD42').fill('LD42');
   await button(page,'Confirm payment').click();
-  await expect(page.locator('.fin-demo')).toContainText('৳0.00');
+  await expect(page.locator('.order-sheet')).toContainText('৳0.00');
+  await page.keyboard.press('Escape');
   await button(page,'Invoices & payments').click();
   await expect(page.locator('.module-three')).toContainText('INV-');
   await page.locator('.workspace-nav .avatar').click();
@@ -916,10 +924,10 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   await page.keyboard.press('Escape');
   await button(page,'Credit ledger').click();
   await page.getByLabel('Select order').selectOption(String(order.id));
-  await button(page,'Order details & payments').click();
   const panel=page.locator('.order-sheet');
   await expect(panel.getByLabel('Advance (BDT)')).toHaveValue('48.00');
-  await panel.getByLabel('Payment method').selectOption('Nagad');
+  await panel.getByRole('button',{name:'Nagad'}).click();
+  await panel.getByPlaceholder('LD42').fill('LD42');
   await panel.getByRole('button',{name:'Confirm payment'}).click();
   await expect(panel).toContainText('Held');
   await page.keyboard.press('Escape');
@@ -928,7 +936,7 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   const driver={Authorization:'Bearer '+(await (await request.post('/api/driver/login',{data:{phone:'01700000001',password}})).json()).access_token};
   const base='/api/driver/orders/'+order.id+'/delivery/';
   for(const stage of ['on_route','arrived'])await expect(await request.put(base+'status',{headers:driver,data:{stage}})).toBeOK();
-  await expect(await request.put(base+'proof',{headers:driver,data:{recipient:'Test shop',quantities:[{line_id:order.items[0].id,product_id:product.id,units:24}]}})).toBeOK();
+  await expect(await request.put(base+'proof',{headers:driver,data:{otp:(await (await request.post('/api/retailer/orders/'+order.id+'/delivery/otp',{headers:retailer})).json()).code,recipient:'Test shop',quantities:[{line_id:order.items[0].id,product_id:product.id,units:24}]}})).toBeOK();
 
   await expect(await request.post('/api/driver/orders/'+order.id+'/cash',{headers:driver,data:{amount:192}})).toBeOK();
   await button(page,'Invoices & payments').click();
@@ -960,7 +968,6 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   await login(page,'Supplier');
   await button(page,'Credit ledger').click();
   await page.getByLabel('Select order').selectOption(String(order.id));
-  await button(page,'Order details & payments').click();
   await panel.getByLabel('Cash received (BDT)').fill('192');
   await panel.getByRole('button',{name:'Confirm cash'}).click();
   await expect(panel).toContainText('Supplier received cash');

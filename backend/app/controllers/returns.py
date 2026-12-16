@@ -136,7 +136,21 @@ def owned_cases(actor):
 
 @router.get("/supplier/returns", response_model=list[ReturnView])
 def supplier_cases(session: Database, supplier: Supplier):
-    return session.scalars(owned_cases(supplier).order_by(ReturnCase.id)).all()
+    from app.models.invoicing import Invoice, InvoiceAdjustment
+    cases = session.scalars(owned_cases(supplier).order_by(ReturnCase.id)).all()
+    if "payments" not in session.info.get("staff_rights", ["payments"]):
+        return cases
+    eligible = [c for c in cases if c.status == "completed" and c.remedy in ("refund", "credit_note")]
+    if eligible:
+        invoices = dict(session.execute(select(Invoice.supplier_order_id, Invoice.id).where(
+            Invoice.supplier_id == supplier.id, Invoice.supplier_order_id.in_([c.order_id for c in eligible]))).all())
+        applied = set(session.scalars(select(InvoiceAdjustment.return_case_id).where(
+            InvoiceAdjustment.return_case_id.in_([c.id for c in eligible]))))
+        for case in eligible:
+            case.adjusted = case.id in applied
+            if not case.adjusted:
+                case.adjustable_invoice = invoices.get(case.order_id)
+    return cases
 
 
 @router.get("/retailer/returns", response_model=list[ReturnView])

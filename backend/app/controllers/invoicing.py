@@ -151,6 +151,7 @@ def online_payments(session: Database, supplier: Supplier):
         .join(Order, Order.id == PaymentRecord.supplier_order_id)
         .join(Business, Business.id == Order.retailer_id)
         .where(PaymentRecord.supplier_id == supplier.id, Order.supplier_id == supplier.id,
+               PaymentRecord.channel.is_distinct_from("Cash"),
                PaymentRecord.confirmation_status.in_(("test_confirmed", "verified")))
         .order_by(PaymentRecord.id.desc())
     )
