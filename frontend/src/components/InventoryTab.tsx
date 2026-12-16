@@ -2,7 +2,7 @@ import { StockAmount } from './StockAmount';
 import { one, unitLabel, baseAmount, type Amount } from './stockUnits';
 import './inventory.css';
 import { useLocale } from '../locale';
-import { useEffect, useState } from 'react';
+import { useEffectEvent, useEffect, useState } from 'react';
 import { Package, Search, RotateCw, ShoppingBag, Plus, Minus, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { apiRequest } from '../api';
 import { code, methods } from './orderTools';
@@ -59,11 +59,13 @@ export function InventoryTab({ focus, token }: Props) {
     }
   }
 
-  useEffect(() => {
+  const reload = useEffectEvent(() => {
     loadInventory();
-    const reload = () => void loadInventory();
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(reload, 0);
     window.addEventListener('lenden-stock', reload);
-    return () => window.removeEventListener('lenden-stock', reload);
+    return () => {clearTimeout(initial); window.removeEventListener('lenden-stock', reload);};
   }, [token, lang]);
 
   async function recordMovement(item: any, amount: Amount, kind: 'sales' | 'damage') {

@@ -908,9 +908,9 @@ button:disabled {
 .portrait-upload label:focus-within { outline:2px solid var(--forest); outline-offset:3px }
 .face-scan { max-width:380px; margin-inline:auto; padding:8px 10px 14px; border-radius:18px; background:#113d2f; color:#fffdf7 }
 .face-cue, .face-cue [role=status], .face-cue button { display:flex; align-items:center }
-.face-cue { gap:6px; justify-content:space-between; min-height:56px; margin-bottom:6px }
+.face-cue { gap:6px; justify-content:space-between; min-height:70px; margin-bottom:6px }
 .face-cue [role=status] { gap:9px; padding-left:5px; font-weight:600; line-height:1.35; font-size:15px }
-.face-cue [role=status] svg { flex:none; color:#ffcf87 }
+.face-cue [role=status] svg { width:50px; height:44px; flex:none; color:#ffcf87 }
 .face-cue button { flex:0 0 44px; height:44px; justify-content:center; border-radius:50%; background:#ffffff16 }
 .face-cue button:hover { background:#ffffff30 }
 .face-window { width:min(100%, 310px, 50svh); aspect-ratio:1; margin:auto; position:relative }
@@ -939,3 +939,14 @@ button:disabled {
 }
 .password-field .password-control button.password-toggle:hover { background:#edf4e8; color:var(--forest) }
 .password-control .password-toggle:focus-visible { outline:2px solid var(--forest); outline-offset:-2px }
+
+.face-window .scan-percent {
+  position:absolute; left:50%; bottom:6%; transform:translateX(-50%);
+  min-width:64px; padding:4px 10px; text-align:center; border-radius:20px;
+  font-size:17px; font-weight:700; font-variant-numeric:tabular-nums;
+  color:white; background:#0b372eeb; border:1px solid #96e5bb;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .scan-guide .guide-lift { animation:chin-lift 1.65s ease-in-out infinite }
+  @keyframes chin-lift { 0%,15% {transform:translateY(0)} 60%,100% {transform:translateY(-5px)} }
+}

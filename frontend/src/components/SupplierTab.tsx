@@ -6,7 +6,7 @@ import { allPages, matches } from './workspaceTools';
 import { shopCode } from './shopCode';
 import { StockUnitSelect } from './StockAmount';
 import { useLocale } from '../locale';
-import { useEffect, useState } from 'react';
+import { useEffectEvent, useEffect, useState } from 'react';
 import { Tag, Pencil, PackagePlus, CheckCircle2 } from 'lucide-react';
 import { apiRequest } from '../api';
 
@@ -48,7 +48,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
 
   // Fulfilment form state per item
   const [expectedDelivery, setExpectedDelivery] = useState(
-    new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+    () => new Date(Date.now() + 86400000).toISOString().slice(0, 10)
   );
   const [fulfilLines, setFulfilLines] = useState<
     Record<number, { confirmed_packs: number; rep_product_id: string; rep_qty: string }>
@@ -84,8 +84,12 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
     }
   }
 
-  useEffect(() => {
+  const loadPage = useEffectEvent(() => {
     loadAll();
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(loadPage, 0);
+    return () => clearTimeout(initial);
   }, [token, incoming, draftOnly]);
 
   useEffect(() => {

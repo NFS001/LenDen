@@ -1,6 +1,4 @@
 import {
-  createContext,
-  useContext,
   useEffect,
   useState,
   type ReactNode,
@@ -8,14 +6,7 @@ import {
 import bangla from "./bangla.json";
 
 const labels: Record<string, string> = bangla;
-type Language = "bn" | "en";
-type Translate = (label: string, ...values: unknown[]) => string;
-const Locale = createContext<{
-  lang: Language;
-  toggle: () => void;
-  t: Translate;
-}>({ lang: "bn", toggle: () => {}, t: (label) => label });
-
+import { Locale, type Translate, type Language } from "./locale";
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Language>(() =>
     localStorage.getItem("lenden_language") === "en" ? "en" : "bn",
@@ -48,5 +39,3 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     </Locale.Provider>
   );
 }
-
-export const useLocale = () => useContext(Locale);

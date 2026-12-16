@@ -482,3 +482,23 @@ The reviewed remote tips of main and sabik/module-3 both pointed to 00549858. Th
 - Write notifications and the allow-listed event history with the business change. Deliver updates in the signed-in browser using an authenticated event stream and periodic refresh. Check stock, scheduled offers and invoice deadlines once a minute. Use Dhaka dates, current outstanding balances and deduplication keys. Remind at three days or less, today, overdue and more than a week overdue. Suppliers see overdue reminders for their own sales.
 - Admin starts at Overview. Keep separate queues for business applications, drivers, escalated disputes and payments. Users & permissions supports suspension, reinstatement, signing out sessions and editing delegated staff rights. Require a reason and confirmation. Access changes invalidate sessions. An owner change also signs out linked staff and drivers. Business role and ownership are preserved.
 - Activity log records actor, time, record and selected changes. A database trigger blocks updates and deletes on audit rows. Store flag reviews separately. Review repeated failed sign-ins (five in a day), repeated cancellations, complaints or corrections (three in a day), stock movements of at least 100 units, price changes of at least 25% and disputed cash. These are review prompts. No automatic account suspension. Do not record passwords, identity images, documents or raw request payloads in audit data.
+
+## 16 December 2026 — Shorter NID portrait comparison
+
+Supersede the 13 December sequence of four movements and four returns to centre. For the browser prototype, use a front-facing baseline, a small upward chin movement relative to that baseline and a steady hold. Show a small face guide, a circular indicator and the percentage of capture completed. Keep the percentage steady through short interruptions, but require an uninterrupted final hold. Preserve the similarity, framing, one-person and lighting checks. An expired-session response gives one sign-in instruction. Neither a scan percentage nor a local face match confirms official identity.
+
+The public [bKash registration guide](https://www.bkash.com/en/page/open-new-account) describes capturing a face picture without documenting an exact gesture. The chin lift is a LenDen design choice. The live identity provider flow stays separate.
+
+The review covered the original sixteen requirements against isolated databases. The initial review identified conflicting stock notifications for fractional units and suspended suppliers. Keep presentation data and real identity documents separate.
+
+## 16 December 2026 — Presentation fixes and deployment
+
+Require at least ten seconds of usable capture. Count two seconds facing forward and eight seconds after a slight chin lift, with a steady final second. Pause on invalid frames. Keep a 45-second timeout, one illustrated prompt at a time and a percentage inside the ring. Start loading the local model on file selection. Official NID checks and money movement remain production work. No gateway or live identity credentials were added.
+
+Share restock calculations between inventory and notifications. Remove stale warnings from unread counts when suppliers lose eligibility. Refresh changed pack advice without sending a duplicate. Exercise fractional thresholds, whole pieces, supply limits, suspension and brand approval against isolated PostgreSQL.
+
+Add an authenticated daily production job just after midnight in Dhaka for receipts, deadlines and activity, even when nobody opens the inbox. Retain the existing inbox refresh and local worker. No schema or seed change is required. The hosted presentation keeps its existing database. Use a local API override to avoid forwarding registration to an outdated server on port 8020.
+
+Load workspace screens on demand, cancel queued page loads on navigation and use current state in subscriptions. Separate the language provider from its context. Browser coverage includes camera denial, dim lighting, interrupted holds, session expiry, the bundled model rejecting a non-face, and a generated EAN-13 video decoded by the actual stock scanner. Physical device accuracy remains a manual check.
+
+Validation used a clean PostgreSQL run (143 tests), followed by 12 focused checks covering final changes and the additional protected job test. Edge passed 35 general and 5 grocery tests after database startup. The initial application bundle fell from 652 kB to about 441 kB minified. The face library is still a large on-demand download. Vercel caches its static model assets for one day. No portraits are included in that cache rule.

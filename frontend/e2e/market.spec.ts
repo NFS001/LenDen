@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-test.use({baseURL:'http://127.0.0.1:5194',channel:process.env.LENDEN_BROWSER});
+test.use({baseURL:process.env.LENDEN_UI_URL || 'http://127.0.0.1:5194',channel:process.env.LENDEN_BROWSER});
 test.skip(process.env.LENDEN_CATALOGUE!=='market','Requires isolated grocery database');
 
 test('brand profiles, photos and retailer stock entry',async ({page,request})=>{
@@ -24,6 +24,28 @@ test('brand profiles, photos and retailer stock entry',async ({page,request})=>{
   const dialog=page.locator('dialog.quick-stock');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Barcode',{exact:true})).toBeEnabled();
+  // Exercise the actual camera decoder using a rendered EAN-13 symbol.
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d')!;
+      const stream = canvas.captureStream(20);
+      const timer = setInterval(() => {
+        if (!stream.active) return clearInterval(timer);
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, 640, 360);
+        ctx.fillStyle = 'black';
+        const bars = "10100011010100111010111101111010001001011001101010100001010000101000010111010010000101100110101";
+        [...bars].forEach((bit, i) => { if (bit === '1') ctx.fillRect(130 + 4*i, 60, 4, 240); });
+      }, 50);
+      return stream;
+    };
+  });
+  await press('Scan with camera');
+  await expect(dialog.getByLabel('Barcode',{exact:true})).toHaveValue('4006381333931', {timeout:12000});
+  await expect(dialog.getByRole('button',{name:'Link this barcode to a product'})).toBeVisible();
   const barcode='LOCAL-'+Date.now();
   await dialog.getByLabel('Barcode',{exact:true}).fill(barcode);
   await press('Look up barcode');

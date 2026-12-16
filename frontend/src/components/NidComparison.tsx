@@ -1,7 +1,8 @@
+import { ApiError } from '../api';
 import { PdfPortrait } from './PdfPortrait';
 import { useEffect, useRef, useState } from 'react';
 import type { Config, Human } from '@vladmandic/human';
-import { Camera, CheckCircle2, AlertTriangle, Upload, X, RotateCcw, ScanFace, ArrowRight, ArrowLeft, ArrowUp, ArrowDown, Scan } from 'lucide-react';
+import { Camera, CheckCircle2, AlertTriangle, Upload, X, RotateCcw, ScanFace } from 'lucide-react';
 import { useLocale } from '../locale';
 
 type MatchOutcome = 'success' | 'face_mismatch';
@@ -69,18 +70,29 @@ function frame(source: CanvasImageSource, width: number, height: number) {
   return canvas;
 }
 
-// Human measures the unmirrored camera frame. Positive yaw points to
-// the user's right in the mirrored preview, positive pitch points down.
-const movements = [
-  {prompt: 'Turn slightly to your right.', Icon: ArrowRight, reached: (x: number, y: number) => x >= 0.16 && Math.abs(y) < 0.16},
-  {prompt: 'Turn slightly to your left.', Icon: ArrowLeft, reached: (x: number, y: number) => x <= -0.16 && Math.abs(y) < 0.16},
-  {prompt: 'Lift your chin slightly.', Icon: ArrowUp, reached: (x: number, y: number) => y <= -0.14 && Math.abs(x) < 0.16},
-  {prompt: 'Lower your chin slightly.', Icon: ArrowDown, reached: (x: number, y: number) => y >= 0.14 && Math.abs(x) < 0.16},
-];
-const centerPrompt = 'Look straight ahead again.';
 const initialPrompt = 'Center your face and look straight ahead.';
-const totalChecks = 1 + movements.length * 2;
-const stableFrames = 2;
+const liftPrompt = 'Lift your chin slightly.';
+const holdPrompt = 'Hold still with your chin raised.';
+const completePrompt = 'Face scan complete.';
+const captureMs = 10_000;
+const baselineMs = 2_000;
+
+function FaceGuide({ prompt }: { prompt: string }) {
+  const lifted = prompt === liftPrompt || prompt === holdPrompt || prompt === completePrompt;
+  return (
+    <svg className="scan-guide" viewBox="0 0 56 48" aria-hidden="true">
+      <path d="M6 47q2-13 16-13t16 13" fill="#78d9aa"/>
+      <rect x="18" y="28" width="9" height="11" rx="4" fill="#d99468"/>
+      <ellipse cx="22" cy="20" rx="15" ry="17" fill="#ffcb95"/>
+      <path d="M7 21Q2 2 22 2t15 19l-6-10q-6 6-18 5l-5 7" fill="#392b26"/>
+      <g className={prompt === liftPrompt ? 'guide-lift' : undefined} transform={lifted ? 'translate(0 -5)' : undefined} fill="#382d27">
+        <circle cx="16" cy="22" r="1.7"/><circle cx="28" cy="22" r="1.7"/>
+        <path d="M19 28q3 3 6 0" fill="none" stroke="#793b32" strokeWidth="1.6" strokeLinecap="round"/>
+      </g>
+      {prompt === liftPrompt && <path d="M47 29V10m-6 6 6-6 6 6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none"/>}
+    </svg>
+  );
+}
 
 function brightness(canvas: HTMLCanvasElement, box: number[]) {
   const [x, y, width, height] = box;
@@ -110,8 +122,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
   const [scanState, setScanState] = useState<ScanState>('idle');
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState('');
-  const Cue = movements.find(m => m.prompt === message)?.Icon ?? Scan;
-  const percent = Math.round(100 * progress / totalChecks);
+  const percent = progress;
 
   function stop() {
     stream.current?.getTracks().forEach((track) => track.stop());
@@ -165,40 +176,72 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
 
       const deadline = performance.now() + MAX_SCAN_MS;
       let baseline: {yaw: number; pitch: number} | undefined;
-      let step = 0;
-      let waitingForCenter = false;
+      let hold: { yaw: number; pitch: number; start: number } | undefined;
+      let captured = 0;
+      let lastValid: number | undefined;
+      let highWater = 0;
+      function advance(next: number) {
+        if (next <= highWater) return;
+        highWater = next;
+        setProgress(next);
+      }
       let consecutive = 0;
       let lowScores = 0;
       let review = false;
       let matched = false;
       let hint = initialPrompt;
+      let displayed = hint;
+      let pending = hint;
+      let pendingSince = 0;
+      let previousFrame = -1;
+      setMessage(hint);
       while (performance.now() < deadline) {
         if (id !== generation.current || !video.srcObject) return;
-        setMessage(hint);
+        // Short detection dips must not replace a movement cue on every frame.
+        if (hint !== pending) {
+          pending = hint;
+          pendingSince = performance.now();
+        }
+        if (hint !== displayed && performance.now() - pendingSince >= 400) {
+          displayed = hint;
+          setMessage(hint);
+        }
         await new Promise(resolve => setTimeout(resolve, SCAN_INTERVAL_MS));
         if (id !== generation.current) return;
-        if (!video.videoWidth || !video.videoHeight) continue;
+        // Count only intervals between consecutive usable camera frames.
+        const previousValid = lastValid;
+        lastValid = undefined;
+        if (document.hidden || !video.videoWidth || !video.videoHeight || video.currentTime === previousFrame) {
+          hold = undefined;
+          consecutive = 0;
+          continue;
+        }
+        previousFrame = video.currentTime;
         const selfie = frame(video, video.videoWidth, video.videoHeight);
         const detection = await human.detect(selfie);
         if (id !== generation.current) return;
         const face = detection.face[0];
         if (detection.face.length > 1) {
+          review = false;
           hint = 'Multiple faces detected. Keep only yourself in view.';
           break;
         }
         if (!face?.embedding?.length || face.mesh.length < 468 || !face.rotation) {
+          hold = undefined;
           consecutive = lowScores = 0;
           hint = initialPrompt;
           continue;
         }
         const [x, y, w, h] = face.boxRaw;
         if (w < 0.18 || h < 0.2 || Math.abs(x + w/2 - 0.5) > 0.25 || Math.abs(y + h/2 - 0.5) > 0.25) {
+          hold = undefined;
           consecutive = lowScores = 0;
           hint = 'Move closer and center your face.';
           continue;
         }
         const light = brightness(selfie, face.box);
         if (light < 42 || light > 235) {
+          hold = undefined;
           consecutive = lowScores = 0;
           hint = 'Use even light on your face.';
           continue;
@@ -206,56 +249,71 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
         const {yaw, pitch} = face.rotation.angle;
         const score = human.match.similarity(docEmbedding, face.embedding);
         if (![score, yaw, pitch].every(Number.isFinite)) {
+          hold = undefined;
           consecutive = lowScores = 0;
           hint = initialPrompt;
           continue;
         }
         if (score < MATCH_THRESHOLD) {
+          hold = undefined;
           consecutive = 0;
           if (baseline || score >= 0.45) {
             review = true;
-            hint = baseline ? 'Face the camera and turn more gently.' : 'Uncertain match. Review your portrait and try again.';
+            hint = baseline ? 'Keep your face in view and lift gently.' : 'Uncertain match. Review your portrait and try again.';
             lowScores = 0;
           } else if (++lowScores >= 4) break;
           continue;
         }
         review = false;
         lowScores = 0;
+        const now = performance.now();
+        const delta = previousValid === undefined ? 0 : Math.min(600, now - previousValid);
         if (!baseline) {
           hint = initialPrompt;
           if (Math.abs(yaw) > 0.25 || Math.abs(pitch) > 0.35) {
             consecutive = 0;
             continue;
           }
-          if (++consecutive < stableFrames) continue;
+          lastValid = now;
+          captured = Math.min(baselineMs, captured + delta);
+          advance(Math.floor(100 * captured / captureMs));
+          if (++consecutive < 3 || captured < baselineMs) continue;
           baseline = {yaw, pitch};
-          consecutive = 0;
-          setProgress(1);
-          hint = movements[0].prompt;
+          hint = displayed = liftPrompt;
+          setMessage(hint);
           continue;
         }
 
-        const dx = yaw - baseline.yaw;
-        const dy = pitch - baseline.pitch;
-        const movement = movements[step];
-        hint = waitingForCenter ? centerPrompt : movement.prompt;
-        const reached = waitingForCenter
-          ? Math.abs(dx) < 0.095 && Math.abs(dy) < 0.095
-          : movement.reached(dx, dy);
-        consecutive = reached ? consecutive + 1 : 0;
-        if (consecutive < stableFrames) continue;
-        consecutive = 0;
-        if (waitingForCenter) step++;
-        waitingForCenter = !waitingForCenter;
-        setProgress(1 + step * 2 + Number(waitingForCenter));
-        if (step === movements.length) {
+        // Human reports negative pitch for a raised chin. Measure relative to
+        // this person's starting position rather than the phone's angle.
+        const lift = baseline.pitch - pitch;
+        const straight = Math.abs(yaw - baseline.yaw) < 0.20;
+        if (!straight || lift < (hold ? 0.08 : 0.12) || lift > 0.42) {
+          hold = undefined;
+          hint = lift > 0.42 ? 'Keep your face in view and lift gently.' : liftPrompt;
+          continue;
+        }
+        lastValid = now;
+        if (!hold || Math.abs(pitch - hold.pitch) > 0.085 || Math.abs(yaw - hold.yaw) > 0.085) {
+          hold = {yaw, pitch, start: now};
+          consecutive = 0;
+        } else {
+          captured += delta;
+        }
+        hint = holdPrompt;
+        if (displayed !== hint && highWater <= 20) {
+          displayed = hint;
+          setMessage(hint);
+        }
+        const elapsed = now - hold.start;
+        advance(Math.min(99, Math.floor(100 * captured / captureMs)));
+        if (++consecutive >= 3 && elapsed >= 1000 && captured >= captureMs) {
           matched = true;
-          setMessage('Movement check complete.');
-          // Let the ring finish before the verification panel changes.
-          await new Promise(resolve => setTimeout(resolve, 400));
+          advance(100);
+          setMessage(completePrompt);
+          await new Promise(resolve => setTimeout(resolve, 650));
           break;
         }
-        hint = waitingForCenter ? centerPrompt : movements[step].prompt;
       }
       if (id !== generation.current) return;
       stop();
@@ -263,7 +321,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
       if (!matched && (review || lowScores < 4)) {
         setScanState('error');
         setMessage(review ? 'Uncertain match. Review your portrait and try again.'
-          : performance.now() >= deadline ? 'Time ran out. Try again and follow the arrows.' : hint);
+          : performance.now() >= deadline ? 'Time ran out. Try again and follow the guide.' : hint);
         return;
       }
       const outcome: MatchOutcome = matched ? 'success' : 'face_mismatch';
@@ -276,14 +334,14 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
             : 'The faces do not match. Try a fresh capture.'
         );
       }
-    } catch {
+    } catch (error) {
       if (id !== generation.current) return;
       stop();
       setActive(false);
-      if (id === generation.current) {
-        setScanState('error');
-        setMessage('Comparison could not finish. Check the image and retry.');
-      }
+      setScanState('error');
+      setMessage(error instanceof ApiError && error.status === 401
+        ? 'Your session expired. Sign in again to finish verification.'
+        : 'Comparison could not finish. Check the image and retry.');
     } finally {
       if (id === generation.current) setBusy(false);
     }
@@ -351,6 +409,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
               if (valid && isPdf) setPdfVersion(v=>v+1);
               setPdf(valid && isPdf ? selected : null);
               setPreviewUrl(valid && !isPdf ? URL.createObjectURL(selected) : null);
+              if (valid) void loadHuman().catch(() => undefined);
               setFile(valid && !isPdf ? selected : null);
               setScanState('idle');
               setMessage(valid ? '' : 'Choose a JPEG, PNG or PDF up to 10 MB.');
@@ -376,7 +435,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
       <div className={active ? 'face-scan' : 'hidden'}>
         {active && <div className="face-cue">
           <div role="status" aria-live="polite" aria-atomic="true">
-            <Cue size={22} aria-hidden="true" />
+            <FaceGuide prompt={message} />
             {t(message)}
           </div>
           <button
@@ -404,11 +463,13 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
             <circle className="face-progress" cx="50" cy="50" r="47" pathLength="100"
               strokeDasharray="100" strokeDashoffset={100 - percent} transform="rotate(-90 50 50)" />
           </svg>
+          {active && <span className="scan-percent" aria-hidden="true">{percent}%</span>}
         </div>
       </div>
 
       {!active && (
         <div className="flex flex-wrap gap-2">
+          {file && <p className="text-xs text-slate-600">{t('Allow about 10 seconds. Look ahead, then lift your chin slightly and hold still.')}</p>}
           <button
             type="button"
             disabled={!file || busy}

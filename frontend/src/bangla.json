@@ -1,4 +1,7 @@
 {
+  "Allow about 10 seconds. Look ahead, then lift your chin slightly and hold still.": "প্রায় ১০ সেকেন্ড সময় দিন। সামনে তাকান, তারপর চিবুক সামান্য তুলে স্থির থাকুন।",
+  "The server could not complete registration. Please try again shortly.": "সার্ভারে সমস্যার কারণে নিবন্ধন সম্পন্ন হয়নি। একটু পরে আবার চেষ্টা করুন।",
+  "The server could not complete sign-in. Please try again shortly.": "সার্ভারে সমস্যার কারণে সাইন ইন করা যায়নি। একটু পরে আবার চেষ্টা করুন।",
   "Show password": "পাসওয়ার্ড দেখান",
   "Hide password": "পাসওয়ার্ড লুকান",
   "Full payment": "সম্পূর্ণ পরিশোধ",
@@ -1092,5 +1095,10 @@
   "Retailer preview": "দোকানির জন্য প্রিভিউ",
   "Tracks this promotion. The discount applies automatically.": "অফার শনাক্ত করতে এই কোড ব্যবহৃত হয়। ছাড় স্বয়ংক্রিয়ভাবে প্রযোজ্য।",
   "Shown to eligible retailers in the catalogue.": "যোগ্য দোকানিরা ক্যাটালগে এটি দেখতে পাবেন।",
-  "Regenerate both fields": "দুটোই নতুন করে তৈরি করুন"
+  "Regenerate both fields": "দুটোই নতুন করে তৈরি করুন",
+  "Keep your face in view and lift gently.": "মুখ ক্যামেরার সামনে রেখে চিবুক অল্প তুলুন।",
+  "Time ran out. Try again and follow the guide.": "সময় শেষ। নির্দেশনা অনুসরণ করে আবার চেষ্টা করুন।",
+  "Hold still with your chin raised.": "চিবুক তুলে স্থির থাকুন।",
+  "Face scan complete.": "মুখ স্ক্যান সম্পন্ন হয়েছে।",
+  "Your session expired. Sign in again to finish verification.": "সেশনের মেয়াদ শেষ। যাচাই শেষ করতে আবার সাইন ইন করুন।"
 }

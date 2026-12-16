@@ -58,7 +58,9 @@ def notify(db, owner, category, page, title, detail="", level="info", order_id=N
         WHERE (id=:owner OR (:team AND represents_id=:owner AND staff_active AND verified))
         AND registration_mode=:mode AND (:cat='security' OR coalesce(preferences->>:cat,'true')!='false')
         AND (represents_id IS NULL OR :cap='' OR coalesce(permissions->>:cap,:fallback)='true')
-        ON CONFLICT (recipient,dedup) DO NOTHING"""),
+        ON CONFLICT (recipient,dedup) DO UPDATE SET title=excluded.title,detail=excluded.detail
+        WHERE notices.dedup LIKE 'low:%'
+          AND (notices.title, notices.detail) IS DISTINCT FROM (excluded.title, excluded.detail)"""),
         dict(owner=owner,team=not personal,cat=category,page=page,title=title,detail=str(detail),level=level,
              oid=order_id,ref=str(ref) if ref is not None else None,key=key,mode=registration_mode(),
              cap={"inventory":"inventory","payments":"payments","delivery":"delivery","orders":"orders"}.get(category,""),
@@ -234,28 +236,16 @@ def sweep_activity(session):
                    "urgent" if days<0 else "action",bill.supplier_order_id,key=key)
     session.execute(text("""UPDATE notices SET seen=true WHERE NOT seen AND dedup LIKE 'due:%'
         AND NOT(dedup=ANY(CAST(:keys AS text[])))"""),dict(keys=active_due))
-    # Aggregate all local shops once instead of running a sales scan per shop.
-    rows=session.execute(text("""
-      WITH sales AS (SELECT item_id,sum(-quantity_change) AS sold FROM inventory_stock_movements
-         WHERE movement_type='sale' AND recorded_at BETWEEN date_trunc('day',now())-interval '29 days' AND now()
-         GROUP BY item_id),
-      age AS (SELECT item_id,least(30,greatest(1,current_date-min(recorded_at)::date+1)) AS days
-         FROM inventory_stock_movements GROUP BY item_id)
-      SELECT b.id AS owner,p.name,s.item_id,s.quantity,p.id,
-       greatest(p.minimum_packs,ceil((coalesce(sold,0)/coalesce(days,1)*(p.lead_time_days+7)-s.quantity)/p.units_per_pack)) AS packs,
-       p.available_packs,p.minimum_packs,sold
-       FROM inventory_stock_balances s JOIN products p ON p.id::text=s.sku_id
-       JOIN businesses b ON b.id::text=s.store_id LEFT JOIN sales USING(item_id) LEFT JOIN age USING(item_id)
-       WHERE b.verified AND NOT b.suspended AND b.registration_mode=:mode AND p.active
-       AND s.quantity<=ceil(coalesce(sold,0)*p.lead_time_days/coalesce(days,1))"""),dict(mode=registration_mode()))
-    active=[]
-    for row in rows:
-        key=f"low:{row.item_id}"
+    from app.services.restock import restock_candidates
+
+    active = []
+    for _, _, product, balance, _, _, desired in restock_candidates(session):
+        key = f"low:{balance.item_id}"
         active.append(key)
-        packs=min(int(row.packs),row.available_packs)
-        reorder=row.sold and packs>=row.minimum_packs
-        notify(session,row.owner,"inventory","inventory","Reorder suggested" if reorder else "Low stock",
-               row.name+(f" · {packs} packs" if reorder else ""),"action",ref=row.item_id,key=key)
+        packs = min(desired, product.available_packs, 100000)
+        reorder = packs >= product.minimum_packs
+        notify(session, int(balance.store_id), "inventory", "inventory", "Reorder suggested" if reorder else "Low stock",
+               product.name + (f" · {packs} packs" if reorder else ""), "action", ref=balance.item_id, key=key)
     session.execute(text("""UPDATE notices SET dedup=NULL,seen=true WHERE dedup LIKE 'low:%'
         AND NOT(dedup=ANY(CAST(:active AS text[])))"""),dict(active=active))
     session.execute(text("""UPDATE notices n SET dedup=NULL,seen=true WHERE dedup LIKE 'empty:%'

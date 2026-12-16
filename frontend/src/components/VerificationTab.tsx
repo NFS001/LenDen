@@ -1,7 +1,7 @@
 import { NidComparison } from './NidComparison';
 import { Store, BadgeCheck, CheckCircle2, Clock, AlertCircle, Phone, FileCheck2, ScanFace } from 'lucide-react';
 import { useLocale } from '../locale';
-import { useEffect, useRef, useState } from 'react';
+import { useEffectEvent, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api';
 
 interface VerificationTabProps {
@@ -88,7 +88,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     }
   }
 
-  useEffect(() => {
+  const refreshVerification = useEffectEvent(() => {
     setErr(null);
     setMsg(null);
     if (role === 'admin') {
@@ -96,17 +96,21 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     } else {
       loadMyStatus();
     }
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(refreshVerification, 0);
+    return () => clearTimeout(initial);
   }, [role, token, statusFilter]);
 
-  useEffect(() => {
-    if (!ekycLaunchUrl || status?.identity_passed) return;
-    const poll = () => {
+  const poll = useEffectEvent(() => {
       if (Date.now() >= hostedAttempt.current.expires) {
         setEkycLaunchUrl(null);
         setMsg(t('This identity session expired. Start a fresh capture.'));
       }
       loadMyStatus();
-    };
+  });
+  useEffect(() => {
+    if (!ekycLaunchUrl || status?.identity_passed) return;
     const interval = window.setInterval(poll, 2000);
     window.addEventListener('focus', poll);
     return () => {
@@ -115,7 +119,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     };
   }, [ekycLaunchUrl, status?.identity_passed]);
 
-  useEffect(() => {
+  const checkHostedResult = useEffectEvent(() => {
     if (!ekycLaunchUrl) return;
     if (status?.identity_passed) {
       setEkycLaunchUrl(null);
@@ -129,6 +133,10 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
         ? 'The provider reported a face mismatch. Start a fresh capture.'
         : 'The provider could not complete the check. Please retry.'));
     }
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(checkHostedResult, 0);
+    return () => clearTimeout(initial);
   }, [status, ekycLaunchUrl]);
 
   async function sendOtp() {

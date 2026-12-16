@@ -3,7 +3,7 @@ import {code} from './orderTools';
 import { FleetPanel, type Fleet, type Driver } from './Fleet';
 import { shopCode } from './shopCode';
 import { useLocale } from '../locale';
-import { useEffect, useState, useRef } from 'react';
+import { useEffectEvent, useEffect, useState, useRef } from 'react';
 import { Package, Truck, MapPin, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { LocationPicker, PinMap, SavedPin, type Pin } from './LocationMap';
 import { apiRequest } from '../api';
@@ -167,16 +167,20 @@ export function DeliveryRoutingTab({ shopId, token, role }: Props) {
     }catch(e:any){setErr(e.message);}
   }
 
-  useEffect(() => {
+  const refreshDriver = useEffectEvent(loadDriverDeliveries);
+  const loadOrders = useEffectEvent(() => {
     if (role === 'supplier') loadSupplierData();
     if (role === 'retailer') loadRetailerOrders();
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(role === 'driver' ? refreshDriver : loadOrders, 0);
     if (role === 'driver') {
-      void loadDriverDeliveries();
-      const timer=window.setInterval(()=>{if(!document.hidden)void loadDriverDeliveries();},5000);
-      const refresh=()=>{if(!document.hidden)void loadDriverDeliveries();};
+      const timer=window.setInterval(()=>{if(!document.hidden)void refreshDriver();},5000);
+      const refresh=()=>{if(!document.hidden)void refreshDriver();};
       document.addEventListener('visibilitychange',refresh);
-      return ()=>{invalidateRequest();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+      return ()=>{clearTimeout(initial);invalidateRequest();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
     }
+    return () => clearTimeout(initial);
   }, [role, token]);
 
   function selectGroup(groupArea: string, groupDate: string, groupOrders: any[]) {

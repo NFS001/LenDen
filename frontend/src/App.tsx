@@ -1,31 +1,32 @@
+import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
 import {QuickStock} from './components/QuickStock';
 import {OrderSheet} from './components/OrderSheet';
-import { Finance } from './components/Finance';
 import { Wallet } from 'lucide-react';
-import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
-import { InvoicesPaymentsTab } from './components/InvoicesPaymentsTab';
 import { Map, ReceiptText } from 'lucide-react';
 import { DriverReviews } from './components/Fleet';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { apiRequest, parseJwtPayload } from './api';
 import { RotateCcw, ClipboardList, ShoppingCart, ShoppingBasket, PackageOpen, Truck, ShieldCheck, Boxes, MessagesSquare, Languages, LogOut } from 'lucide-react';
 import { useLocale } from './locale';
 import { AccountBadge } from './components/ProfilePhoto';
 import './components/workspace.css';
 import { AuthPanel } from './components/AuthPanel';
-import { VerificationTab } from './components/VerificationTab';
-import { CatalogueOrdersTab } from './components/CatalogueOrdersTab';
-import { InventoryTab } from './components/InventoryTab';
-import { SupplierTab } from './components/SupplierTab';
-import { DeliveryRoutingTab } from './components/DeliveryRoutingTab';
-import { ComplaintsReturnsTab } from './components/ComplaintsReturnsTab';
 
 import {useInbox} from './components/useInbox';
 import {Inbox,Bubble} from './components/Activity';
 import {adminPages,useAdministration} from './components/useAdministration';
-import {Administration} from './components/Administration';
 import {openSummary} from './components/orderTools';
 import {LayoutDashboard,Users,History} from 'lucide-react';
+
+const Administration = lazy(() => import('./components/Administration').then(m => ({default: m.Administration})));
+const Finance = lazy(() => import('./components/Finance').then(m => ({default: m.Finance})));
+const InvoicesPaymentsTab = lazy(() => import('./components/InvoicesPaymentsTab').then(m => ({default: m.InvoicesPaymentsTab})));
+const VerificationTab = lazy(() => import('./components/VerificationTab').then(m => ({default: m.VerificationTab})));
+const CatalogueOrdersTab = lazy(() => import('./components/CatalogueOrdersTab').then(m => ({default: m.CatalogueOrdersTab})));
+const InventoryTab = lazy(() => import('./components/InventoryTab').then(m => ({default: m.InventoryTab})));
+const SupplierTab = lazy(() => import('./components/SupplierTab').then(m => ({default: m.SupplierTab})));
+const DeliveryRoutingTab = lazy(() => import('./components/DeliveryRoutingTab').then(m => ({default: m.DeliveryRoutingTab})));
+const ComplaintsReturnsTab = lazy(() => import('./components/ComplaintsReturnsTab').then(m => ({default: m.ComplaintsReturnsTab})));
 
 type TabKey = keyof typeof adminPages
   | 'drivers'
@@ -96,14 +97,18 @@ export function App() {
   const [health, setHealth] = useState<'checking' | 'ok' | 'down'>('checking');
   const [packCount, setPackCount] = useState(0);
   const [financeOrder, setFinanceOrder]=useState('');
-  const [tab, setTab] = useState<TabKey>('catalogue');
+  const [tab, setTab] = useState<TabKey>(() => {
+    const role = parseJwtPayload(token)?.role;
+    return driverMode || role === 'driver' ? 'delivery' : role === 'agent' ? 'finance' : role === 'admin' ? 'overview' : 'catalogue';
+  });
 
   const claims = parseJwtPayload(token);
   const [fallbackRole, setFallbackRole] = useState<string>('');
   const [shopId,setShopId] = useState<number>();
-  const [isVerified, setIsVerified] = useState<boolean | null>(null);
+  const [verifiedBusiness, setIsVerified] = useState<boolean | null>(null);
   const role: string = driverMode ? 'driver' : claims?.role || fallbackRole;
   const business=role==='retailer'||role==='supplier';
+  const isVerified = business ? verifiedBusiness : role ? true : null;
   const inbox=useInbox(business?token:null);
   const admin=useAdministration(role==='admin'?token:null,tab);
   const [focus,setFocus]=useState<{page:string;ref?:string;detail:string;id:number}>();
@@ -114,14 +119,13 @@ export function App() {
 
   useEffect(() => {
     if (!token || driverMode || claims?.role) {
-      setFallbackRole('');
       return;
     }
     let cancelled = false;
     (async () => {
       try {
         await apiRequest('/admin/verification?limit=1', { token });
-        if (!cancelled) setFallbackRole('admin');
+        if (!cancelled) { setFallbackRole('admin'); setTab('overview'); }
         return;
       } catch {}
       try {
@@ -144,17 +148,7 @@ export function App() {
 
   useEffect(() => {
     if (!token || !role) return;
-    if (role === 'agent') {setIsVerified(true);setTab('finance');return;}
-    if (role === 'admin') {
-      setIsVerified(true);
-      setTab('overview');
-      return;
-    }
-    if (role === 'driver') {
-      setIsVerified(true);
-      setTab('delivery');
-      return;
-    }
+    if (role !== 'retailer' && role !== 'supplier') return;
     let active = true;
     apiRequest<{ verified: boolean; id: number; represents_id: number | null }>('/verification/status', { token })
       .then((s) => {
@@ -204,6 +198,8 @@ export function App() {
     localStorage.setItem('lenden_token', newToken);
     localStorage.setItem('lenden_email', userEmail);
     localStorage.setItem('lenden_driver_mode', 'false');
+    const role = parseJwtPayload(newToken)?.role;
+    setTab(role === 'agent' ? 'finance' : role === 'admin' ? 'overview' : 'catalogue');
     setToken(newToken);
     setEmail(userEmail);
     setDriverMode(false);
@@ -224,6 +220,7 @@ export function App() {
     localStorage.removeItem('lenden_token');
     localStorage.removeItem('lenden_email');
     localStorage.removeItem('lenden_driver_mode');
+    setFallbackRole('');
     setShopId(undefined);
     setIsVerified(null);
     window.history.replaceState(null, '', location.pathname + location.search);
@@ -260,12 +257,9 @@ export function App() {
     return true;
   });
 
-  const allowed=visibleTabs.map(item=>item.key).join(',');
-  useEffect(()=>{
-    if(inbox.feed?.staff && isVerified && allowed && !allowed.split(',').includes(tab)){
-      setTab(allowed.split(',')[0] as TabKey);
-    }
-  },[allowed,tab,isVerified,inbox.feed?.staff]);
+  if (inbox.feed?.staff && isVerified && visibleTabs.length && !visibleTabs.some(item => item.key === tab)) {
+    setTab(visibleTabs[0].key as TabKey);
+  }
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -337,26 +331,28 @@ export function App() {
                 {t(role === 'retailer' ? 'Browse products while verification is pending. Approval unlocks ordering.' : 'Prepare product drafts while verification is pending. Approval unlocks publishing.')}
               </div>
             )}
-            {role==='admin' && ['overview','accounts','audit'].includes(tab) && <Administration page={tab} token={token} admin={admin} go={navigate}/>}
-            {tab === 'drivers' && role === 'admin' && <DriverReviews token={token}/>}
-            {tab === 'verification' && (
-              <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
-            )}
-            {(tab === 'catalogue' || (!isLockedUnverified && (tab === 'cart' || tab === 'orders'))) && (
-              <CatalogueOrdersTab key={role+(focus?.id||'')} focus={focus?.page==='catalogue'?focus.detail:undefined} token={token} role={isLockedUnverified ? 'browser' : role}
-                openLedger={id=>{navigate('finance');setFinanceOrder(String(id));}} view={tab} navigate={navigate} onPackCount={setPackCount} />
-            )}
-            {!isLockedUnverified && tab === 'inventory' && <InventoryTab key={focus?.id} focus={focus?.ref} token={token} />}
-            {role==='supplier' && (tab==='products'||(!isLockedUnverified && tab==='incoming')) && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
-            {!isLockedUnverified && tab === 'delivery' && (
-              <DeliveryRoutingTab shopId={shopId} token={token} role={role} />
-            )}
-            {!isLockedUnverified && tab==='finance' && <Finance initial={financeOrder} {...{token,role,demo}}/>}
-            {role==='supplier' && !isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}
-            {!isLockedUnverified && tab==='invoices' && <InvoicesPaymentsTab token={token} role={role} />}
-            {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (
-              <ComplaintsReturnsTab key={tab} focus={focus?.page==='complaints'?focus.ref:undefined} section={tab} token={token} role={role} />
-            )}
+            <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
+              {role==='admin' && ['overview','accounts','audit'].includes(tab) && <Administration page={tab} token={token} admin={admin} go={navigate}/>}
+              {tab === 'drivers' && role === 'admin' && <DriverReviews token={token}/>}
+              {tab === 'verification' && (
+                <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
+              )}
+              {(tab === 'catalogue' || (!isLockedUnverified && (tab === 'cart' || tab === 'orders'))) && (
+                <CatalogueOrdersTab key={role+(focus?.id||'')} focus={focus?.page==='catalogue'?focus.detail:undefined} token={token} role={isLockedUnverified ? 'browser' : role}
+                  openLedger={id=>{navigate('finance');setFinanceOrder(String(id));}} view={tab} navigate={navigate} onPackCount={setPackCount} />
+              )}
+              {!isLockedUnverified && tab === 'inventory' && <InventoryTab key={focus?.id} focus={focus?.ref} token={token} />}
+              {role==='supplier' && (tab==='products'||(!isLockedUnverified && tab==='incoming')) && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
+              {!isLockedUnverified && tab === 'delivery' && (
+                <DeliveryRoutingTab shopId={shopId} token={token} role={role} />
+              )}
+              {!isLockedUnverified && tab==='finance' && <Finance initial={financeOrder} {...{token,role,demo}}/>}
+              {role==='supplier' && !isLockedUnverified && tab==='analytics' && <AnalyticsHeatmapTab token={token} role={role} />}
+              {!isLockedUnverified && tab==='invoices' && <InvoicesPaymentsTab token={token} role={role} />}
+              {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (
+                <ComplaintsReturnsTab key={tab} focus={focus?.page==='complaints'?focus.ref:undefined} section={tab} token={token} role={role} />
+              )}
+            </Suspense>
           </main>
         </div>
       )}

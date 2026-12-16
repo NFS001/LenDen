@@ -122,7 +122,12 @@ def test_staff_confirmation_correction_and_session_revocation(demo):
     path = f"/inventory/items/{item}"
     assert client.post(path + "/external-purchases", headers=staff, json={"quantity": 8}).status_code == 201
     assert client.put(grant + "?active=false", headers=owner).status_code == 200
-    assert client.get(path, headers=staff).status_code == 403
+    # Revocation invalidates the old token. A fresh login cannot trade while inactive.
+    assert client.get(path, headers=staff).status_code == 401
+    inactive = login_headers(client, "fresh.mart@example.com", "StrongPassword123!")
+    assert client.get(path, headers=inactive).status_code == 403
+    assert client.put(grant + "?active=true", headers=owner).status_code == 200
+    assert client.get(path, headers=staff).status_code == 401
     history = client.get(path + "/movements", headers=owner).json()
     assert history[0]["actor_id"] == staff_id and history[0]["actor_name"] == "Tariqul Islam"
 

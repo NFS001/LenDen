@@ -1,7 +1,7 @@
 import { StockAmount, StockUnitSelect } from './StockAmount';
 import { unitLabel, one, baseAmount, type StockUnit } from './stockUnits';
 import { useLocale } from '../locale';
-import { useEffect, useRef, useState } from 'react';
+import { useEffectEvent, useEffect, useRef, useState } from 'react';
 import {
   ScanLine,
   Search,
@@ -66,6 +66,8 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
     } finally {setBusy(false);}
   }
 
+  const translateScan = useEffectEvent((label: string) => t(label));
+  const lookupScan = useEffectEvent((value: string) => void act("lookup", value));
   const video = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -83,8 +85,8 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
             closed=true;
             setBarcode(result.getText());
             setCamera(false);
-            if (entryMode === 'update') void act('lookup',result.getText());
-            else setMessage(t("Barcode captured. Look it up or assign it to an item."));
+            if (entryMode === 'update') lookupScan(result.getText());
+            else setMessage(translateScan("Barcode captured. Look it up or assign it to an item."));
           }
         });
         stop = () => controls.stop();
@@ -93,7 +95,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
         if (!closed) {
           setCamera(false);
           setIsError(true);
-          setMessage(t("Camera unavailable. Enter the barcode below."));
+          setMessage(translateScan("Camera unavailable. Enter the barcode below."));
         }
       }
     }

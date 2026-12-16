@@ -62,7 +62,11 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
       setError({message: t(mode === 'driver'
         ? 'Check your phone and password. Your account needs approval and a valid licence.'
         : 'Check your email and password and try again.')});
-    } else if (err instanceof ApiError && err.status < 500) {
+    } else if (err instanceof ApiError && err.status >= 500) {
+      setError({message: t(mode === 'register'
+        ? 'The server could not complete registration. Please try again shortly.'
+        : 'The server could not complete sign-in. Please try again shortly.')});
+    } else if (err instanceof ApiError) {
       const message = err.message.replace(/body\.([a-z_]+): /g, (_, key: string) => key.replace(/_/g, ' ') + ': ');
       setError({field:err.field, message});
     } else {

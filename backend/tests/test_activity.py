@@ -91,3 +91,52 @@ def test_flag_review_is_recorded_once(demo):
     assert client.post(path,headers=admin,json=data).status_code==200
     assert client.post(path,headers=admin,json=data).status_code==409
     assert row["id"] not in [r["id"] for r in client.get("/admin/activity?flagged=true",headers=admin).json()]
+
+
+def test_fractional_reorder_notices_follow_inventory_and_visibility(demo):
+    from decimal import Decimal
+    from app.controllers.inventory import alerts
+    from app.models.core import Product
+    from app.models.inventory import StockBalance, StockMovement
+
+    _, engine, _ = demo
+    with Session(engine) as db:
+        owner = db.scalar(select(Business).filter_by(email="retailer-a@demo.lenden.invalid"))
+        product = db.scalar(select(Product).filter_by(sku="DEMO-LIME"))
+        product.lead_time_days = 1
+        stock = db.scalar(select(StockBalance).filter_by(store_id=str(owner.id), sku_id=str(product.id)))
+        db.query(StockMovement).filter_by(item_id=stock.item_id).delete()
+        db.add(StockMovement(item_id=stock.item_id, movement_type="sale", quantity_change=Decimal("-1.5")))
+
+        def check(expected):
+            db.flush()
+            assert any(a["item_id"] == stock.item_id for a in alerts(db, owner, None)) == expected
+            sweep_activity(db)
+            count = db.scalar(text("SELECT count(*) FROM notices WHERE recipient=:owner AND dedup=:key"),
+                              dict(owner=owner.id, key=f"low:{stock.item_id}"))
+            assert count == int(expected)
+
+        for unit in ("kg", "litre"):
+            product.unit = stock.unit = unit
+            stock.quantity = Decimal("1.750")
+            check(False)
+            stock.quantity = Decimal("1.500")
+            check(True)
+            stock.quantity = Decimal("1.499")
+            check(True)
+        product.unit = stock.unit = "piece"
+        stock.quantity = Decimal("3")
+        check(False)
+        stock.quantity = Decimal("2")
+        check(True)
+        stock.quantity = Decimal("1")
+        check(True)
+        product.available_packs = 0
+        check(True)
+        assert db.scalar(text("SELECT title FROM notices WHERE recipient=:owner AND dedup=:key"),
+                         dict(owner=owner.id, key=f"low:{stock.item_id}")) == "Low stock"
+        product.supplier.suspended = True
+        check(False)
+        product.supplier.suspended = False
+        product.brand.verified = False
+        check(False)

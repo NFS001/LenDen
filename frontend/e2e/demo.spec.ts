@@ -85,7 +85,7 @@ test('driver signs in with phone and sees a route to the shop', async ({page,req
   await expect(page.locator('.driver-map .route-dot')).toHaveText('1');
 });
 
-test('new retailer can resume after outage and retry uncertain demo camera input', async ({page, request}) => {
+async function startCameraTest(page: Page, request: APIRequestContext) {
   await setupCamera(page,request);
   await page.route(/vladmandic.*human.*js/, route => route.fulfill({
     contentType:'text/javascript',
@@ -93,6 +93,10 @@ test('new retailer can resume after outage and retry uncertain demo camera input
       async load() {}
       match = { similarity: () => Number(document.body.dataset.score || 0.47) };
       async detect() {
+        if (document.body.dataset.drop) {
+          delete document.body.dataset.drop;
+          return {face:[]};
+        }
         const mesh = Array(468).fill([0,0]);
         const yaw = Number(document.body.dataset.yaw || 0);
         const pitch = Number(document.body.dataset.pitch || 0);
@@ -103,6 +107,59 @@ test('new retailer can resume after outage and retry uncertain demo camera input
   }));
   const sample = await page.locator('header').first().screenshot();
   await page.locator('input[accept*="image/jpeg"]:not([aria-label="Profile photo"])').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:sample});
+}
+
+test('camera permission denial and low light allow recovery without advancing', async ({page,request}) => {
+  await startCameraTest(page,request);
+  await page.evaluate(()=>{
+    const devices = navigator.mediaDevices;
+    const capture = devices.getUserMedia;
+    devices.getUserMedia = async () => {
+      devices.getUserMedia = capture;
+      throw new DOMException('Denied', 'NotAllowedError');
+    };
+    document.body.dataset.dark = '1';
+    document.body.dataset.score = '0.9';
+  });
+  await button(page,'Open selfie camera').click();
+  await expect(page.getByText('Allow camera access and try again.')).toBeVisible();
+  await button(page,'Try again').click();
+  await expect(page.getByText('Use even light on your face.')).toBeVisible();
+  await expect(page.locator('.scan-percent')).toHaveText('0%');
+  await page.evaluate(()=>{delete document.body.dataset.dark});
+  await expect(page.getByText('Lift your chin slightly.',{exact:true})).toBeVisible();
+  await button(page,'Close camera').click();
+  await expect(page.locator('.face-scan')).toHaveCount(0);
+});
+
+test('camera ignores a dropped frame and shows an expired session once', async ({page, request}) => {
+  await startCameraTest(page,request);
+  let submissions = 0;
+  await page.route('**/verification/identity/demo/success', route => {
+    submissions++;
+    return route.fulfill({status:401,json:{detail:'Unauthorized'}});
+  });
+  await page.evaluate(()=>{ document.body.dataset.score='0.91'; });
+  await button(page,'Open selfie camera').click();
+  const prompt = page.locator('.face-cue [role=status]');
+  await expect(prompt).toHaveText('Lift your chin slightly.');
+  await page.evaluate(()=>{
+    document.body.dataset.drop='1';
+    const cue=document.querySelector('.face-cue [role=status]')!;
+    new MutationObserver(()=>{document.body.dataset.change=cue.textContent!}).observe(cue,{subtree:true,childList:true,characterData:true});
+  });
+  await page.waitForFunction(()=>!document.body.dataset.drop);
+  await page.waitForTimeout(480);
+  expect(await page.evaluate(()=>document.body.dataset.change)).toBeUndefined();
+  await page.evaluate(()=>{document.body.dataset.pitch='-0.18'});
+  await expect(page.getByText('Your session expired. Sign in again to finish verification.')).toBeVisible({timeout:15000});
+  await expect(page.getByText('Unauthorized')).toHaveCount(0);
+  await expect(page.locator('.face-scan')).toHaveCount(0);
+  expect(submissions).toBe(1);
+});
+
+test('new retailer can resume after outage and retry uncertain demo camera input', async ({page, request}) => {
+  await startCameraTest(page,request);
   const outcomes: string[] = [];
   page.on('request', req => { if(req.url().includes('/identity/demo/')) outcomes.push(req.url().split('/').pop()!); });
   await button(page,'Open selfie camera').click();
@@ -120,33 +177,36 @@ test('new retailer can resume after outage and retry uncertain demo camera input
     document.body.dataset.yaw=String(x);
     document.body.dataset.pitch=String(y);
   },[yaw,pitch]);
-  await expect(ring).toHaveAttribute('aria-valuenow','11');
+  await expect(ring).toHaveAttribute('aria-valuenow','20');
   await pose(-0.23,0);
   await page.waitForTimeout(350);
-  await expect(ring).toHaveAttribute('aria-valuenow','11');
+  await expect(ring).toHaveAttribute('aria-valuenow','20');
   await button(page,'Close camera').click();
   await expect(ring).toBeHidden();
   expect(outcomes).toEqual(['face_mismatch']);
   await pose(0,0);
   await page.setViewportSize({width:390,height:844});
+  const started = Date.now();
   await button(page,'Open selfie camera').click();
-  const moves = [
-    ['Turn slightly to your right.',0.21,0],
-    ['Turn slightly to your left.',-0.21,0],
-    ['Lift your chin slightly.',0,-0.18],
-    ['Lower your chin slightly.',0,0.18],
-  ] as const;
-  for(const [index,[prompt,yaw,pitch]] of moves.entries()){
-    await expect(page.getByText(prompt,{exact:true})).toBeVisible();
-    await expect(ring).toHaveAttribute('aria-valuenow',String(Math.round((1+2*index)*100/9)));
-    await pose(yaw,pitch);
-    await expect(page.getByText('Look straight ahead again.')).toBeVisible();
-    await expect(ring).toHaveAttribute('aria-valuenow',String(Math.round((2+2*index)*100/9)));
-    expect(outcomes).toEqual(['face_mismatch']);
-    await pose(0,0);
-  }
-  await expect(ring).toHaveAttribute('aria-valuenow','100');
-  await expect(page.getByText('Fictional identity verified.')).toBeVisible();
+  await expect(page.getByText('Lift your chin slightly.',{exact:true})).toBeVisible();
+  await expect(page.locator('.scan-guide')).toBeVisible();
+  await expect(page.locator('.scan-percent')).toHaveText('20%');
+  await pose(0,-0.06);
+  await expect(ring).toHaveAttribute('aria-valuenow','20');
+  await pose(0,-0.18);
+  await expect(page.getByText('Hold still with your chin raised.')).toBeVisible();
+  await pose(0,0);
+  await expect(page.getByText('Lift your chin slightly.',{exact:true})).toBeVisible();
+  const saved = Number(await ring.getAttribute('aria-valuenow'));
+  expect(saved).toBeGreaterThanOrEqual(20);
+  expect(saved).toBeLessThan(100);
+  await pose(0,-0.18);
+  await page.waitForFunction(()=>Number(document.querySelector('.face-scan [role=progressbar]')?.getAttribute('aria-valuenow')) >= 50);
+  expect(Number(await ring.getAttribute('aria-valuenow'))).toBeLessThan(90);
+  await page.waitForFunction(()=>document.querySelector('.face-scan [aria-valuenow="100"]'));
+  expect(Date.now()-started).toBeGreaterThanOrEqual(10000);
+  await expect(page.locator('.scan-percent')).toHaveText('100%');
+  await expect(page.getByText('Face comparison complete.')).toBeVisible();
   expect(outcomes).toEqual(['face_mismatch','success']);
 });
 
@@ -195,10 +255,12 @@ async function setupCamera(page: Page, request: APIRequestContext) {
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#aaaaaa';
-      const timer = setInterval(()=>ctx.fillRect(0,0,300,150),40);
+      const timer = setInterval(()=>{
+        ctx.fillStyle = document.body.dataset.dark ? '#111111' : '#aaaaaa';
+        ctx.fillRect(0,0,300,150);
+      },40);
       const stream = canvas.captureStream(20);
-      setTimeout(()=>clearInterval(timer), 10000);
+      setTimeout(()=>clearInterval(timer), 60000);
       return stream;
     };
   });
@@ -221,7 +283,7 @@ test('supplier creates, edits and removes an offer', async ({page}) => {
   await form.getByPlaceholder('Code').fill(code);
   await form.getByPlaceholder('Label').fill(code);
   await form.getByRole('button',{name:'Add Promotion'}).click();
-  const offer = form.locator('span').filter({hasText:code}).locator('..');
+  const offer = form.locator('.existing-offer').filter({hasText:code});
   await offer.getByRole('button',{name:'Edit'}).click();
   await form.getByPlaceholder('Label').fill(code+' updated');
   await form.getByRole('button',{name:'Save offer'}).click();
@@ -494,7 +556,7 @@ test('manual sign in starts blank and language names the destination', async ({p
 
 test('mobile sign-in stays reachable without role shortcuts', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
-  const submit = page.locator('.sign-in-form button');
+  const submit = page.locator('.sign-in-form button[type=submit]');
   for (const lang of ['en','bn']) {
     if (lang === 'bn') await page.locator('.language').click();
     await page.evaluate(()=>document.fonts.ready);
@@ -582,7 +644,7 @@ test('registration pin supports GPS, map clicks and pasted coordinates', async (
   for (const [key,value] of Object.entries({
     email:'pin'+id+'@example.com',password,business_name:'Sample Mart',owner_name:'Sample Owner',
     area:'Dhaka',address:'Sample Road 1',phone:'017'+id.slice(-8),trade_license_no:'TL-'+id,
-  })) await page.locator('#auth-'+key).fill(value);
+  })) await (key==='area' ? page.getByLabel('Confirm neighbourhood') : page.locator('#auth-'+key)).fill(value);
   const result=page.waitForResponse('**/auth/register');
   await page.locator('.registration-form [type=submit]').click();
   const response=await result;
@@ -810,8 +872,9 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
   await expect(page.locator('.fin-demo')).toContainText('৳0.00');
   await button(page,'Invoices & payments').click();
   await expect(page.locator('.module-three')).toContainText('INV-');
-  await button(page,'Analytics privacy').click();
-  await expect(page.locator('.module-three')).toBeVisible();
+  await page.locator('.workspace-nav .avatar').click();
+  await page.getByText('Privacy & Data Sharing',{exact:true}).click();
+  await expect(page.getByLabel('Find supplier')).toBeVisible();
 });
 
 test('supplier sees aggregate demand map and finance navigation',async ({page})=>{

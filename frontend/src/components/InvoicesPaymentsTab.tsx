@@ -2,7 +2,7 @@ import {apiRequest} from '../api';
 import {useLocale} from '../locale';
 import {OrderLink} from './OrderSheet';
 import {code, openSummary} from './orderTools';
-import { useEffect, useState } from 'react';
+import { useEffectEvent, useEffect, useState } from 'react';
 import { allPages } from './workspaceTools';
 import type { InvoiceStatus, InvoiceView, PaymentRecordSummary } from '../api';
 import {
@@ -117,13 +117,16 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     }
   }
 
-  useEffect(() => {
+  const loadFinance = useEffectEvent(() => {
     loadInvoices();
     loadOrders();
     if (role === 'supplier') loadUnmatched();
-    const refresh=()=>{void loadInvoices();void loadOrders();setSelected(null)};
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(loadFinance, 0);
+    const refresh=()=>{loadFinance();setSelected(null)};
     window.addEventListener('lenden-finance',refresh);
-    return ()=>window.removeEventListener('lenden-finance',refresh);
+    return () => {clearTimeout(initial); window.removeEventListener('lenden-finance',refresh);};
   }, [token, role,status]);
 
   async function run(action: () => Promise<void>) {

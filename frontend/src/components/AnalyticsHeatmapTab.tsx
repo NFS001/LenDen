@@ -3,7 +3,7 @@ import {SalesTrends,Presets} from './SalesTrends';
 import {range} from './salesDates';
 import { allPages } from './workspaceTools';
 import { AreaMap } from './AreaMap';
-import { useEffect, useState, useRef } from 'react';
+import { useEffectEvent, useEffect, useState, useRef } from 'react';
 import type {
   AreaDemandBucket,
   AreaProductsResponse,
@@ -91,6 +91,7 @@ function Filters({
 }
 
 function SupplierDemand({ token }: { token: string }) {
+  const [err, setErr] = useState<string | null>(null);
   const [filters, setFilters] = useState<DemandFilterOptions>(()=>range(30));
   const [applied, setApplied] = useState<DemandFilterOptions>(()=>range(30));
   const [products,setProducts]=useState<CampaignProduct[]>([]);
@@ -106,7 +107,6 @@ function SupplierDemand({ token }: { token: string }) {
   const [areaLoading, setAreaLoading] = useState(false);
   const [shops, setShops] = useState<PermittedShopSummary[]>([]);
   const [shop, setShop] = useState<PermittedShopDetail | null>(null);
-  const [err, setErr] = useState<string | null>(null);
 
   const [heat,setHeat]=useState(true);
   const [selected,setSelected]=useState('');
@@ -142,9 +142,13 @@ function SupplierDemand({ token }: { token: string }) {
     }
   }
 
-  useEffect(() => {
+  const loadDemand = useEffectEvent(() => {
     loadHeatmap(range(30));
     loadShops();
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(loadDemand, 0);
+    return () => clearTimeout(initial);
   }, [token]);
 
   async function openArea(area: AreaDemandBucket, options=applied) {

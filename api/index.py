@@ -1,16 +1,31 @@
 """Deploy the existing FastAPI routes under the frontend's /api prefix."""
+import os
+import secrets
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from starlette.background import BackgroundTask
 from app.core.db import get_engine
 from app.main import app as backend, sweep_receipts
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.get("/api/cron/reminders", include_in_schema=False)
+def scheduled_reminders(request: Request):
+    secret = os.getenv("CRON_SECRET")
+    auth = request.headers.get("authorization", "")
+    if not secret or not secrets.compare_digest(auth.encode(), f"Bearer {secret}".encode()):
+        raise HTTPException(status_code=401)
+    sweep_receipts()
+    return {"ok": True}
+
+
 app.mount("/api", backend)
+
 
 def refresh_reminders():
     # A single shared timestamp prevents simultaneous function instances from

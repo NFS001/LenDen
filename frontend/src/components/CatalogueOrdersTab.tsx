@@ -1,6 +1,6 @@
 import {OrderLink} from './OrderSheet';
 import {methods, code, openSummary} from './orderTools';
-import { useEffect, useRef, useState } from "react";
+import { useEffectEvent, useEffect, useRef, useState } from "react";
 import {
   Search,
   Package,
@@ -51,9 +51,14 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
   const [offerIdx, setOfferIdx] = useState(0);
   const [offerPaused, setOfferPaused] = useState(false);
   const [highlightedProductId, setHighlightedProductId] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   function offerTiming(expiresAt?: string) {
     if (!expiresAt) return { label: '', pct: 50 };
-    const msLeft = Math.max(0, Date.parse(expiresAt) - Date.now());
+    const msLeft = Math.max(0, Date.parse(expiresAt) - now);
     const days = Math.floor(msLeft / 86400000);
     const hours = Math.floor((msLeft % 86400000) / 3600000);
     const label = msLeft === 0 ? 'Ended' : days >= 1 ? `${days}d ${hours}h left` : `${Math.max(1, hours)}h left`;
@@ -183,10 +188,14 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
     }
   }
 
+  const refreshOrders = useEffectEvent(loadRetailerData);
+  const refreshProducts = useEffectEvent(loadCatalogue);
+  function cancelOrders() { orderRequest.current++; detailRequest.current++; }
+  function cancelProducts() { request.current++; }
   useEffect(() => {
     if (view !== 'orders') return;
-    void loadRetailerData();
-    return () => { orderRequest.current++; detailRequest.current++; };
+    const initial = window.setTimeout(refreshOrders, 0);
+    return () => { clearTimeout(initial); cancelOrders(); };
   }, [token, role, orderGroup, orderPage, view]);
 
   const cartProducts=cart.map(row=>row.product_id).filter(Boolean).join(',');
@@ -222,10 +231,10 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
     };
   }, [token]);
   useEffect(() => {
-    const timer = setTimeout(() => void loadCatalogue(), 150);
+    const timer = setTimeout(() => void refreshProducts(), 150);
     return () => {
       clearTimeout(timer);
-      request.current++;
+      cancelProducts();
     };
   }, [token, search, category, availableOnly, brand, supplier, area, page]);
 

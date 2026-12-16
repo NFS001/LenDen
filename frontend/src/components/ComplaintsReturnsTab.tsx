@@ -3,7 +3,7 @@ import {code} from './orderTools';
 import { Worklist } from './Worklist';
 import { allPages, matches } from './workspaceTools';
 import { useLocale } from '../locale';
-import { useEffect, useRef, useState } from 'react';
+import { useEffectEvent, useEffect, useRef, useState } from 'react';
 import { MessageSquareWarning, RotateCcw, Send, CheckCircle2, AlertTriangle, Search } from 'lucide-react';
 import { apiRequest } from '../api';
 
@@ -89,8 +89,12 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
     }
   }
 
-  useEffect(() => {
+  const loadPage = useEffectEvent(() => {
     loadAll();
+  });
+  useEffect(() => {
+    const initial = window.setTimeout(loadPage, 0);
+    return () => clearTimeout(initial);
   }, [role, token, returns]);
 
   async function openComplaint(e: React.FormEvent) {
@@ -116,7 +120,8 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
     }
   }
 
-  useEffect(()=>{if(focus)void fetchComplaint(focus)},[focus]);
+  const openFocused = useEffectEvent((id: string) => void fetchComplaint(id));
+  useEffect(()=>{if(focus) openFocused(focus)},[focus]);
   async function fetchComplaint(targetId?: string) {
     const idToFetch = targetId || compLookupId;
     if (!idToFetch) return;

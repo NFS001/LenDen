@@ -1,15 +1,14 @@
-from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from math import ceil
 from typing import Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import and_, or_, String, cast, func, select, update
+from sqlalchemy import and_, or_, String, cast, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.auth import Database, Retailer
-from app.services.catalogue import PathID, visible_products
+from app.services.catalogue import PathID
+from app.services.restock import restock_candidates
 from app.models.core import Brand, Business, Order, OrderItem, Product, ReorderRecommendation, StockAllocation
 from app.models.delivery import DeliveryProof
 from app.models.returns import DeliveryReceipt
@@ -198,30 +197,7 @@ def damage(item_id: PathID, data: DamageRequest, session: Database, retailer: Re
 
 
 def alerts(session, retailer, budget):
-    now = datetime.now(timezone.utc)
-    cutoff = (now - timedelta(days=29)).replace(hour=0, minute=0, second=0, microsecond=0)
-    sales = select(StockMovement.item_id,
-                   func.sum(-StockMovement.quantity_change).label("units")).where(
-        StockMovement.movement_type == "sale", StockMovement.recorded_at.between(cutoff, now)
-    ).group_by(StockMovement.item_id).subquery()
-    first = select(StockMovement.item_id, func.min(StockMovement.recorded_at).label("started")
-                   ).group_by(StockMovement.item_id).subquery()
-    rows = session.execute(visible_products().add_columns(StockBalance, sales.c.units, first.c.started)
-        .join(StockBalance, cast(Product.id, String) == StockBalance.sku_id)
-        .outerjoin(sales, sales.c.item_id == StockBalance.item_id)
-        .outerjoin(first, first.c.item_id == StockBalance.item_id)
-        .where(StockBalance.store_id == str(retailer.id)))
-    candidates = []
-    for product, balance, sold, started in rows:
-        days = min(30, (now.date() - started.astimezone(timezone.utc).date()).days + 1) if started else 1
-        rate = Decimal(sold or 0) / max(1, days)
-        scale = 1 if balance.unit == "piece" else 1000
-        if balance.quantity > Decimal(ceil(rate * product.lead_time_days * scale)) / scale:
-            continue
-        gap = Decimal(ceil(rate * (product.lead_time_days + 7) * scale)) / scale - balance.quantity
-        desired = max(product.minimum_packs, ceil(Decimal(gap) / product.units_per_pack)) if sold else 0
-        coverage = Decimal(balance.quantity) / rate if rate else Decimal("Infinity")
-        candidates.append((coverage, product.id, product, balance, sold or 0, days, desired))
+    candidates = restock_candidates(session, retailer)
     result = []
     remaining = budget
     for _, _, product, balance, sold, days, desired in sorted(candidates):
