@@ -17,6 +17,10 @@ Amount = Annotated[Decimal, Field(gt=0, le=2147483647, max_digits=13, decimal_pl
 class StoreItemInput(BaseModel):
     unit: StockUnit = "piece"
     name: Annotated[str, label(140)]
+    brand: Annotated[str, label(100)] | None = None
+    barcode: Annotated[str, label(80)] | None = None
+    units: Amount = Decimal(1)
+    opening: Annotated[Decimal, Field(ge=0, le=2147483647, max_digits=13, decimal_places=3), BeforeValidator(numeric)] = Decimal(0)
 
 
 class BarcodeInput(BaseModel):

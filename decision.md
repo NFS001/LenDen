@@ -518,3 +518,12 @@ The owner approved all five parts of the interface critique. Preserve the cream 
 - Improve Bangla pack and offer wording, secondary text size, keyboard focus, touch spacing, reduced-motion support and empty states. These changes require no database migration or seed replacement. No changes to real payments, identity providers or private credentials.
 
 Validation on isolated PostgreSQL passed all 144 backend tests. Browser coverage passed 36 general and password flows plus 6 grocery flows, then two focused checks for pack pricing and inventory-only staff (one overlapping, 43 distinct passing tests). The mobile staff test overrides the permissions feed without changing the live account. Tested 320, 360, 390, 768, 1024 and 1366 px widths in Edge. The production build and lint pass. The optional local face comparison library remains the source of the large chunk advisory. Release from a clean archive of main to the existing lenden project. Smoke checks on the live database are limited to sign-in and reading pages.
+
+
+## 16 December 2026 · Verification and daily shop work
+
+New registrations require an administrator’s licence check. OCR helps with data entry only. A rejected or absent file cannot activate trading. The applicant can submit for help and respond to corrections. Existing approved accounts keep access. New licence numbers on renewals require fresh evidence and issuer details.
+
+Page visits clear relevant notifications without resolving tasks. The retailer decides on proposed replacements before delivery. Suppliers see held online payments before invoices exist. Keep the invoice list out of the bilingual credit ledger. The driver sees one load and counters for the selected route. Use one transaction for a new store item, optional brand, opening quantity and barcode. A deliberate sale confirmation prevents accidental deductions from repeated scans. Return instructions identify the supplier document or transaction number.
+
+The additive store_brand_0020 change on lenden-vercel / lenden_web preserved 1,406 inventory rows. The isolated PostgreSQL suite passed 145 tests. Eleven Edge grocery workflows passed, including licence autofill, rejection of unrelated text for autofill, section read state, replacement approval, supplier advance visibility and driver proof. The scanner test uses a generated EAN-13 video stream. Physical phone focus and packaging still need field testing.

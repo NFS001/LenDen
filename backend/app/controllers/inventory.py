@@ -87,7 +87,7 @@ def list_items(session: Database, retailer: Retailer):
             "units_per_pack": product.units_per_pack if product else None,
             "pack_label": product.pack_label if product else None,
             "category": product.category if product else None,
-            "brand": brand.name if brand else None,
+            "brand": brand.name if brand else balance.local_brand,
             "brand_id": product.brand_id if product else None,
             "image_path": product.image_path if product else "/products/rice.webp" if balance.sku_id == "local-demo-rice" else None,
             "quantity": balance.quantity,
@@ -122,11 +122,25 @@ def reduce(session, retailer, item_id, qty, kind):
     return result
 
 
+@router.get("/brands")
+def brand_choices(session: Database, retailer: Retailer):
+    return session.scalars(select(Brand.name).where(Brand.verified.is_(True)).order_by(Brand.name)).all()
+
+
 @router.post("/items", status_code=201)
 def create_local_item(data: StoreItemInput, session: Database, retailer: Retailer):
-    row = StockBalance(store_id=str(retailer.id), sku_id=f"local-{uuid4()}", local_name=data.name, unit=data.unit, quantity=0)
+    row = StockBalance(store_id=str(retailer.id), sku_id=f"local-{uuid4()}", local_name=data.name, local_brand=data.brand, unit=data.unit, quantity=0)
     session.add(row)
     session.flush()
+    if data.barcode:
+        validate_amount(row, data.units)
+        saved = session.scalar(insert(ItemBarcode).values(
+            store_id=row.store_id, item_id=row.item_id, barcode=data.barcode, units=data.units
+        ).on_conflict_do_nothing().returning(ItemBarcode.item_id))
+        if saved is None:
+            raise HTTPException(409, "This barcode already belongs to an item. Look it up to add stock.")
+    if data.opening:
+        movement(session, row, data.opening, "purchase_received")
     result = {"item_id": row.item_id, "name": row.local_name, "quantity": row.quantity, "unit": row.unit}
     session.commit()
     return result

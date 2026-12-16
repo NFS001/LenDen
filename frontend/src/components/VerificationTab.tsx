@@ -179,12 +179,25 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     }
   }
 
+  const [reading,setReading]=useState(false);
+  const [licence,setLicence]=useState<{business_name:string;trade_license_no:string}>();
+  async function readLicence(file:File){
+    setReading(true);
+    const existing={business_name:status?.business_name||'',trade_license_no:status?.trade_license_no||''};
+    try{
+      const fields=await (await import('./licenceScan')).scanLicence(file);
+      setLicence({business_name:fields.business_name||existing.business_name,trade_license_no:fields.trade_license_no||existing.trade_license_no});
+      setMsg(t(fields.business_name && fields.trade_license_no?'Check the name and number below. An administrator will verify the licence.':'Check the details below. Your licence needs manual review.'));
+    }catch{setLicence(existing);setMsg(t('Enter the details below. Your licence needs manual review.'))}
+    finally{setReading(false)}
+  }
   function handleFileSelected(file: File | null) {
     if (!file) return;
     setErr(null);
     setMsg(null);
+    if(docType==='trade_license' && !status?.verified && status?.proprietor)void readLicence(file);
     setStagedFiles((prev) => [
-      ...prev,
+      ...prev.filter(item=>docType!=='trade_license'||item.docType!==docType),
       { id: crypto.randomUUID(), docType, file },
     ]);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -219,6 +232,10 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
     setMsg(null);
     setSubmitting(true);
     try {
+      if(licence && stagedFiles.some(item=>item.docType==='trade_license')){
+        const changes=Object.fromEntries(Object.entries(licence).filter(([key,value])=>value.trim() && value!==status[key]));
+        if(Object.keys(changes).length)await apiRequest('/verification/profile',{token,method:'PATCH',body:JSON.stringify(changes)});
+      }
       for (const item of stagedFiles) {
         const fd = new FormData();
         fd.append('doc_type', item.docType);
@@ -261,7 +278,7 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
 
   async function inspectBusiness(id: number) {
     const request = ++inspectionRequest.current;
-    setSelectedBiz(null);
+    setSelectedBiz(null);setIssuerMethod("");setIssuerResult("");
     setDecisionReason('');
     setPermanentReject(false);
     setDocType('trade_license');
@@ -735,20 +752,25 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                     ref={fileInputRef}
                     type="file"
                     accept=".pdf,.jpg,.jpeg,.png"
-                    disabled={submitting}
+                    disabled={reading||submitting}
                     onChange={(e) => handleFileSelected(e.target.files?.[0] || null)}
                     className="hidden"
                   />
                 </label>
                 <button
                   type="button"
-                  disabled={submitting || (renewal && !stagedFiles.length)}
+                  disabled={reading || submitting || (renewal && !stagedFiles.length)}
                   onClick={submitVerification}
                   className="px-3 py-1.5 bg-emerald-600 text-white text-xs rounded-lg hover:bg-emerald-700 font-medium disabled:opacity-50"
                 >
                   {submitting ? t("Submitting...") : renewal ? t("Upload renewal documents") : t("Submit for Verification")}
                 </button>
               </div>
+              {reading && <p role="status">{t('Reading licence…')}</p>}
+              {!reading && licence && stagedFiles.some(item=>item.docType==='trade_license') && <div className="grid gap-2 sm:grid-cols-2">
+                <label>{t('Business Name')}<input className="block border rounded p-2 w-full" maxLength={120} value={licence.business_name} onChange={e=>setLicence({...licence,business_name:e.target.value})}/></label>
+                <label>{t('Trade License No')}<input className="block border rounded p-2 w-full" maxLength={40} value={licence.trade_license_no} onChange={e=>setLicence({...licence,trade_license_no:e.target.value})}/></label>
+              </div>}
               <div className="text-[11px] text-slate-500"> {renewal ? t("PDF, JPEG or PNG up to 5 MB.") : t("Accepted formats: PDF, JPEG, or PNG (max 5 MB). Files are uploaded when you click Submit for Verification.")} </div>
             </div>
 
@@ -912,10 +934,11 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                         return (
                           <div key={d.id} className="text-slate-600 flex justify-between items-center gap-2">
                             <span>
-                              • {documentLabel(d.doc_type)}: {name} {d.licence_read && `· OCR: ${d.licence_read}`}
-                              {d.extracted_fields && Object.values(d.extracted_fields).some((v: any) => v !== null && v !== undefined)
-                                ? ` (${JSON.stringify(d.extracted_fields)})`
-                                : ''}
+                              • {documentLabel(d.doc_type)}: {name} {d.doc_type==='trade_license' && <small className="block">
+                                {d.extracted_fields?.business_name && <span>{d.extracted_fields.business_name} · </span>}
+                                {d.extracted_fields?.licence_no && <span>{d.extracted_fields.licence_no} · </span>}
+                                {d.extracted_fields?.expired ? t('Licence appears expired') : t('Check against the original document')}
+                              </small>}
                             </span>
                             <button
                               type="button"
@@ -934,16 +957,18 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
                   placeholder={t("Decision reason (required for reject, optional for approve)")}
                   className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
                 />}
-                {selectedBiz.mode === 'production' && (selectedBiz.verification_status === 'needs_review' || selectedBiz.pending_identity_update) && (
+                {!selectedBiz.represents_id && (selectedBiz.verification_status === 'needs_review' || selectedBiz.pending_identity_update) && (
                   <div className="grid gap-2 text-sm">
+                    <p>{t('Open the licence and verify the shop name and number with the issuer. Request a correction if the document is missing or invalid.')}</p>
                     <input aria-label={t("Issuer contact method")} placeholder={t("Issuer contact method")} value={issuerMethod} onChange={e => setIssuerMethod(e.target.value)} />
                     <input aria-label={t("Issuer confirmation")} placeholder={t("Issuer confirmation")} value={issuerResult} onChange={e => setIssuerResult(e.target.value)} />
                   </div>
                 )}
                 {selectedBiz.verification_status === 'needs_review' && <div className="flex flex-wrap gap-2 items-center">
                   <button
+                    disabled={!selectedBiz.represents_id && (!selectedBiz.trade_license_no || !selectedBiz.documents?.some((doc:any)=>doc.doc_type==='trade_license') || issuerMethod.trim().length<3 || issuerResult.trim().length<3)}
                     onClick={() => decideBusiness(selectedBiz.id, 'approve')}
-                    className="px-4 py-1.5 bg-emerald-600 text-white text-sm rounded-lg hover:bg-emerald-700"
+                    className="px-4 py-1.5 bg-emerald-600 text-white text-sm rounded-lg hover:bg-emerald-700 disabled:opacity-40"
                   > {t("Approve")} </button>
                   <button
                     onClick={() => decideBusiness(selectedBiz.id, 'reject')}

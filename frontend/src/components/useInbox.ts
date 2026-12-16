@@ -20,7 +20,7 @@ export function enableSound(){
   void audio.resume().then(sound);
 }
 
-export function useInbox(token:string|null){
+export function useInbox(token:string|null,page?:string){
   const [feed,setFeed]=useState<Feed>();
   const [owner,setOwner]=useState<string|null>(null);
   const [popup,setPopup]=useState<Notice>();
@@ -64,5 +64,24 @@ export function useInbox(token:string|null){
     return ()=>{live=false;ctrl.abort();clearTimeout(retry);clearInterval(timer);window.removeEventListener('focus',load);window.removeEventListener('inbox-refresh',load);window.removeEventListener('lenden-finance',load)};
   },[token]);
   useEffect(()=>{if(popup){const timer=window.setTimeout(()=>setPopup(undefined),5000);return ()=>clearTimeout(timer)}},[popup]);
+  const latestId=feed?.items[0]?.id;
+  const unread=owner===token && feed?.badges.find(b=>b.page===page)?.count;
+  useEffect(()=>{
+    if(!page||!token||!unread)return;
+    let live=true;
+    function mark(){
+      if(document.hidden||!live)return;
+      void apiRequest('/activity/read',{token,method:'PUT',body:JSON.stringify({page,seen:true})})
+        .then(result=>{
+            if(live && result.changed){
+              window.dispatchEvent(new CustomEvent('section-read',{detail:page}));
+              refresh();
+            }
+          }).catch(()=>{/* Retry on next inbox refresh. */});
+    }
+    mark();
+    document.addEventListener('visibilitychange',mark);
+    return ()=>{live=false;document.removeEventListener('visibilitychange',mark)};
+  },[page,token,unread,latestId]);
   return {feed:token===owner?feed:undefined,popup:token===owner?popup:undefined,setPopup};
 }

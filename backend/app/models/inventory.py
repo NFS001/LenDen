@@ -29,6 +29,7 @@ class StockBalance(Base):
     store_id: Mapped[str]
     sku_id: Mapped[str]
     local_name: Mapped[str | None]
+    local_brand: Mapped[str | None]
     unit: Mapped[str] = mapped_column(server_default="piece")
     quantity: Mapped[Decimal] = mapped_column(Numeric(13, 3))
 

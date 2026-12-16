@@ -15,7 +15,7 @@ def test_fresh_registration_to_multi_supplier_replacement(demo, monkeypatch):
     client, engine, _ = demo
     assert register_account(client).status_code == 201
     buyer = login_headers(client, "fresh.mart@example.com", "StrongPassword123!")
-    assert client.get("/catalogue/products", headers=buyer).status_code == 200
+    assert client.get("/catalogue/products", headers=buyer).status_code == 403
     verify_phone(client, buyer, demo_identity=False)
     assert upload_doc(client, buyer).status_code == 201
     for outcome in ("provider_unavailable", "face_mismatch", "success"):
@@ -27,7 +27,9 @@ def test_fresh_registration_to_multi_supplier_replacement(demo, monkeypatch):
         db.execute(update(IdentityReceipt).values(expires_at=datetime.now(timezone.utc) - timedelta(days=1)))
         expire_receipts(db)
         assert db.scalar(select(IdentityReceipt.id)) is None
-    assert client.post("/verification/submit", headers=buyer).json()["verification_status"] == "approved"
+    assert client.post("/verification/submit", headers=buyer).json()["verification_status"] == "needs_review"
+    from test_feature1_verification import admin_verifies
+    assert admin_verifies(demo, buyer).status_code == 200
     with monkeypatch.context() as prod:
         prod.setenv("LENDEN_ENV", "production")
         assert client.get("/verification/status", headers=buyer).status_code == 401
@@ -161,7 +163,7 @@ def test_pending_supplier_drafts_and_granted_pricing(demo):
     fields = dict(brand_id=product(demo, "DEMO-LIME").brand_id, sku="DRAFT-001", name="Draft soap", category="Soap",
                   pack_label="Box", units_per_pack=12, price_per_pack="10.00", available_packs=24, minimum_packs=1,
                   lead_time_days=1, service_area="Dhaka", active=False)
-    assert client.post("/supplier/products", headers=draft_owner, json=fields).status_code == 201
+    assert client.post("/supplier/products", headers=draft_owner, json=fields).status_code == 403
     assert client.post("/supplier/products", headers=draft_owner, json=dict(fields, active=True)).status_code == 403
     assert client.get("/catalogue/products?search=DRAFT-001", headers=login(demo, "retailer-a")).json()["total"] == 0
     member = register_account(client, account_type="supplier", tin="223456789012", trade_license_no="TL-SUPPLIER",

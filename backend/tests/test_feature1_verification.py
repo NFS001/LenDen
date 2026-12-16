@@ -81,6 +81,20 @@ def create_admin(engine, password, email="admin@demo.lenden.invalid"):
         return admin.id
 
 
+def admin_verifies(demo, applicant):
+    client, engine, password = demo
+    email = "reviewer@demo.lenden.invalid"
+    create_admin(engine, password, email)
+    admin = login_headers(client, email, password)
+    status = client.get("/verification/status", headers=applicant).json()
+    assert not status["verified"]
+    path = f"/admin/verification/{status['id']}/decision"
+    assert client.post(path, headers=admin, json={"decision": "approve"}).status_code in (409, 422)
+    return client.post(path, headers=admin, json={
+        "decision": "approve", "issuer_method": "Municipal register", "issuer_result": "Name and number confirmed"
+    })
+
+
 def upload_doc(client, headers, doc_type="trade_license", filename="license.pdf",
                content=VALID_PDF, content_type="application/pdf"):
     return client.post(
@@ -214,7 +228,8 @@ def test_document_upload_validation_and_approval_lock(demo):
     verify_phone(client, headers)
     submitted = client.post("/verification/submit", headers=headers)
     assert submitted.status_code == 200
-    assert submitted.json()["verification_status"] == "approved"
+    assert submitted.json()["verification_status"] == "needs_review"
+    assert admin_verifies(demo, headers).status_code == 200
 
     after_approval = upload_doc(client, headers, doc_type="other", filename="extra.pdf", content=VALID_PDF)
     assert after_approval.status_code == 409
@@ -231,11 +246,11 @@ def test_submit_requires_phone_and_required_documents(demo):
 
     verify_phone(client, headers)
     missing_docs = client.post("/verification/submit", headers=headers)
-    assert missing_docs.status_code == 409
-    assert missing_docs.json()["detail"]["missing"] == ["trade_license"]
+    assert missing_docs.json()["verification_status"] == "needs_review"
+    assert admin_verifies(demo, headers).status_code == 409
 
 
-def test_happy_path_auto_approval_and_role_probe(demo, retailer_only_route):
+def test_happy_path_admin_approval_and_role_probe(demo, retailer_only_route):
     client, engine, password = demo
     assert register_account(client, trade_license_no="TL-2026-12345").status_code == 201
     headers = login_headers(client, "fresh.mart@example.com", "StrongPassword123!")
@@ -245,7 +260,9 @@ def test_happy_path_auto_approval_and_role_probe(demo, retailer_only_route):
 
     submit_resp = client.post("/verification/submit", headers=headers)
     assert submit_resp.status_code == 200, submit_resp.text
-    assert submit_resp.json() == {"verification_status": "approved", "reasons": []}
+    assert submit_resp.json()["verification_status"] == "needs_review"
+    assert client.get(retailer_only_route, headers=headers).status_code == 403
+    assert admin_verifies(demo, headers).status_code == 200
 
     status_resp = client.get("/verification/status", headers=headers)
     assert status_resp.status_code == 200
@@ -256,9 +273,10 @@ def test_happy_path_auto_approval_and_role_probe(demo, retailer_only_route):
     with Session(engine) as db:
         business = db.scalar(select(Business).where(Business.email == "fresh.mart@example.com"))
         reviews = list(db.scalars(select(VerificationReview).where(VerificationReview.business_id == business.id)))
-        assert len(reviews) == 1
+        assert len(reviews) == 2
         assert reviews[0].automatic is True
-        assert reviews[0].decision == "approved"
+        assert reviews[0].decision == "needs_review"
+        assert not reviews[1].automatic and reviews[1].reviewer_id and reviews[1].decision == "approved"
         assert reviews[0].reviewer_id is None
 
     # Approved supplier is still blocked from retailer-only probe
@@ -273,7 +291,8 @@ def test_failing_auto_checks_route_to_needs_review(demo):
     h_orig = login_headers(client, "orig@example.com", "StrongPassword123!")
     verify_phone(client, h_orig)
     assert upload_doc(client, h_orig, doc_type="trade_license").status_code == 201
-    assert client.post("/verification/submit", headers=h_orig).json()["verification_status"] == "approved"
+    assert client.post("/verification/submit", headers=h_orig).json()["verification_status"] == "needs_review"
+    assert admin_verifies(demo, h_orig).status_code == 200
 
     # Duplicate licence (case-insensitive) -> needs_review
     assert register_account(client, email="dup.lic@example.com", phone="01710000011",
@@ -363,7 +382,7 @@ def test_admin_review_queue_download_approve_reject_and_resubmit(demo):
     approved = client.post(
         f"/admin/verification/{biz_id}/decision",
         headers=admin_headers,
-        json={"decision": "approve"},
+        json={"decision": "approve", "issuer_method": "Registry", "issuer_result": "Confirmed"},
     )
     assert approved.status_code == 200
     assert approved.json()["verification_status"] == "approved"
@@ -611,7 +630,7 @@ def test_persistent_mismatch_assistance_blocks_approval_until_passed(demo):
     assert resumed["verification_status"] == "pending" and not resumed["verified"]
 
 
-def test_production_sms_gateway_and_issuer_auto_approval(demo, monkeypatch):
+def test_production_issuer_match_still_requires_admin(demo, monkeypatch):
     from urllib.error import URLError
     from app.services.adapters import sms_gateway
     from app.services import verification as ver_svc
@@ -672,7 +691,7 @@ def test_production_sms_gateway_and_issuer_auto_approval(demo, monkeypatch):
     assert upload_doc(client, h, doc_type="trade_license").status_code == 201
     sub = client.post("/verification/submit", headers=h)
     assert sub.status_code == 200
-    assert sub.json()["verification_status"] == "approved"
+    assert sub.json()["verification_status"] == "needs_review"
 
 
 def test_ocr_field_parser_and_s3_storage_adapter(monkeypatch):
@@ -772,9 +791,16 @@ def test_profile_edit_multi_correction_renewal_invite_and_rejected_blocks(demo, 
     assert upd.json()["verified"] is True
     assert upd.json()["pending_identity_update"]["trade_license_no"] == "TL-OWNER-2"
     assert client.post(
+        f"/admin/verification/{upd.json()['id']}/identity-update/decision", headers=admin_h,
+        json={"decision":"approve", "issuer_method":"Registry", "issuer_result":"Confirmed"}
+    ).status_code == 409
+    assert client.post("/verification/business-identity/documents", headers=owner_h,
+                       data={"doc_type":"trade_license"},
+                       files={"file":("renewal.pdf",VALID_PDF,"application/pdf")}).status_code == 201
+    assert client.post(
         f"/admin/verification/{upd.json()['id']}/identity-update/decision",
         headers=admin_h,
-        json={"decision": "approve", "reason": "Renewal confirmed"},
+        json={"decision": "approve", "issuer_method":"Registry", "issuer_result":"Renewal confirmed"},
     ).status_code == 200
 
     # Pending profile edit preserves identity_passed, resets phone_verified on phone change, and clears multi-item corrections
@@ -809,7 +835,8 @@ def test_profile_edit_multi_correction_renewal_invite_and_rejected_blocks(demo, 
     verify_phone(client, edit_h, demo_identity=False)
     assert upload_doc(client, edit_h, doc_type="trade_license").status_code == 201
     assert len(client.get("/verification/documents", headers=edit_h).json()) == 1  # old doc superseded
-    assert client.post("/verification/submit", headers=edit_h).json()["verification_status"] == "approved"
+    assert client.post("/verification/submit", headers=edit_h).json()["verification_status"] == "needs_review"
+    assert admin_verifies(demo, edit_h).status_code == 200
 
     # Rejected account cannot browse catalogue, permanent reject blocks resubmission
     assert register_account(client, email="rej@example.com", phone="01740000003", trade_license_no="BAD").status_code == 201

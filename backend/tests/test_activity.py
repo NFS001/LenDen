@@ -27,6 +27,12 @@ def test_inbox_permissions_and_history(demo):
     alert=next(a for a in data["items"] if a["order_id"]==order["id"])
     assert alert["title"]=="New order" and not alert["seen"]
     assert data["tasks"]["incoming"]>=1
+    mark = lambda account, page: client.put("/activity/read", headers=account, json={"seen": True, "page": page})
+    assert mark(other, "incoming").status_code == 200
+    assert mark(s, "invoices").status_code == 200
+    assert not next(a for a in client.get("/activity", headers=s).json()["items"] if a["id"] == alert["id"])["seen"]
+    assert mark(s, "incoming").json()["changed"] >= 1
+    assert mark(s, "incoming").json()["changed"] == 0
     body={"id":alert["id"],"seen":True}
     assert client.put("/activity/read",headers=other,json=body).status_code==404
     assert client.put("/activity/read",headers=s,json=body).status_code==200

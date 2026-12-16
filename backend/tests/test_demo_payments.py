@@ -23,6 +23,11 @@ def test_simulator(demo, units, monkeypatch):
     assert post(request_id=str(uuid4()), outcome="failure").json()["payments"][0]["status"] == "Failed"
     assert post().json()["remaining"] == 800
     assert post().json()["payments"][1]["status"] == "Held"
+    payments = "/supplier/payments/online"
+    rows = client.get(payments, headers=who["s"]).json()
+    assert len(rows) == 1 and rows[0]["state"] == "Held" and rows[0]["order_id"] == oid
+    assert not client.get(payments, headers=login(demo, "supplier-b")).json()
+    assert client.get(payments, headers=who["r"]).status_code == 403
     assert post(amount="50").status_code == 409
     assert post(request_id=str(uuid4())).status_code == 409
     assert post(request_id=str(uuid4()), phase="balance").status_code == 409

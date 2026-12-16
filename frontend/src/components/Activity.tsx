@@ -8,7 +8,7 @@ import {categories,refresh,enableSound,type Notice,type Feed,useInbox} from './u
 
 export function Bubble({feed,page,count=0}:{feed?:Feed;page:string;count?:number}){
   const group=feed?.badges.find(b=>b.page===page);
-  const task=feed?.tasks[page]||count;
+  const task=count;
   const n=Math.max(task,group?.count||0);
   const priority=Math.max(group?.priority||1,task?(page==='finance'||page==='audit'?3:2):1);
   return n?<span className="count-dot" aria-hidden="true" data-priority={priority} title={task?'Outstanding actions or unread updates':'Unread updates'}>{n>99?'99+':n}</span>:null;
@@ -53,6 +53,14 @@ export function Inbox({token,inbox,go}:{token:string;inbox:ReturnType<typeof use
   const visible=all?list.filter(n=>(!filter||(filter==='unread'?!n.seen:filter==='action'?n.level!=='info'&&!n.seen:n.category===filter))&&
     (!date||new Date(Date.parse(n.at)+21600000).toISOString().startsWith(date))&&
     (t(n.title)+' '+n.detail).toLowerCase().includes(query.toLowerCase())):items.slice(0,5);
+  useEffect(()=>{
+    const sync=(event:Event)=>{
+      const page=(event as CustomEvent<string>).detail;
+      extend(old=>old.map(item=>item.page===page?{...item,seen:true}:item));
+    };
+    window.addEventListener('section-read',sync);
+    return ()=>window.removeEventListener('section-read',sync);
+  },[]);
   async function mark(id?:number,seen=true){
     try{await apiRequest('/activity/read',{method:'PUT',token,body:JSON.stringify({id,seen})});
       extend(old=>old.map(n=>!id||n.id===id?{...n,seen}:n));refresh();error('');

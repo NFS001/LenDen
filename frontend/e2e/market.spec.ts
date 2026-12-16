@@ -45,7 +45,8 @@ test('brand profiles, photos and retailer stock entry',async ({page,request})=>{
   });
   await press('Scan with camera');
   await expect(dialog.getByLabel('Barcode',{exact:true})).toHaveValue('4006381333931', {timeout:12000});
-  await expect(dialog.getByRole('button',{name:'Link this barcode to a product'})).toBeVisible();
+  await expect(dialog.locator('.quick-product').or(dialog.getByRole('button',{name:'Link this barcode to a product'}))).toBeVisible();
+  const alreadyLinked=await dialog.locator('.quick-product').isVisible();
   const barcode='LOCAL-'+Date.now();
   await dialog.getByLabel('Barcode',{exact:true}).fill(barcode);
   await press('Look up barcode');
@@ -62,6 +63,20 @@ test('brand profiles, photos and retailer stock entry',async ({page,request})=>{
   await press('Look up barcode');
   await expect(dialog.getByLabel('Quantity')).toHaveValue('1');
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+  if(!alreadyLinked){
+  await press('New product / barcode');
+  await dialog.getByLabel('New store product name').fill('Shop biscuits');
+  await dialog.getByLabel('Brand (optional)').fill('Outside bakery');
+  await dialog.getByLabel(/Opening stock/).fill('5');
+  await press('Scan with camera');
+  await expect(dialog.getByLabel('Barcode',{exact:true})).toHaveValue('4006381333931',{timeout:12000});
+  await press('Add product');
+  await expect(dialog.locator('.quick-product')).toContainText('Shop biscuits');
+  await press('Scan with camera');
+  await expect(dialog.locator('.quick-product')).toContainText('Shop biscuits');
+  await press('Record sale');
+  await expect.poll(quantity).toBe(4);
+  }
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(/demo|simulation|ডেমো/i);
@@ -181,6 +196,7 @@ test('supplier receives a live order and opens its details from the bell',async 
   const ready=page.waitForResponse(r=>r.url().endsWith('/api/activity')&&r.ok());
   await page.locator('form button[type=submit]').click();
   await ready;
+  await page.locator('[data-page=products]').click();
   const buyer=await request.post('/api/auth/login',{data:{email:'rahman@lenden.test',password}});
   const headers={Authorization:'Bearer '+(await buyer.json()).access_token};
   const order=await request.post('/api/retailer/orders',{headers,data:{request_id:crypto.randomUUID(),
@@ -257,4 +273,139 @@ test('inventory-only staff have no mobile checkout shortcut',async({page})=>{
   await expect(page.getByRole('button',{name:'Quick stock'})).toBeVisible();
   await page.getByRole('button',{name:'More',exact:true}).click();
   await expect(page.locator('#more-pages button[data-page=cart]')).toHaveCount(0);
+});
+
+
+test('an opened section reads its own notices and the ledger switches language',async({page,request})=>{
+  await page.goto('/');
+  const password=process.env.LENDEN_DEMO_PASSWORD!;
+  await page.getByRole('button',{name:'Switch to English'}).click();
+  await page.locator('#auth-email').fill('pran@lenden.test');
+  await page.locator('#auth-password').fill(password);
+  await page.locator('form button[type=submit]').click();
+  await page.locator('[data-page=finance]').click();
+  await expect(page.locator('.finance')).not.toContainText('Invoices ·');
+  await page.getByRole('button',{name:'বাংলায় দেখুন'}).click();
+  await expect(page.locator('.finance')).toContainText('বকেয়া');
+  const buyer=await request.post('/api/auth/login',{data:{email:'rahman@lenden.test',password}});
+  const order=await request.post('/api/retailer/orders',{headers:{Authorization:'Bearer '+(await buyer.json()).access_token},data:{
+    request_id:crypto.randomUUID(),payment_method:'cod',items:[{product_id:1,quantity:1}]}});
+  expect(order.status()).toBe(201);
+  const badge=page.locator('[data-page=incoming] .count-dot');
+  await expect(badge).toBeVisible({timeout:15000});
+  await page.locator('[data-page=incoming]').click();
+  await expect(badge).toHaveCount(0);
+});
+
+test('licence PDF fills both fields',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Switch to English'}).click();
+  await page.getByRole('button',{name:'Register business'}).click();
+  const {PDFDocument}=await import('pdf-lib');
+  const pdf=await PDFDocument.create();
+  const sheet=pdf.addPage();
+  sheet.drawText('Trade License No: TL-2026-8245',{x:30,y:700});
+  sheet.drawText('Business Name: Meghna Store',{x:30,y:650});
+  await page.locator('input[accept*=".pdf"]').first().setInputFiles({name:'store.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())});
+  await expect(page.locator('#auth-business_name')).toHaveValue('Meghna Store',{timeout:15000});
+  await expect(page.locator('#auth-trade_license_no')).toHaveValue('TL-2026-8245');
+});
+
+test('image licence reads locally and an unrelated PDF never supplies a licence',async({page})=>{
+  test.setTimeout(75000);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Switch to English'}).click();
+  await page.getByRole('button',{name:'Register business'}).click();
+  const file=page.locator('input[accept*=".pdf"]').first();
+  const {PDFDocument}=await import('pdf-lib');
+  const unrelated=await PDFDocument.create();
+  unrelated.addPage().drawText('Grocery receipt 2026');
+  await file.setInputFiles({name:'receipt.pdf',mimeType:'application/pdf',buffer:Buffer.from(await unrelated.save())});
+  await expect(page.getByText(/licence needs manual review/i)).toBeVisible({timeout:30000});
+  await expect(page.locator('#auth-trade_license_no')).toHaveValue('');
+  const png=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=1100;canvas.height=330;
+    const ctx=canvas.getContext('2d')!;ctx.fillStyle='white';ctx.fillRect(0,0,1100,330);
+    ctx.font='bold 42px Arial';ctx.fillStyle='black';
+    ctx.fillText('Trade License No: 32456789',40,90);
+    ctx.fillText('Business Name: Market Shop',40,190);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await file.setInputFiles({name:'trade.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await expect(page.locator('#auth-business_name')).toHaveValue('Market Shop',{timeout:25000});
+  await expect(page.locator('#auth-trade_license_no')).toHaveValue('32456789');
+});
+
+test('supplier proposes replacement, retailer approves, advance appears and driver completes the selected route',async({page,request,browser})=>{
+  test.setTimeout(60000);
+  const password=process.env.LENDEN_DEMO_PASSWORD!;
+  const buyer=await request.post('/api/auth/login',{data:{email:'rahman@lenden.test',password}});
+  const headers={Authorization:'Bearer '+(await buyer.json()).access_token};
+  const response=await request.post('/api/retailer/orders',{headers,data:{
+    request_id:crypto.randomUUID(),payment_method:'advance_credit',items:[{product_id:1,quantity:2}]}});
+  expect(response.status()).toBe(201);
+  const [order]=await response.json();
+  const ref='ORD-'+String(order.id).padStart(5,'0');
+  const login=async(p:typeof page,alias:string)=>{
+    await p.goto(process.env.LENDEN_UI_URL!);
+    await p.getByRole('button',{name:'Switch to English'}).click();
+    await p.locator('#auth-email').fill(alias+'@lenden.test');
+    await p.locator('#auth-password').fill(password);
+    await p.locator('form button[type=submit]').click();
+  };
+  await login(page,'pran');
+  await page.locator('.order-review-row').filter({hasText:ref}).click();
+  const form=page.locator('#order-detail');
+  await form.locator('select').first().selectOption({index:1});
+  const supplier=await request.post('/api/auth/login',{data:{email:'pran@lenden.test',password}});
+  const supplierHeaders={Authorization:'Bearer '+(await supplier.json()).access_token};
+  const fleet=await (await request.get('/api/supplier/delivery-plans/suggestions',{headers:supplierHeaders})).json();
+  const driver=fleet.drivers[0];
+  let days=1;
+  while(driver.booked.includes(new Date(Date.now()+days*86400000).toISOString().slice(0,10)))days++;
+  const date=new Date(Date.now()+days*86400000).toISOString().slice(0,10);
+  await form.locator('input[type=date]').fill(date);
+  const submitted=page.waitForResponse(r=>r.url().endsWith('/fulfilment'));
+  await form.locator('button[type=submit]').click();
+  const result=await submitted;
+  expect(result.ok(),await result.text()).toBeTruthy();
+  expect((await result.json()).status).toBe('replacement_pending');
+  const plan=()=>request.post('/api/supplier/delivery-plans',{headers:supplierHeaders,data:{
+    area:order.retailer_area,capacity_packs:driver.capacity,driver_id:driver.id,delivery_date:date,stops:[{order_id:order.id}]}});
+  expect((await plan()).ok()).toBeFalsy();
+  const shop=await browser.newPage();
+  try{
+    await login(shop,'rahman');
+    await shop.locator('[data-page=orders]').click();
+    const row=shop.locator('.order-summary').filter({hasText:ref});
+    await expect(row).toContainText('Review replacement');
+    await row.click();
+    await shop.locator('.order-sheet').getByText('Accept replacement').click();
+    await shop.locator('.order-sheet').getByText('Confirm payment').click();
+    await expect(shop.locator('.order-sheet')).toContainText('Held');
+    await page.locator('[data-page=invoices]').click();
+    await expect(page.locator('.module-three section').filter({hasText:'Online payments'})).toContainText(ref);
+    const booked=await plan();
+    expect(booked.ok(),await booked.text()).toBeTruthy();
+    const route=(await booked.json()).id;
+    const courier=await browser.newPage();
+    try{
+      await courier.goto(process.env.LENDEN_UI_URL!);
+      await courier.getByRole('button',{name:'Switch to English'}).click();
+      await courier.getByRole('button',{name:'Driver login'}).click();
+      await courier.locator('#auth-phone').fill('01700000001');
+      await courier.locator('#auth-password').fill(password);
+      await courier.getByRole('button',{name:'Sign In as Driver'}).click();
+      await expect(courier.locator('.pulse strong')).toHaveText(['1','0','1']);
+      if(await courier.getByLabel('My routes').count())await courier.getByLabel('My routes').selectOption(String(route));
+      const stop=courier.locator('#drop-'+order.id);
+      await stop.locator('.order-link').first().click();
+      await expect(courier.locator('.order-sheet').getByText('Ordered products')).toHaveCount(1);
+      await courier.keyboard.press('Escape');
+      for(const action of ['Mark On Route','Mark Arrived','Record Proof & Complete Delivery'])await stop.getByText(action,{exact:true}).click();
+      await stop.getByPlaceholder('Person who received the delivery').fill('Shop owner');
+      await stop.getByText('Complete & Save Proof').click();
+      await expect(courier.locator('.pulse strong')).toHaveText(['1','1','0']);
+    }finally{await courier.close()}
+  }finally{await shop.close()}
 });

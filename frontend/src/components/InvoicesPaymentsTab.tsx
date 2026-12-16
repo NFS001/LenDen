@@ -78,9 +78,11 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const [online,setOnline]=useState<{id:number;order_id:number;shop:string;amount:string;channel:string;at:string;phase:string;state:string}[]>([]);
   async function loadInvoices(nextStatus = status) {
     setErr(null);
     try {
+      if(role==='supplier')setOnline(await apiRequest('/supplier/payments/online',{token}));
       const page = await fetchInvoices(token, role, '' ,1,100);
       const rows = [...page.items];
       for(let n=2; rows.length<page.total; n++){
@@ -138,8 +140,8 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   useEffect(() => {
     const initial = window.setTimeout(loadFinance, 0);
     const refresh=()=>{loadFinance();setSelected(null)};
-    window.addEventListener('lenden-finance',refresh);
-    return () => {clearTimeout(initial); window.removeEventListener('lenden-finance',refresh);};
+    window.addEventListener('section-read',refresh);window.addEventListener('lenden-finance',refresh);
+    return () => {clearTimeout(initial); window.removeEventListener('section-read',refresh);window.removeEventListener('lenden-finance',refresh);};
   }, [token, role,status]);
 
   async function run(action: () => Promise<void>) {
@@ -241,6 +243,14 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       </div>
 
       {balances && <div className="pulse">{['Outstanding','Due in 7 days','Overdue'].map((label,i)=><div key={label} data-tone={balances[i]?['','amber','red'][i]:''}>{t(label)}<strong>{money(balances[i])}</strong></div>)}</div>}
+      {role==='supplier' && status==="" && online.length>0 && <section className="bg-white p-4 rounded-xl border border-slate-200 space-y-2">
+        <h3 className="font-semibold">{t('Online payments')}</h3>
+        <p className="text-sm">{t('Held payments are released after delivery is confirmed.')}</p>
+        <div className="max-h-64 overflow-auto">{online.map(p=><div key={p.id} className="flex flex-wrap justify-between gap-2 py-2 border-t text-sm">
+          <div><OrderLink id={p.order_id}/> · {p.shop}<p>{formatDate(p.at,lang)} · {p.channel} · {t(p.phase==='advance'?'Before delivery':'Balance payment')}</p></div>
+          <strong>{money(p.amount)} · {t(p.state)}</strong>
+        </div>)}</div>
+      </section>}
       {status==="" && deliveredOrders.some(order=>!invoices.some(inv=>inv.supplier_order_id===order.id)) && <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div>
           <h3 className="font-medium text-slate-800">{t('Awaiting delivery confirmation')}</h3>

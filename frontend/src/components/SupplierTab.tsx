@@ -92,7 +92,10 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
   });
   useEffect(() => {
     const initial = window.setTimeout(loadPage, 0);
-    return () => clearTimeout(initial);
+    const sync=()=>loadPage();
+    window.addEventListener('section-read',sync);
+    window.addEventListener('focus',sync);
+    return () => {clearTimeout(initial);window.removeEventListener('section-read',sync);window.removeEventListener('focus',sync)};
   }, [token, incoming, draftOnly]);
 
   useEffect(() => {
@@ -226,6 +229,9 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
           item_id: it.id,
           confirmed_packs: Number(line.confirmed_packs),
         };
+        if (line.rep_product_id && (!Number.isInteger(Number(line.rep_qty)) || Number(line.rep_qty)<1 || Number(line.rep_qty)+obj.confirmed_packs>it.quantity)) {
+          throw new Error(t('Check the replacement quantity. Original and replacement packs cannot exceed the order.'));
+        }
         if (line.rep_product_id && line.rep_qty) {
           obj.replacement = {
             product_id: Number(line.rep_product_id),
@@ -351,7 +357,7 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
                   <span className="block text-slate-500">{t("Requested: ৳")}{o.requested_total} {t("| Confirmed: ৳")}{o.confirmed_total}</span>
                 </span>
                 {o.status === 'pending' ? <span className="review-action">{t('Review order')}</span>
-                  : <span className="px-2 py-0.5 rounded bg-slate-100 font-medium">{t(o.status)}</span>}
+                  : <span className="px-2 py-0.5 rounded bg-slate-100 font-medium">{t(o.status==='replacement_pending'?'Waiting for retailer approval':o.status)}</span>}
               </button>
             ))}
           </div>
@@ -401,7 +407,9 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
                             onChange={(e) =>
                               setFulfilLines({
                                 ...fulfilLines,
-                                [it.id]: { ...fl, rep_product_id: e.target.value },
+                                [it.id]: { ...fl, rep_product_id: e.target.value,
+                                  confirmed_packs:e.target.value && fl.confirmed_packs===it.quantity?0:fl.confirmed_packs,
+                                  rep_qty:e.target.value?String(it.quantity-fl.confirmed_packs||it.quantity):'' },
                               })
                             }
                             className="w-full px-2 py-1 border rounded"
@@ -416,22 +424,22 @@ export function SupplierTab({ token, section, draftOnly = false }: Props) {
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[11px] text-slate-500">{t("Repl. Qty")}</label>
+                          <label className="block text-[11px] text-slate-500">{t("Replacement packs")}</label>
                           <input
                             type="number"
                             min={1}
-                            placeholder={t("Optional")}
+                            disabled={!fl.rep_product_id} max={it.quantity} placeholder={t("Replacement packs")}
                             value={fl.rep_qty}
                             onChange={(e) =>
                               setFulfilLines({
                                 ...fulfilLines,
-                                [it.id]: { ...fl, rep_qty: e.target.value },
+                                [it.id]: { ...fl, rep_qty: e.target.value, confirmed_packs:Math.min(fl.confirmed_packs,Math.max(0,it.quantity-Number(e.target.value))) },
                               })
                             }
                             className="w-full px-2 py-1 border rounded"
                           />
                         </div>
-                      </div></> : <p>{t('Confirmed Packs')} · {it.confirmed_packs} · {t(selectedOrder.delivery_stage)}</p>}
+                      </div></> : <p>{t('Confirmed Packs')} · {it.confirmed_packs} · {it.replacement ? <strong>{it.replacement.product_name} × {it.replacement.quantity} · {t(it.replacement.status==='pending'?'Waiting for retailer approval':it.replacement.status)}</strong> : t(selectedOrder.delivery_stage)}</p>}
                     </div>
                   );
                 })}

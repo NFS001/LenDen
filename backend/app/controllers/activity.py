@@ -61,6 +61,7 @@ def inbox(session: Database, account: Account, limit:int=Query(100,ge=1,le=500),
 
 
 class ReadChange(BaseModel):
+    page:str|None=None
     seen:bool
     id:int|None=None
 
@@ -71,6 +72,8 @@ def read(data:ReadChange,session:Database,account:Account):
     if data.id is None and not data.seen:
         raise HTTPException(422,"Select a notice.")
     query="UPDATE notices SET seen=:seen WHERE "+VISIBLE+(" AND id=:id" if data.id is not None else "")
+    if data.page is not None:
+        query += " AND page=:page AND seen IS DISTINCT FROM :seen"
     changed=session.execute(text(query),{**scope(account),**data.model_dump()}).rowcount
     if data.id is not None and not changed:
         raise HTTPException(404,"Notice not found.")

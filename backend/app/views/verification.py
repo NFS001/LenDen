@@ -51,7 +51,7 @@ class Register(RequestModel):
     phone: Annotated[str, Field(min_length=5, max_length=20)]
     address: Annotated[str, Field(min_length=5, max_length=255)]
     area: Annotated[str, Field(min_length=2, max_length=100)]
-    trade_license_no: Annotated[str, Field(min_length=1, max_length=40)]
+    trade_license_no: Annotated[str, Field(max_length=40)] = ""
     tin: Annotated[str | None, Field(min_length=1, max_length=20)] = None
 
     @model_validator(mode="after")
@@ -136,6 +136,8 @@ class VerificationStatus(BaseModel):
     assistance_requested: bool = False
     can_request_assistance: bool = False
     permanently_rejected: bool = False
+    business_name: str
+    trade_license_no: str | None
     proprietor: bool
     represents_id: int | None = None
     staff_active: bool = False

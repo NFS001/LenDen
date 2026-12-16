@@ -688,8 +688,9 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
                   )}
                   {role === 'retailer' && r.status === 'handed_over' && (
                     <div className="flex gap-2">
+                      <p className="text-sm">{t("After you receive the refund, credit or replacement, enter the number on the supplier’s receipt, credit note or payment message. Ask the supplier if you cannot find it.")}</p>
                       <input
-                        placeholder={t("Settlement ref")}
+                        aria-label={t("Return receipt or transaction number")} placeholder={t("Receipt or transaction number")}
                         value={settlementRefs[r.id] || ''}
                         onChange={(e) =>
                           setSettlementRefs({ ...settlementRefs, [r.id]: e.target.value })
@@ -697,9 +698,9 @@ export function ComplaintsReturnsTab({ focus, token, role, section }: Props) {
                         className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white flex-1"
                       />
                       <button
-                        onClick={() => recordSettlement(r.id)}
-                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
-                      > {t("Record Settlement")} </button>
+                        disabled={(settlementRefs[r.id]||"").trim().length<3} onClick={() => recordSettlement(r.id)}
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold disabled:opacity-50"
+                      > {t("Confirm received")} </button>
                     </div>
                   )}
                 </div>

@@ -468,10 +468,9 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
     apiRequest('/driver/profile',{token}).then(p=>{if(active)setDriver(p)}).catch(()=>{});
     return ()=>{active=false};
   },[role,token]);
-  const [today]=useState(()=>new Date(Date.now()+21600000).toISOString().slice(0,10));
-  const daily=routes?.filter(r=>r.date===today)??[];
-  const assignedToday=daily.reduce((total,r)=>total+r.count,0);
-  const completedToday=daily.reduce((total,r)=>total+(r.completed||0),0);
+  const route=routes?.find(r=>r.id===driverData?.plan_id);
+  const assignedStops=route?.count??0;
+  const completedStops=route?.completed??0;
   function complete(p:any){return p.stops.length>0&&p.stops.every((s:any)=>s.delivered)}
   const activePlans=plans.filter(p=>!complete(p));
   const donePlans=plans.filter(complete);
@@ -719,8 +718,8 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       {role === 'driver' && (
         <div className="space-y-4">
           {driver && <div className="driver-welcome"><h3>{t('Welcome, {}',driver.name)}</h3><span>{t(driver.available?'Available for delivery':'Unavailable for new routes')}</span></div>}
-          {routes && <><h3>{t("Today's deliveries")}</h3>
-            <div className="pulse">{['Assigned','Completed','Remaining'].map((label,i)=><div key={label}>{t(label)}<strong>{[assignedToday,completedToday,assignedToday-completedToday][i]}</strong></div>)}</div></>}
+          {routes && <><h3>{t("Selected route")}</h3>
+            <div className="pulse">{['Assigned','Completed','Remaining'].map((label,i)=><div key={label}>{t(label)}<strong>{route || !routes.length ? [assignedStops,completedStops,assignedStops-completedStops][i] : '…'}</strong></div>)}</div></>}
           <div aria-live="polite" className="driver-notices">
             {routes?.filter(r=>r.unread).map(r=><button key={r.id} onClick={()=>viewNotice(r.id)}>
               {t('New route')} · {r.area} · {r.date} · {t('{} stops',r.count)} — {t('View route')}

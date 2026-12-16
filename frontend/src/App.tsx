@@ -119,7 +119,7 @@ export function App() {
   const role: string = driverMode ? 'driver' : claims?.role || fallbackRole;
   const business=role==='retailer'||role==='supplier';
   const isVerified = business ? verifiedBusiness : role ? true : null;
-  const inbox=useInbox(business?token:null);
+  const inbox=useInbox(business?token:null, isVerified || tab==="verification" ? tab : undefined);
   const admin=useAdministration(role==='admin'?token:null,tab);
   const [focus,setFocus]=useState<{page:string;ref?:string;detail:string;id:number}>();
   useEffect(()=>{
@@ -263,7 +263,7 @@ export function App() {
     const needed:Record<string,string>={finance:'payments',invoices:'payments',analytics:'analytics',inventory:'inventory',delivery:'delivery',products:'products',incoming:'orders',orders:'orders',cart:'orders',complaints:'orders',returns:'orders'};
     if(inbox.feed?.staff && needed[t.key] && !inbox.feed.permissions.includes(needed[t.key]))return false;
     if (!t.roles.includes(role)) return false;
-    if (isLockedUnverified && !['verification', 'catalogue', 'products'].includes(t.key)) return false;
+    if (isLockedUnverified && t.key !== 'verification') return false;
     return true;
   });
 
@@ -362,7 +362,7 @@ export function App() {
           <main className="workspace-content min-w-0 w-full mx-auto p-4 md:p-6 space-y-4">
             {isLockedUnverified && (
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-sm">
-                {t(role === 'retailer' ? 'Browse products while verification is pending. Approval unlocks ordering.' : 'Prepare product drafts while verification is pending. Approval unlocks publishing.')}
+                {t('Complete verification here. An administrator must approve your business before you can start.')}
               </div>
             )}
             <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
@@ -371,13 +371,13 @@ export function App() {
               {tab === 'verification' && (
                 <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
               )}
-              {(tab === 'catalogue' || (!isLockedUnverified && (tab === 'cart' || tab === 'orders'))) && (
+              {!isLockedUnverified && (tab === 'catalogue' || tab === 'cart' || tab === 'orders') && (
                 <CatalogueOrdersTab key={role+(focus?.id||'')} focus={focus?.page==='catalogue'?focus.detail:undefined} token={token} role={!canOrder ? 'browser' : role}
                   trackOrder={id=>{navigate('delivery');setFocus({page:'delivery',ref:String(id),id,detail:''})}}
                   openLedger={id=>{navigate('finance');setFinanceOrder(String(id));}} view={tab} navigate={navigate} onPackCount={setPackCount} />
               )}
               {!isLockedUnverified && tab === 'inventory' && <InventoryTab key={focus?.id} focus={focus?.ref} token={token} />}
-              {role==='supplier' && (tab==='products'||(!isLockedUnverified && tab==='incoming')) && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
+              {role==='supplier' && !isLockedUnverified && (tab==='products'||tab==='incoming') && <SupplierTab key={tab} section={tab} token={token} draftOnly={isLockedUnverified} />}
               {!isLockedUnverified && tab === 'delivery' && (
                 <DeliveryRoutingTab initialOrder={focus?.page==='delivery'?focus.ref:undefined} shopId={shopId} token={token} role={role} />
               )}

@@ -218,7 +218,10 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
   useEffect(() => {
     if (view !== 'orders') return;
     const initial = window.setTimeout(refreshOrders, 0);
-    return () => { clearTimeout(initial); cancelOrders(); };
+    const reload=()=>{setSelectedOrder(null);refreshOrders()};
+    window.addEventListener('lenden-finance',reload);
+    window.addEventListener('section-read',refreshOrders);window.addEventListener('focus',refreshOrders);
+    return () => { clearTimeout(initial); cancelOrders();window.removeEventListener('lenden-finance',reload);window.removeEventListener('section-read',refreshOrders);window.removeEventListener('focus',refreshOrders); };
   }, [token, role, orderGroup, orderPage, view]);
 
   const cartProducts=cart.map(row=>row.product_id).filter(Boolean).join(',');
@@ -1182,17 +1185,17 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                       </span>
                       <span className="order-products">
                         <strong>{o.supplier_name || filterData.suppliers.find(s=>s.id===o.supplier_id)?.name || t("Supplier")}</strong>
-                        <small>{o.items.map((item:any)=>item.product_name).join(', ')}</small>
+                        <small>{o.items.map((item:any)=>item.replacement && item.replacement.status!=='rejected'?item.product_name+' → '+item.replacement.product_name:item.product_name).join(', ')}</small>
                       </span>
-                      <span className={'order-status '+badgeStyle}>{statusLabel(o.status)}</span>
-                      <strong className="order-price">{money(Number(o.status==='pending'?o.requested_total:o.confirmed_total))}</strong>
+                      <span className={'order-status '+badgeStyle}>{o.status==='replacement_pending'?t('Review replacement'):statusLabel(o.status)}</span>
+                      <strong className="order-price">{money(Number(['pending','replacement_pending'].includes(o.status)?o.requested_total:o.confirmed_total))}</strong>
                       <ChevronRight size={18} aria-hidden="true"/>
                     </button>
-            {o.group!=='closed' && <div className="order-progress">
+            {o.group!=='closed' && o.status!=='replacement_pending' && <div className="order-progress">
               {['Placed','Accepted','On the way','Delivered'].map((step,i)=><span key={step} data-done={i<=(o.group==='delivered'?3:o.delivery_stage!=='not_dispatched'?2:o.group==='processing'?1:0)}>{t(step)}</span>)}
             </div>}
             <div className="row-tools"><button onClick={()=>openSummary(o.id)}>{t('View details')}</button>
-            {o.group==='processing' && <button onClick={()=>trackOrder(o.id)}>{t('Track delivery')}</button>}
+            {o.group==='processing' && o.status!=='replacement_pending' && <button onClick={()=>trackOrder(o.id)}>{t('Track delivery')}</button>}
             {!isSelected && <button onClick={()=>buyAgain(o)}>{t('Buy again')}</button>}</div>
             {isSelected && (
               <div className="order-detail space-y-3">

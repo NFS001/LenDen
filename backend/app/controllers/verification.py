@@ -119,6 +119,7 @@ def _verification_status_view(session, business: Business) -> VerificationStatus
         and business.verification_status in ("pending", "rejected", "needs_review")
     )
     return VerificationStatus(
+        business_name=business.name, trade_license_no=business.trade_license_no,
         id=business.id,
         receipts=recent_receipts(session, business),
         verification_status=business.verification_status,
@@ -778,7 +779,9 @@ def decide_application(
         )
         if duplicate is not None and business.represents_id != duplicate:
             raise HTTPException(409, "Resolve the existing business claim before approval.")
-        if business.registration_mode != "demo" and business.represents_id is None and not (data.issuer_method and data.issuer_result):
+        if business.represents_id is None and not (business.trade_license_no or "").strip():
+            raise HTTPException(409, "Request the missing trade licence number first.")
+        if business.represents_id is None and not ((data.issuer_method or "").strip() and (data.issuer_result or "").strip()):
             raise HTTPException(422, "Record the issuer contact method and confirmation.")
         business.assistance_requested = False
         set_status(
@@ -830,7 +833,17 @@ def decide_identity_update(
         raise HTTPException(404, "Pending identity update not found.")
     staged = dict(business.pending_identity_update)
     if data.decision == "approve":
-        if business.registration_mode != "demo" and ("trade_license_no" in staged or "tin" in staged) and not (data.issuer_method and data.issuer_result):
+        if "trade_license_no" in staged:
+            renewed = session.scalar(select(VerificationDocument.id).where(
+                VerificationDocument.id.in_(staged.get("document_ids", [])),
+                VerificationDocument.business_id == business.id,
+                VerificationDocument.doc_type == "trade_license",
+            ))
+            if not renewed:
+                raise HTTPException(409, "Upload the new trade licence before approval.")
+        if ("trade_license_no" in staged or "tin" in staged) and not (
+            (data.issuer_method or "").strip() and (data.issuer_result or "").strip()
+        ):
             raise HTTPException(422, "Record the issuer contact method and confirmation.")
         if "trade_license_no" in staged:
             business.trade_license_no = staged["trade_license_no"]

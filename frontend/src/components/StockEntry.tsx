@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 
-export type Item = { name_bn?:string; image_path?: string; selling_label?:string; units_per_pack?:number; item_id: number; name: string | null; displayName?: string; quantity: number; unit: StockUnit };
+export type Item = { brand?:string; name_bn?:string; image_path?: string; selling_label?:string; units_per_pack?:number; item_id: number; name: string | null; displayName?: string; quantity: number; unit: StockUnit };
 
 export function StockEntry({ token, items, refresh, quick=false }: { quick?: boolean;
   token: string; items: Item[]; refresh: () => Promise<void>;
@@ -22,6 +22,13 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
   const { t } = useLocale();
   const [entryMode, setEntryMode] = useState<'update' | 'setup'>('update');
   const [item, setItem] = useState('');
+  const [brand,setBrand]=useState('');
+  const [brands,setBrands]=useState<string[]>([]);
+  const [opening,setOpening]=useState('');
+  const [perCode,setPerCode]=useState('1');
+  useEffect(()=>{
+    if(entryMode==='setup')void apiRequest<string[]>('/inventory/brands',{token}).then(setBrands).catch(()=>setBrands([]));
+  },[entryMode,token]);
   const [name, setName] = useState('');
   const [barcode, setBarcode] = useState('');
   const [amount, setAmount] = useState(one);
@@ -68,6 +75,24 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
 
   const translateScan = useEffectEvent((label: string) => t(label));
   const lookupScan = useEffectEvent((value: string) => void act("lookup", value));
+  const stopScan=useRef<()=>void>(()=>{});
+  async function capture(){
+    const frame=video.current;
+    if(!frame || !frame.videoWidth)return;
+    const canvas=document.createElement('canvas');
+    canvas.width=frame.videoWidth;canvas.height=frame.videoHeight;
+    canvas.getContext('2d')?.drawImage(frame,0,0);
+    try{
+      const {BrowserMultiFormatReader}=await import('@zxing/browser');
+      const value=new BrowserMultiFormatReader().decodeFromCanvas(canvas).getText();
+      if(video.current!==frame)return;
+      stopScan.current();setBarcode(value);setCamera(false);setIsError(false);
+      if(entryMode==='update')void act('lookup',value);
+      else setMessage(t('Barcode captured. Add the product below.'));
+    }catch{
+      if(video.current===frame)setMessage(t('Move closer or enter the digits under the barcode.'));
+    }
+  }
   const video = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -80,10 +105,11 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
         const { BrowserMultiFormatReader } = await import('@zxing/browser');
         if (closed) return;
         const reader = new BrowserMultiFormatReader();
+        stopScan.current=()=>{closed=true;stop?.()};
         const controls = await reader.decodeFromConstraints({video:{facingMode:{ideal:"environment"},width:{ideal:1280}}}, preview, (result) => {
           if (result && !closed) {
             closed=true;
-            setBarcode(result.getText());
+            stop?.();setIsError(false);setBarcode(result.getText());
             setCamera(false);
             if (entryMode === 'update') lookupScan(result.getText());
             else setMessage(translateScan("Barcode captured. Look it up or assign it to an item."));
@@ -112,10 +138,14 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
     try {
       const options = { token, method: 'POST' };
       if (action === 'create') {
-        const created = await apiRequest<Item>('/inventory/items', { ...options, body: JSON.stringify({ name, unit:newUnit }) });
+        const created = await apiRequest<Item>('/inventory/items', { ...options, body: JSON.stringify({
+          name, unit:newUnit,brand:brand.trim()||undefined,barcode:barcode.trim()||undefined,
+          opening:Number(opening||0),units:barcode.trim()?Number(perCode):1
+        }) });
         selectItem(String(created.item_id));
         setName('');
-        if (!barcode.trim()) setEntryMode('update');
+        setBrand('');setOpening('');setPerCode('1');setEntryMode('update');
+        setAmount({input:barcode.trim()?perCode:'1',small:false});
       } else if (action === 'lookup') {
         const pack = await apiRequest<{ item_id: number; units: number; name: string; quantity: number; unit: StockUnit }>(
           '/inventory/barcode?barcode=' + encodeURIComponent(scanned),
@@ -218,7 +248,10 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
 
       {camera && (
         <div className="scan-preview">
-          <video className="w-full" ref={video} muted playsInline />
+          <video className="w-full" ref={video} autoPlay muted playsInline />
+          <div className="p-2 text-sm text-white text-center">{t('Centre the barcode. It scans automatically.')}
+            <button type="button" className="block mx-auto mt-2 bg-white text-emerald-900 px-4 py-2 rounded-lg" onClick={capture}>{t('Scan now')}</button>
+          </div>
         </div>
       )}
 
@@ -299,10 +332,20 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
               onChange={(e) => setName(e.target.value)}
               className="flex-1 min-w-52 px-3 py-2 border border-slate-300 rounded-lg text-xs"
             />
+            <label>{t('Brand (optional)')}
+              <input className="block border p-2 rounded-lg" maxLength={100} list="shop-brand-options" value={brand} placeholder={t('Choose or type a brand')} onChange={e=>setBrand(e.target.value)}/>
+              <datalist id="shop-brand-options">{Array.from(new Set([...brands,...items.map(i=>i.brand).filter(Boolean)])).map(b=><option key={b} value={b}/>)}</datalist>
+            </label>
             <StockUnitSelect value={newUnit} onChange={setNewUnit}/>
+            <label>{t('Opening stock')} ({t(unitLabel(newUnit))})
+              <input className="block border p-2 w-28 rounded-lg" type="number" min="0" step={newUnit==='piece'?1:0.001} placeholder="0" value={opening} onChange={e=>setOpening(e.target.value)}/>
+            </label>
+            {barcode.trim() && <label>{t('Units per barcode')}
+              <input className="block border p-2 w-24 rounded-lg" type="number" min={newUnit==='piece'?1:0.001} step={newUnit==='piece'?1:0.001} value={perCode} onChange={e=>setPerCode(e.target.value)}/>
+            </label>}
             <button
               type="button"
-              disabled={busy || !name.trim()}
+              disabled={busy || camera || !name.trim() || Number(opening)<0 || (!!barcode.trim() && !(Number(perCode)>0))}
               onClick={() => act('create')}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
             >
@@ -310,6 +353,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
               {t("Add product")}
             </button>
           </div>
+          <p className="text-sm">{t('Already in stock? Link a barcode to an existing item instead.')}</p>
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
             <select
               value={item}

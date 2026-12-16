@@ -336,3 +336,19 @@ def driver_login(demo, number=1):
     response = demo[0].post("/driver/login", json={"phone": f"0170000000{number}", "password": demo[2]})
     assert response.status_code == 200, response.text
     return {"Authorization": "Bearer " + response.json()["access_token"]}
+
+
+def test_shop_product_with_barcode_and_opening_stock(demo):
+    client = demo[0]
+    headers = login(demo, "retailer-a")
+    data = dict(name="Rice", brand="Local mill", barcode="0012345678912", units=0.5, opening=5, unit="kg")
+    item = client.post("/inventory/items", headers=headers, json=data).json()
+    assert float(item["quantity"]) == 5
+    assert client.post("/inventory/items", headers=headers, json=data).status_code == 409
+    rows = client.get("/inventory/items", headers=headers).json()
+    assert len([row for row in rows if row.get("brand") == "Local mill"]) == 1
+    scan = client.get("/inventory/barcode", headers=headers, params={"barcode":data["barcode"]}).json()
+    assert scan["item_id"] == item["item_id"]
+    sale = client.post(f"/inventory/items/{item['item_id']}/sales", headers=headers,
+                       json={"quantity":float(scan["units"])})
+    assert float(sale.json()["quantity_remaining"]) == 4.5

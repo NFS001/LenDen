@@ -66,17 +66,27 @@ export function OrderSheet({token,role}:{token:string;role:string}){
         {row.plan && <p>{code(row.plan,'DLV')} · {row.driver} · {o?.expected_delivery && date(o.expected_delivery)}</p>}
         {row.delivery.proof && <p>{t('Received by')} {row.delivery.proof.recipient} · {date(row.delivery.proof.delivered_at)}</p>}
       </section>
-      {row.cargo && <section><h3>{t('Ordered products')}</h3>{row.cargo.map((r:Row,i:number)=><p key={i}>{r.product_name} · {r.packs} × {r.pack_label}</p>)}</section>}
+
       {o && <section><h3>{t('Ordered products')}</h3>
         {o.items.map((i:Row)=><div key={i.id} className="bill-row">
           {row.products[i.product_id]?.image && <img src={row.products[i.product_id].image} alt=""/>}
           <div><b>{bn&&row.products[i.product_id]?.bn||i.product_name}</b>
             <p>{i.quantity} × {amount(i.unit_price)} · {i.pack_label}</p>
             {o.status!=='pending' && <p>{t('Confirmed packs')} · {i.confirmed_packs}</p>}
-            {i.replacement && <p>{t('Replacement')} · {i.replacement.product_name} × {i.replacement.quantity} · {t(i.replacement.status)}</p>}
+            {i.replacement && <div className="rounded-lg bg-amber-50 p-3 mt-2">
+              <strong>{t('Replacement')} · {i.replacement.product_name}</strong>
+              <p>{i.replacement.quantity} × {amount(i.replacement.unit_price)} · {i.replacement.pack_label}</p>
+              {i.replacement.status==='pending' ? retailer ? <>
+                <p>{t('Choose before delivery can start.')}</p>
+                <div className="flex flex-wrap gap-2">
+                  {['approve','reject'].map(decision=><button key={decision} disabled={busy} className={decision==='approve'?'confirm':'border rounded-lg p-2'}
+                    onClick={()=>send('/retailer'+base+'/replacements/'+i.replacement.id+'/decision',{decision})}>
+                    {t(decision==='approve'?'Accept replacement':'Decline replacement')}</button>)}
+                </div></> : <p>{t('Waiting for retailer approval')}</p> : <p>{t(i.replacement.status)}</p>}
+            </div>}
           </div><b>{amount(Number(i.unit_price)*i.quantity)}</b></div>)}
-        <div className="bill-row">{t('Order total')}<b>{amount(o.requested_total)}</b></div>
-        {o.status!=='pending'&&<div className="bill-row">{t('Confirmed value')}<b>{amount(o.confirmed_total)}</b></div>}
+        <div className="bill-row">{t(o.status==='replacement_pending'?'Original order total':'Order total')}<b>{amount(o.requested_total)}</b></div>
+        {!['pending','replacement_pending'].includes(o.status)&&<div className="bill-row">{t('Confirmed value')}<b>{amount(o.confirmed_total)}</b></div>}
       </section>}
       {retailer && !inv && stage==='delivered_in_inspection' && <section>
         {row.delivery.receipt_state==='review'?<p>{t('This delivery needs an independent review. Contact the administrator.')}</p>:row.inspection?<p>{t(row.delivery.receipt_state==='witnessed'?'Complete the inspection in Credit ledger.':'Waiting for the assigned inspector.')}</p>:<>
@@ -84,7 +94,8 @@ export function OrderSheet({token,role}:{token:string;role:string}){
           <button className="confirm" disabled={busy} onClick={()=>send('/retailer'+base+'/confirm-delivery',{})}>{t('Confirm complete delivery')}</button>
           <p>{t('Missing or damaged items? Open Complaints for review.')}</p></>}
       </section>}
-      {p && <section className="pay-box">
+      {o?.status==='replacement_pending' && <p>{t('Payment and delivery are paused until the retailer decides.')}</p>}
+      {p && o?.status!=='replacement_pending' && <section className="pay-box">
         <h3>{t('Payment summary')}</h3>
         {p.payments.some((payment:Row)=>payment.status==='Held') && !p.review && <p className="hold-note">{t('The online payment is held until the shop confirms complete delivery.')}</p>}
         {p.payments.map((v:Row)=><details key={v.reference}><summary>{v.channel||t('Online')} · {t(v.phase==='advance'&&row.method==='online'?'Full payment':v.phase)} · {amount(v.amount)} · <strong className="payment-state" data-status={v.status}>{t(v.status)}</strong></summary>{v.reference.replace(/^SIM-/,'PAY-')}</details>)}

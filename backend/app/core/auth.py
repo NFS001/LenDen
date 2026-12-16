@@ -139,7 +139,7 @@ def supplier(business: Annotated[Business, Depends(current_business)]):
     return business
 
 
-def browsing_retailer(business: Annotated[Business, Depends(operating_account)]):
+def browsing_retailer(business: Annotated[Business, Depends(current_business)]):
     if business.role != "retailer":
         raise HTTPException(403, "A retailer account is required.")
     if business.verification_status == "rejected":
@@ -147,7 +147,7 @@ def browsing_retailer(business: Annotated[Business, Depends(operating_account)])
     return business
 
 
-def listing_supplier(business: Annotated[Business, Depends(operating_account)]):
+def listing_supplier(business: Annotated[Business, Depends(current_business)]):
     if business.role != "supplier":
         raise HTTPException(403, "A supplier account is required.")
     if business.verification_status == "rejected":

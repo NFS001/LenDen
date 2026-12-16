@@ -279,7 +279,7 @@ export function InventoryTab({ focus, token }: Props) {
           return <div key={id} id={'stock-'+id} data-focus={String(id)===focus} className="stock-line" data-low={low||!it.quantity} >
             <div className="stock-product">
               {it.image_path ? <img alt="" src={it.image_path}/> : <Package size={26}/>}
-              <div><strong>{it.displayName}</strong><small>{it.sku || t('Store product')} {it.pack_label && ' · '+it.pack_label}</small></div>
+              <div><strong>{it.displayName}</strong><small>{it.sku || it.brand || t('Store product')} {it.pack_label && ' · '+it.pack_label}</small></div>
             </div>
             <div className="stock-count">
               <strong>{it.quantity} {t(it.selling_label || unitLabel(it.unit))}</strong>

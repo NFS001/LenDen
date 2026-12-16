@@ -138,3 +138,23 @@ def receipt_pdf(invoice_id: PathID, payment_id: PathID, session: Database, owner
         receipt.total_verified_instalments,
     )
     return pdf_response(content, f"{payment.receipt_number}.pdf")
+
+
+@router.get("/supplier/payments/online")
+def online_payments(session: Database, supplier: Supplier):
+    from sqlalchemy import select
+    from app.models.core import Order
+    from app.models.invoicing import PaymentRecord
+
+    rows = session.execute(
+        select(PaymentRecord, Order.status, Business.name)
+        .join(Order, Order.id == PaymentRecord.supplier_order_id)
+        .join(Business, Business.id == Order.retailer_id)
+        .where(PaymentRecord.supplier_id == supplier.id, Order.supplier_id == supplier.id,
+               PaymentRecord.confirmation_status.in_(("test_confirmed", "verified")))
+        .order_by(PaymentRecord.id.desc())
+    )
+    return [dict(id=p.id, order_id=p.supplier_order_id, shop=shop, amount=p.amount,
+                 channel=p.channel, at=p.confirmed_at, phase=p.payment_phase,
+                 state="Released" if p.reconciled_at else "Refund pending" if status in ("cancelled", "rejected") else "Held")
+            for p, status, shop in rows]

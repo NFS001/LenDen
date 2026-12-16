@@ -391,7 +391,7 @@ def run_checks(
             reasons.append("Representative authorization requires administrator review.")
 
     issuer_record: IssuerRecord | None = None
-    if registration_mode() != "demo" and business.represents_id is None:
+    if business.represents_id is None:
         tl_docs = [doc for doc in documents if doc.doc_type == "trade_license"]
         latest_tl = tl_docs[-1] if tl_docs else None
         if latest_tl is None or latest_tl.licence_read != "submitted_number_found":
@@ -399,6 +399,8 @@ def run_checks(
         elif latest_tl.extracted_fields and latest_tl.extracted_fields.get("expired") is True:
             reasons.append("Trade licence appears expired according to OCR.")
 
+        if registration_mode() == "demo":
+            return reasons, None
         issuer_record = get_licence_issuer_adapter().lookup(license_no, business.area)
         if issuer_record is None:
             reasons.append("Confirm the trade licence with its issuer.")
@@ -444,6 +446,9 @@ def submit(session, business: Business) -> tuple[str, list[str]]:
         )
     )
     missing = missing_documents(business, docs)
+    # Missing licences can be referred for help, never approved without evidence.
+    if business.phone_verified:
+        missing = [kind for kind in missing if kind != "trade_license"]
     if not business.phone_verified or missing:
         parts = []
         if not business.phone_verified:
@@ -466,15 +471,8 @@ def submit(session, business: Business) -> tuple[str, list[str]]:
         raise HTTPException(409, f"Supply the corrected {first} evidence or update.")
 
     session.execute(select(func.pg_advisory_xact_lock(func.hashtext((business.trade_license_no or "").casefold()))))
-    reasons, issuer_record = run_checks(session, business, docs)
-    if not reasons:
-        reason = (
-            f"{issuer_record.method}: {issuer_record.summary}"
-            if issuer_record is not None
-            else "All automatic checks passed."
-        )
-        set_status(session, business, "approved", reason[:400], automatic=True)
-        return "approved", []
-
+    reasons, _ = run_checks(session, business, docs)
+    if business.represents_id is None:
+        reasons.append("An administrator must verify the trade licence.")
     set_status(session, business, "needs_review", "; ".join(reasons)[:400], automatic=True)
     return "needs_review", reasons
