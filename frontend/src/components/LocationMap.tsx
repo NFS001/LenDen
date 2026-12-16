@@ -29,7 +29,7 @@ export function PinMap({pin, onPick, route}: {route?:Pin[]; pin: Pin | null; onP
     let observer: ResizeObserver | undefined;
     void Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')]).then(([L]) => {
       if (!host.current || disposed) return;
-      const m = L.map(host.current, {scrollWheelZoom:false, zoomControl:false, attributionControl:false});
+      const m = L.map(host.current, {trackResize:false,zoomAnimation:false,scrollWheelZoom:false, zoomControl:false, attributionControl:false});
       map.current = m;
       L.control.zoom({position:'topright'}).addTo(m);
       L.control.attribution({prefix:false}).addTo(m);
@@ -40,7 +40,7 @@ export function PinMap({pin, onPick, route}: {route?:Pin[]; pin: Pin | null; onP
       const point = L.marker([0,0],{draggable:editable, keyboard:false,
         icon:L.divIcon({className:'entrance-marker',iconSize:[32,40],iconAnchor:[16,38],html:'<span></span>'})});
       marker.current = point;
-      observer = new ResizeObserver(()=>m.invalidateSize());
+      observer = new ResizeObserver(()=>{if(!disposed)m.invalidateSize({animate:false})});
       observer.observe(host.current);
       setReady(true);
     }).catch(()=>{if (!disposed) setFailed(true);});

@@ -45,7 +45,56 @@ def save(session, order, case, record, state, reason):
 @router.get("/complaints/{cid}/quantity")
 def details(cid: PathID, session: Database, actor: Verified):
     c, order, review = load(session, cid, actor, False)
-    return dict(review=review, ready=bool(session.get(DeliveryProof,order.id)))
+    proof=session.get(DeliveryProof,order.id)
+    plan=session.scalar(select(DeliveryPlan).join(DeliveryStop).where(DeliveryStop.order_id==order.id))
+    return dict(review=evidence(session,order,review) if review else {},ready=bool(proof),
+        otp_verified=bool(proof and (order.delivery_challenge or {}).get("verified")),
+        route=plan.id if plan else None, delivered_at=proof.delivered_at if proof else None,
+        driver=(plan.completed_driver_id or plan.driver_id) if plan else None,
+        driver_name=proof.driver_reference if proof else None, quantities=proof.quantities if proof else [],
+        products={p.product_id:p.product_name for line in order.items for p in (line,line.replacement) if p},
+        photos=(order.dispute_photos or {}).get(str(cid),{}),
+        timeline=[dict(at=c.created_at,status="reported")]+[dict(at=d.created_at,status=d.status) for d in c.decisions])
+
+
+def evidence(session,order,r):
+    proof=session.get(DeliveryProof,order.id)
+    plan=session.scalar(select(DeliveryPlan).join(DeliveryStop).where(DeliveryStop.order_id==order.id))
+    if not proof or not plan:
+        return r
+    count=next((q["units"] for q in proof.quantities if q["line_id"]==r["line"] and q["product_id"]==r["product"]),None)
+    return dict(r,driver=plan.completed_driver_id or plan.driver_id,proof=count,driver_name=proof.driver_reference,
+                delivered_at=proof.delivered_at.isoformat())
+
+
+class Photo(BaseModel):
+    image: str = Field(max_length=700000)
+
+
+@router.post("/complaints/{cid}/photo")
+def attach(cid: PathID,data: Photo, session: Database,actor: Verified):
+    import base64, io
+    from PIL import Image, ImageOps
+    c,o,_=load(session,cid,actor)
+    if actor.role not in ("retailer","supplier") or c.status=="resolved":
+        raise HTTPException(403,"Cannot attach a photo.")
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(data.image,validate=True)),formats=["JPEG","PNG"]) as img:
+            if img.width*img.height>12000000:
+                raise ValueError
+            img.thumbnail((1000,1000))
+            out=io.BytesIO()
+            ImageOps.exif_transpose(img).convert("RGB").save(out,"JPEG",quality=76)
+    except (OSError,ValueError,Image.DecompressionBombError):
+        raise HTTPException(422,"Choose a smaller JPEG or PNG.")
+    photos=dict(o.dispute_photos or {})
+    current=photos.get(str(cid),{})
+    if actor.role in current:
+        raise HTTPException(409,"Photo already attached.")
+    photos[str(cid)]={**current,actor.role:base64.b64encode(out.getvalue()).decode()}
+    o.dispute_photos=photos
+    session.commit()
+    return {"saved":True}
 
 
 @router.post("/supplier/complaints/{cid}/ask-driver")
@@ -104,9 +153,9 @@ class Evidence(BaseModel):
 @router.post("/supplier/complaints/{cid}/escalate")
 def escalate(cid: PathID, data: Evidence, session: Database, actor: Supplier):
     c,o,r=load(session,cid,actor)
-    if (c.status!="open" or r.get("state")!="answered" or not r["units"]==r["proof"]==r["expected"]
-            or len(data.reason.strip())<5):
-        raise HTTPException(409,"Escalation requires matching full delivery counts and evidence.")
+    r=evidence(session,o,r) if r else {}
+    if c.status!="open" or not r or r.get("proof") is None or len(data.reason.strip())<5:
+        raise HTTPException(409,"Add evidence after the driver completes delivery.")
     c.status="escalated"
     session.add(ComplaintDecision(complaint_id=cid,status=c.status,actor_role="supplier",
                                   actor_id=str(actor.id),reason=data.reason))
@@ -114,7 +163,7 @@ def escalate(cid: PathID, data: Evidence, session: Database, actor: Supplier):
 
 
 class Verdict(Evidence):
-    action: Literal["verify","dismiss","overturn"]
+    action: Literal["verify","dismiss","overturn","driver","supplier"]
 
 
 @router.post("/admin/complaints/{cid}/quantity")
@@ -128,6 +177,8 @@ def decide(cid: PathID, data: Verdict, session: Database, actor: Admin):
     elif r.get("state")!="escalated" or c.status!="escalated":
         raise HTTPException(409,"No pending escalation.")
     if data.action=="verify":
+        if r.get("proof")!=r["expected"] or r.get("units",r["expected"])!=r["expected"]:
+            raise HTTPException(409,"The proof does not support a full delivery.")
         inspection=session.get(Inspection,o.id)
         if (inspection and any(l.correct is not None and l.correct<l.expected or
                               l.accepted is not None and l.accepted<l.expected for l in inspection.lines)
@@ -138,7 +189,7 @@ def decide(cid: PathID, data: Verdict, session: Database, actor: Admin):
                 or session.scalar(select(Complaint.complaint_id).where(Complaint.order_id==c.order_id,
                     Complaint.complaint_id!=cid,Complaint.status.in_(["open","escalated","pending_verification"])))):
             raise HTTPException(409,"Conflicting evidence. Review the inspection, returns and corrections.")
-    state={"verify":"verified","dismiss":"dismissed","overturn":"overturned"}[data.action]
+    state={"driver":"driver_incident","supplier":"claim_upheld","verify":"verified","dismiss":"dismissed","overturn":"overturned"}[data.action]
     c.status="resolved"
     session.add(ComplaintDecision(complaint_id=cid,status=state,actor_role="administrator",
                                   actor_id=str(actor.id),reason=data.reason))
@@ -153,6 +204,17 @@ def record_shortage(session, order, complaint, data):
     expected=allocation.packs*allocation.units_per_pack
     if data.missing>expected or (order.quantity_review or {}).get("state")=="verified":
         raise HTTPException(409,"Check the missing quantity or existing decision.")
-    order.quantity_review=dict(case=complaint.complaint_id, state="reported",line=data.line_id,
+    from decimal import Decimal, ROUND_HALF_UP
+    line=session.get(OrderItem,data.line_id)
+    pricing=line if line.product_id==data.product_id else line.replacement
+    amount=(pricing.unit_price*data.missing/allocation.units_per_pack).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    order.quantity_review=dict(amount=str(amount),case=complaint.complaint_id, state="reported",line=data.line_id,
         product=data.product_id,name=session.get(Product,data.product_id).name,
         expected=expected,received=expected-data.missing)
+
+
+@router.get("/supplier/driver-incidents")
+def incidents(session: Database,actor: Supplier):
+    return [dict(order=o.id,driver=o.quantity_review.get("driver"),reason=o.quantity_review["decision"])
+        for o in session.scalars(select(Order).where(Order.supplier_id==actor.id,
+                Order.quantity_review["state"].as_string()=="driver_incident"))]

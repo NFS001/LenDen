@@ -4,8 +4,10 @@ import pytest
 from test_workflows import login, driver_login, product, fulfil
 
 
-@pytest.mark.parametrize("method", ["cash", "cod", "advance_cod", "online", "advance_credit", "credit"])
+@pytest.mark.parametrize("method", ["partial", "cash", "cod", "advance_cod", "online", "advance_credit", "credit"])
 def test_settlement(demo, method, monkeypatch):
+    partial = method=="partial"
+    if partial: method="cod"
     offline = method == "cash"
     if offline:
         method = "advance_cod"
@@ -75,11 +77,18 @@ def test_settlement(demo, method, monkeypatch):
         response=client.post("/retailer"+path+"/confirm-delivery", headers=retailer)
         assert response.is_success, response.text
     if method.endswith("cod"):
-        data=dict(amount=240 if method=="cod" else 180)
+        data=dict(amount=100,partial=True) if partial else dict(amount=240 if method=="cod" else 180)
         assert client.post(path+"/cash",headers=supplier,json=data).status_code==409
         assert client.post("/driver"+path+"/cash",headers=driver,json=data).is_success
+        statement=client.get("/ledger/business/statement",headers=supplier).json()
+        assert any(r["order"]==oid and Decimal(r["driver"])==data["amount"] for r in statement["cash"])
         assert client.post(path+"/cash",headers=retailer,json=data).is_success
         assert client.post(path+"/cash",headers=supplier,json=data).is_success
+        if partial:
+            view=client.get(path+"/summary",headers=retailer).json()
+            assert Decimal(view["balance"]["outstanding"])==140 and view["payment"]["phase"]=="balance"
+            assert client.post("/demo"+path+"/payments",headers=retailer,json=dict(
+                advance,phase="balance",amount=140,request_id=str(uuid4()))).is_success
     if method=="credit":
         from app.services import credit_policy
         from datetime import timedelta
@@ -100,6 +109,9 @@ def test_settlement(demo, method, monkeypatch):
     assert client.get("/account/standing",headers=retailer).json()["warning"]=="Up to date"
 
 
+    for user in [supplier,retailer]:
+        statement=client.get("/ledger/business/statement",headers=user).json()
+        assert any(r["order"]==oid for r in statement["entries"])
     if method in ("online","cod"):
         receipt=client.get("/retailer/returnable-receipts",headers=retailer).json()[0]
         case=client.post("/retailer/returns",headers=retailer,json=dict(receipt_id=receipt["receipt_id"],
@@ -120,7 +132,7 @@ def test_settlement(demo, method, monkeypatch):
         assert Decimal(view["balance"]["outstanding"])==0
         assert Decimal(view["invoice"]["net_total"])==180
         assert not view["payment"]["phase"]
-    if method=="advance_credit":
+    if method=="advance_credit" or offline:
         from sqlalchemy.orm import Session
         from scripts.seed_admin import seed_admin
         with Session(demo[1]) as db:
@@ -130,9 +142,20 @@ def test_settlement(demo, method, monkeypatch):
         case=client.post(path+"/complaints",headers=retailer,json=dict(description="Half missing",
              shortage=dict(line_id=order["items"][0]["id"],product_id=pid,missing=12))).json()["complaint_id"]
         base=f"/supplier/complaints/{case}"
-        assert client.post(base+"/ask-driver",headers=supplier).is_success
-        assert client.get("/driver/quantity-checks",headers=driver).json()[0]["case"]==case
-        assert client.post(f"/driver/quantity-checks/{case}",headers=driver,json={"units":24,"note":"Counted together"}).is_success
+        proof=client.get(f"/complaints/{case}/quantity",headers=supplier).json()
+        assert proof["otp_verified"] and proof["review"]["proof"]==24 and Decimal(proof["review"]["amount"])==120
+        import io,base64
+        from PIL import Image
+        image=io.BytesIO()
+        Image.new("RGB",(10,10)).save(image,"PNG")
+        photo={"image":base64.b64encode(image.getvalue()).decode()}
+        assert client.post(f"/complaints/{case}/photo",headers=retailer,json=photo).is_success
+        assert client.get(f"/complaints/{case}/quantity",headers=supplier).json()["photos"]["retailer"]
+        assert client.get(f"/complaints/{case}/quantity",headers=login(demo,"retailer-b")).status_code==404
+        if not offline:
+            assert client.post(base+"/ask-driver",headers=supplier).is_success
+            assert client.get("/driver/quantity-checks",headers=driver).json()[0]["case"]==case
+            assert client.post(f"/driver/quantity-checks/{case}",headers=driver,json={"units":24,"note":"Counted together"}).is_success
         assert client.post(base+"/escalate",headers=supplier,json={"reason":"Check receipt"}).is_success
         def rating():
             return client.get("/account/standing",headers=retailer).json()["rating"]
@@ -153,3 +176,87 @@ def test_gateway_preparation(monkeypatch):
     assert matches_validation(valid, **expected)
     for key in valid:
         assert not matches_validation({**valid, key:"wrong"}, **expected)
+
+
+def test_recover(demo):
+    client=demo[0]
+    headers=login(demo,"retailer-a")
+    key=client.post("/account/recovery-key",headers=headers).json()["key"]
+    body=dict(identifier="retailer-a@demo.lenden.invalid",code=key,password="ChangedSecret-456")
+    assert client.post("/auth/reset-password",json=dict(body,code="00000000")).status_code==400
+    assert client.post("/auth/reset-password",json=body).is_success
+    assert client.get("/account/standing",headers=headers).status_code==401
+    assert client.post("/auth/reset-password",json=body).status_code==400
+
+
+def test_driver_recovery(demo):
+    client=demo[0]
+    headers=driver_login(demo)
+    key=client.post("/driver/recovery-key",headers=headers).json()["key"]
+    body=dict(identifier="01700000001",driver=True,code=key,password="ChangedSecret-456")
+    assert client.post("/auth/reset-password",json=body).is_success
+    assert client.get("/driver/routes",headers=headers).status_code==401
+    assert client.post("/driver/login",json=dict(phone=body["identifier"],password=body["password"])).is_success
+
+
+def test_exact_pack_offer(demo):
+    from datetime import datetime,timezone,timedelta
+    c=demo[0]
+    supplier=login(demo,"supplier-a")
+    buyer=login(demo,"retailer-a")
+    pid=product(demo,"DEMO-LIME").id
+    fields=dict(label="Exact price",code="FIXED",percent_off=1,minimum_packs=2,
+                expires_at=(datetime.now(timezone.utc)+timedelta(days=2)).isoformat())
+    path=f"/supplier/products/{pid}/promotions"
+    assert c.post(path,headers=supplier,json=dict(fields,fixed_price=140)).status_code==422
+    result=c.post(path,headers=supplier,json=dict(fields,fixed_price="93.23"))
+    assert result.status_code==201,result.text
+    order=c.post("/retailer/orders",headers=buyer,json=dict(request_id=str(uuid4()),payment_method="cod",
+                 items=[dict(product_id=pid,quantity=2)])).json()[0]
+    line=order["items"][0]
+    assert line["unit_price"]=="93.23" and Decimal(line["list_price"])==120
+    assert line["offer_label"]=="Exact price"
+
+
+def test_recovery_codes(demo,monkeypatch):
+    from app.controllers import recovery
+    lookup=[]
+    monkeypatch.setenv("RECOVERY_EMAIL_URL","https://example.invalid")
+    monkeypatch.setenv("RECOVERY_TOKEN","test")
+    monkeypatch.setattr(recovery,"deliver",lambda url,target,code: lookup.append(code))
+    client=demo[0]
+    identity=dict(identifier="retailer-a@demo.lenden.invalid")
+    for _ in range(2):
+        assert client.post("/auth/recovery",json=identity).is_success
+    assert len(lookup)==1
+    body=dict(identity,code=lookup[0],password="NewPassForTests98")
+    assert client.post("/auth/reset-password",json=body).is_success
+    assert client.post("/auth/reset-password",json=body).status_code==400
+
+
+def test_admin_key_cross_mode(demo):
+    from scripts.seed_admin import seed_admin
+    from sqlalchemy.orm import Session
+    client,db,password=demo
+    with Session(db) as session:
+        seed_admin(session,"admin@demo.lenden.invalid",password)
+        session.commit()
+    auth=login(demo,"admin")
+    key=client.post("/account/recovery-key",headers=auth).json()["key"]
+    assert client.post("/auth/reset-password",json=dict(identifier="admin@demo.lenden.invalid",
+        code=key,password="NewAdminPass456")).is_success
+
+
+def test_priced_shop_statement(demo):
+    c=demo[0]
+    buyer=login(demo,"retailer-a")
+    row=c.post("/inventory/items",headers=buyer,json=dict(name="Local salt",unit="piece",opening=10,unit_price=20))
+    assert row.is_success,row.text
+    path="/inventory/items/"+str(row.json()["item_id"])
+    assert c.post(path+"/sales",headers=buyer,json=dict(quantity=3,unit_price=25)).is_success
+    assert c.post(path+"/external-purchases",headers=buyer,json=dict(quantity=2,unit_price=21)).is_success
+    snapshot=c.get("/ledger/business/statement",headers=buyer).json()
+    prices={r["kind"]:r for r in snapshot["entries"] if r["name"]=="Local salt"}
+    assert Decimal(prices["Sales"]["profit"])==15
+    assert Decimal(prices["Outside purchases"]["flow"])==-42
+    assert Decimal(next(r["value"] for r in snapshot["stock"] if r["name"]=="Local salt"))==189

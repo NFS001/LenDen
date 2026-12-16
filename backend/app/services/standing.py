@@ -17,11 +17,12 @@ def projected(session, invoice):
         test += Decimal(order.cash["retailer"])
     refunded = sum((a.refund_amount for a in invoice.adjustments),Decimal(0))
     facts["refunded"] = refunded
+    hold = facts.pop("active_hold",Decimal(0))
     if not test and not refunded:
         return facts
     facts["outstanding"] = max(Decimal("0.00"), invoice.net_total - invoice.paid_amount - test + refunded)
     facts["credit_due"] = max(Decimal(0),invoice.paid_amount+test-refunded-invoice.net_total)
-    facts["overdue_amount"] = min(facts["outstanding"], facts["overdue_amount"])
+    facts["overdue_amount"] = min(max(Decimal(0), facts["outstanding"]-hold), facts["overdue_amount"])
     if not facts["overdue_amount"]:
         facts["overdue_days"] = 0
         facts["status"] = "paid" if not facts["outstanding"] else "partially_paid" if test else invoice.status

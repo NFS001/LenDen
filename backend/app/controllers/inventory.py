@@ -113,9 +113,18 @@ def movements(item_id: PathID, session: Database, retailer: Retailer, page: int 
                            .order_by(StockMovement.movement_id.desc()).offset((page - 1) * 50).limit(50)).all()
 
 
-def reduce(session, retailer, item_id, qty, kind):
+def reduce(session, retailer, item_id, qty, kind, price=None):
     row = stock(session, retailer, item_id, lock=True)
     entry = movement(session, row, -qty, kind)
+    if kind == "sale":
+        from app.models.inventory import StockMovement
+        product = session.scalar(select(Product).where(cast(Product.id, String) == row.sku_id))
+        entry.unit_price = price if price is not None else product.retail_price if product else None
+        entry.unit_cost = session.scalar(select(StockMovement.unit_cost).where(
+            StockMovement.item_id==item_id, StockMovement.unit_cost.is_not(None),
+            StockMovement.quantity_change>0).order_by(StockMovement.movement_id.desc()).limit(1))
+        if entry.unit_cost is None and product:
+            entry.unit_cost = product.price_per_pack / product.units_per_pack
     result = {"item_id": item_id, "movement_id": entry.movement_id, "unit": row.unit, "quantity_remaining": row.quantity,
               "quantity_sold" if kind == "sale" else "quantity_damaged": qty}
     session.commit()
@@ -140,7 +149,7 @@ def create_local_item(data: StoreItemInput, session: Database, retailer: Retaile
         if saved is None:
             raise HTTPException(409, "This barcode already belongs to an item. Look it up to add stock.")
     if data.opening:
-        movement(session, row, data.opening, "purchase_received")
+        movement(session, row, data.opening, "purchase_received").unit_cost = data.unit_price
     result = {"item_id": row.item_id, "name": row.local_name, "quantity": row.quantity, "unit": row.unit}
     session.commit()
     return result
@@ -150,6 +159,7 @@ def create_local_item(data: StoreItemInput, session: Database, retailer: Retaile
 def receive_external(item_id: PathID, data: PurchaseReceiptRequest, session: Database, retailer: Retailer):
     row = stock(session, retailer, item_id, lock=True)
     entry = movement(session, row, data.quantity, "purchase_received")
+    entry.unit_price = entry.unit_cost = data.unit_price
     result = {"movement_id": entry.movement_id, "unit": row.unit, "quantity_remaining": row.quantity}
     session.commit()
     return result
@@ -208,7 +218,7 @@ def lookup_barcode(barcode: str, session: Database, retailer: Retailer):
 
 @router.post("/items/{item_id}/sales", status_code=201)
 def sell(item_id: PathID, data: SaleRequest, session: Database, retailer: Retailer):
-    return reduce(session, retailer, item_id, data.quantity, "sale")
+    return reduce(session, retailer, item_id, data.quantity, "sale", data.unit_price)
 
 
 @router.post("/items/{item_id}/damage", status_code=201)

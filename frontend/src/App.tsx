@@ -1,3 +1,5 @@
+import {Recovery} from './components/Recovery';
+import './polish.css';
 import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
 import { Ellipsis } from 'lucide-react';
 import './components/inventory.css';
@@ -186,7 +188,21 @@ export function App() {
     return () => window.removeEventListener('hashchange', syncPage);
   }, [role, isVerified]);
 
+  useEffect(()=>{
+    const dirty=(e:Event)=>{
+      const form=(e.target as HTMLElement).closest<HTMLFormElement>('#supplier-product-form,#order-detail,.case-new form,.handoff form,.auth-register form,form[data-draft]');
+      if(form)form.dataset.unsaved='true';
+    };
+    const submitted=(e:Event)=>{
+      const form=e.target as HTMLFormElement;
+      if(form.dataset?.unsaved)delete form.dataset.unsaved;
+    };
+    const warn=(e:BeforeUnloadEvent)=>{if(document.querySelector('form[data-unsaved]')){e.preventDefault();e.returnValue=true}};
+    document.addEventListener('input',dirty);document.addEventListener('submit',submitted,true);window.addEventListener('beforeunload',warn);
+    return ()=>{document.removeEventListener('input',dirty);document.removeEventListener('submit',submitted,true);window.removeEventListener('beforeunload',warn)}
+  },[]);
   function navigate(key: TabKey) {
+    if(key!==tab&&document.querySelector('form[data-unsaved]')&&!window.confirm(t('Discard unsaved changes?')))return false;
     document.querySelector<HTMLDialogElement>('#more-pages')?.close();
     setFocus(undefined);
     if ((role === 'retailer' || role === 'supplier') && isVerified && key !== tab) {
@@ -195,6 +211,7 @@ export function App() {
     setFinanceOrder('');
     setTab(key);
     window.scrollTo(0, 0);
+    return true;
   }
 
   useEffect(() => {
@@ -250,7 +267,7 @@ export function App() {
     { key: 'delivery', label: role === 'driver' ? 'My delivery route' : 'Deliveries', roles: ['retailer', 'supplier', 'driver'] },
     { key: 'drivers', label: 'Driver applications', roles: ['admin'] },
     { key: 'complaints', label: 'Complaints', roles: ['retailer', 'supplier', 'admin'] },
-    { key: 'finance', label: ['agent','admin'].includes(role)?'Inspections':'Credit ledger', roles: ['retailer','supplier','agent','admin'] },
+    { key: 'finance', label: ['agent','admin'].includes(role)?'Inspections':'Business ledger', roles: ['retailer','supplier','agent','admin'] },
     { key: 'invoices', label: 'Invoices & payments', roles: ['supplier','retailer'] },
     { key: 'analytics', label: 'Sales heatmap', roles: ['supplier'] },
     { key: 'returns', label: 'Returns', roles: ['retailer', 'supplier'] },
@@ -305,12 +322,13 @@ export function App() {
         <div className="mast-actions">
           {token && dock && canOrder && <button aria-label={t('My Cart')} className="language mini-cart" onClick={()=>navigate('cart')}><ShoppingCart size={17}/>{packCount||''}</button>}
           {token && business && <Inbox key={token} token={token} inbox={inbox} go={n=>{
-            navigate((isLockedUnverified?'verification':n.page) as TabKey);
+            if(!navigate((isLockedUnverified?'verification':n.page) as TabKey))return;
             setFocus(n);
             if(n.order_id && isVerified)openSummary(n.order_id);
           }}/>}
           {health === 'down' && <span role="alert">{t('Service unavailable')}</span>}
           <button className="language" lang={lang === 'bn' ? 'en' : 'bn'} onClick={toggle} aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}><Languages size={17}/>{lang === 'bn' ? 'English' : 'বাংলা'}</button>
+          {token&&<Recovery token={token} driver={role==="driver"}/>}
           {token && <button className="language" onClick={handleSignOut}><LogOut size={16}/>{t('Sign out')}</button>}
         </div>
       </header>

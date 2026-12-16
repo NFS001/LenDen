@@ -27,7 +27,7 @@ export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
     let disposed=false;
     void Promise.all([import('leaflet'),import('leaflet/dist/leaflet.css')]).then(([L])=>{
       if(disposed||!host.current)return;
-      const map=L.map(host.current,{scrollWheelZoom:false,zoomSnap:.25});
+      const map=L.map(host.current,{trackResize:false,zoomAnimation:false,scrollWheelZoom:false,zoomSnap:.25});
       mapRef.current=map;
       const tile=L.tileLayer(import.meta.env.VITE_MAP_TILE_URL||'https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
         attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -36,6 +36,7 @@ export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
       const bounds=L.latLngBounds([]);
       const canvas=L.DomUtil.create('canvas','demand-glow',map.getPane('overlayPane'));
       function draw(){
+        if(disposed)return;
         const size=map.getSize();
         canvas.width=size.x;canvas.height=size.y;
         L.DomUtil.setPosition(canvas,map.containerPointToLayerPoint([0,0]));
@@ -69,11 +70,11 @@ export function AreaMap({areas,selected,onSelect,heat,setHeat}:Props){
       reset.current=()=>{map.fitBounds(bounds,{padding:[35,35],maxZoom:13,animate:false})};
       map.on('moveend resize',draw);
       reset.current();draw();
-      const resize=new ResizeObserver(()=>map.invalidateSize());
+      const resize=new ResizeObserver(()=>{if(!disposed)map.invalidateSize({animate:false})});
       resize.observe(host.current);
       map.on('unload',()=>resize.disconnect());
     });
-    return ()=>{disposed=true;mapRef.current?.remove();mapRef.current=null;reset.current=()=>{}};
+    return ()=>{disposed=true;mapRef.current?.off("moveend resize");mapRef.current?.remove();mapRef.current=null;reset.current=()=>{}};
   },[areas,available]);
 
   useEffect(()=>{

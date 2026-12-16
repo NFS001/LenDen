@@ -24,6 +24,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
   const [item, setItem] = useState('');
   const [brand,setBrand]=useState('');
   const [brands,setBrands]=useState<string[]>([]);
+  const [price,setPrice]=useState('');
   const [opening,setOpening]=useState('');
   const [perCode,setPerCode]=useState('1');
   useEffect(()=>{
@@ -130,20 +131,22 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
   }, [camera,entryMode]);
 
   async function act(action: string, scanned = barcode.trim()) {
+    if(busy)return;
     setUnknown(false);
     setPackList(undefined);
     setBusy(true);
     setMessage('');
     setIsError(false);
     try {
+      setPrice('');
       const options = { token, method: 'POST' };
       if (action === 'create') {
         const created = await apiRequest<Item>('/inventory/items', { ...options, body: JSON.stringify({
           name, unit:newUnit,brand:brand.trim()||undefined,barcode:barcode.trim()||undefined,
-          opening:Number(opening||0),units:barcode.trim()?Number(perCode):1
+          unit_price:price||undefined,opening:Number(opening||0),units:barcode.trim()?Number(perCode):1
         }) });
         selectItem(String(created.item_id));
-        setName('');
+        setPrice('');setName('');
         setBrand('');setOpening('');setPerCode('1');setEntryMode('update');
         setAmount({input:barcode.trim()?perCode:'1',small:false});
       } else if (action === 'lookup') {
@@ -166,7 +169,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
       } else {
         const result = await apiRequest('/inventory/items/' + item + '/' + action, {
           ...options,
-          body: JSON.stringify({ quantity: units }),
+          body: JSON.stringify({ quantity: units,unit_price:action==='damage'?undefined:price||undefined }),
         });
         setMessage(t('{} · {} {} remaining', selected?.displayName, result.quantity_remaining, t(unitLabel(unit))));
         setAmount(one);
@@ -283,6 +286,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
             </div>
             <div>
               <span className="block text-xs font-medium mb-1">{t('Quantity')}</span>
+              <input type="number" step=".01" min="0" value={price} onChange={e=>setPrice(e.target.value)} className="border rounded p-2 w-full" placeholder={t('Unit price (optional)')} aria-label={t('Unit price (optional)')}/>
               <StockAmount amount={amount} label={t('Quantity')} unit={unit} onChange={setAmount}/>
             </div>
           </div>
@@ -338,6 +342,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
             </label>
             <StockUnitSelect value={newUnit} onChange={setNewUnit}/>
             <label>{t('Opening stock')} ({t(unitLabel(newUnit))})
+              <input type="number" step=".01" min="0" value={price} onChange={e=>setPrice(e.target.value)} className="border rounded p-2 w-full" placeholder={t('Unit cost (optional)')} aria-label={t('Unit cost (optional)')}/>
               <input className="block border p-2 w-28 rounded-lg" type="number" min="0" step={newUnit==='piece'?1:0.001} placeholder="0" value={opening} onChange={e=>setOpening(e.target.value)}/>
             </label>
             {barcode.trim() && <label>{t('Units per barcode')}

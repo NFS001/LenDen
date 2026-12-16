@@ -41,7 +41,7 @@ interface CartItem {
   maximum: number;
   quantity: number;
   price?: number;
-  offers?: { minimum_packs: number; percent_off: number }[];
+  offers?: { fixed_price?:string|null; minimum_packs: number; percent_off: number }[];
   supplier?: string;
   advance_percent?:number; credit_days?:number;
   image_path?: string | null;
@@ -334,14 +334,11 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
   function discountedPackPrice(price:number,discount:number){
     return Math.round(Math.round(price*100)*(10000-Math.round(discount*100))/10000)/100;
   }
+  function deal(price:number,o:any){return o.fixed_price!=null?Number(o.fixed_price):discountedPackPrice(price,Number(o.percent_off))}
   function linePricing(row: CartItem) {
-    const discount = Math.max(
-      0,
-      ...(row.offers || [])
-        .filter((o) => row.quantity >= o.minimum_packs)
-        .map((o) => Number(o.percent_off)),
-    );
-    const unitPrice = discountedPackPrice(row.price||0,discount);
+    const price=row.price||0;
+    const unitPrice=Math.min(price,...(row.offers||[]).filter(o=>row.quantity>=o.minimum_packs).map(o=>deal(price,o)));
+    const discount=price?Number((100*(1-unitPrice/price)).toFixed(2)):0;
     return { discount, unitPrice, total: unitPrice * row.quantity };
   }
   const subtotal = cart.reduce((sum, row) => sum + linePricing(row).total, 0);
@@ -692,7 +689,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
       {currentSpotlight ? (() => {
         const { product: sp, offer: so } = currentSpotlight;
         const origPrice = Number(sp.price_per_pack);
-        const dealPrice = discountedPackPrice(origPrice,Number(so.percent_off));
+        const dealPrice = deal(origPrice,so);
         const timing = offerTiming(so.expires_at);
         const posterSrc = offerPoster(sp.sku, sp.image_path);
         return (
@@ -817,10 +814,10 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
             const selectedPacks=p.available_packs-remaining+Math.min(remaining,chosen);
             const bestOffer=(p.offers||[])
               .filter((offer:any)=>offer.minimum_packs<=selectedPacks)
-              .reduce((best:any,offer:any)=>!best || Number(offer.percent_off)>Number(best.percent_off)?offer:best,null);
+              .reduce((best:any,offer:any)=>!best || deal(Number(p.price_per_pack),offer)<deal(Number(p.price_per_pack),best)?offer:best,null);
             const basePrice = Number(p.price_per_pack);
             const offerPrice = bestOffer
-              ? discountedPackPrice(basePrice,Number(bestOffer.percent_off))
+              ? deal(basePrice,bestOffer)
               : basePrice;
             const timedOffer=bestOffer||p.offers?.[0];
             const timing=timedOffer?offerTiming(timedOffer.expires_at):null;
@@ -1178,8 +1175,8 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                   <article className="order-row" key={o.id}>
                     <button className="order-summary" aria-expanded={isSelected}
                       onClick={()=>{
-                        if (isSelected) {detailRequest.current++; setSelectedOrder(null);}
-                        else {void openOrder(o.id);openSummary(o.id);}
+                        if (!isSelected) void openOrder(o.id);
+                        openSummary(o.id);
                       }}>
                       <span className="order-identity">
                         <strong>{code(o.id)}</strong>

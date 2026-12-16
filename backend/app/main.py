@@ -123,3 +123,7 @@ def reset_demo(session: Database, admin: Admin):
     seed_demo(session, password, reset_by=admin)
     session.commit()
     return {"restored": True}
+
+from app.controllers import recovery, journal
+app.include_router(recovery.router)
+app.include_router(journal.router)

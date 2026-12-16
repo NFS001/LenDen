@@ -415,7 +415,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
     await page.getByRole('button',{name:/Assign to delivery driver/}).click();
     await expect(page.locator('.route-review').getByRole('checkbox',{name:new RegExp(ref)})).toBeChecked();
     await page.locator('[data-page=invoices]').click();
-    await page.getByRole('button',{name:'Advance payments'}).click();
+    await page.getByRole('button',{name:'Active advances'}).click();
     await expect(page.getByText('Advance invoices',{exact:true})).toBeVisible();
     const document=page.locator('.module-three details').filter({hasText:ref}).first();
     await document.locator('summary').click();
@@ -423,7 +423,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
     const downloaded=page.waitForEvent('download');
     await document.getByText('বাংলা PDF').click();
     expect((await downloaded).suggestedFilename()).toMatch(/^ADV-.*-bn[.]pdf$/);
-    await page.getByRole('button',{name:'All invoices'}).click();
+    await page.getByRole('button',{name:'Payment history'}).click();
     await expect(page.locator('.module-three section').filter({hasText:'Online payments'}).filter({hasText:ref})).toHaveCount(0);
     const booked=await plan();
     expect(booked.ok(),await booked.text()).toBeTruthy();
@@ -456,7 +456,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
       await stop.getByText('Complete & Save Proof').click();
       await expect(courier.locator('.pulse strong')).toHaveText(['1','1','0']);
       expect((await currentDriver()).booked).not.toContain(date);
-      await shop.getByRole('button',{name:'Confirm complete delivery'}).click({timeout:15000});
+      await shop.getByRole('button',{name:'Confirm delivery & add stock'}).click({timeout:15000});
       await expect(shop.locator('.order-sheet')).toContainText('INV-');
       await expect(shop.locator('.order-sheet')).toContainText('Released');
     }finally{await courier.close()}
@@ -481,7 +481,7 @@ test('shop-only restock, direct ledger and duplicate issue protection',async({pa
   await line.getByRole('button',{name:'Sell'}).click();
   await line.locator('.reorder-link').click();
   const suggestion=page.locator('#restock-'+item);
-  await expect(suggestion.locator('input')).toHaveValue('3');
+  await expect(suggestion.locator('input[name=qty]')).toHaveValue('3');
   await suggestion.getByRole('button').click();
   await expect(line.locator('.stock-count strong')).toContainText('7');
   await expect(suggestion).toHaveCount(0);
@@ -489,8 +489,14 @@ test('shop-only restock, direct ledger and duplicate issue protection',async({pa
   const delivered=orders.items.find((o:any)=>o.status==='delivered');
   expect(delivered).toBeTruthy();
   await page.locator('[data-page=finance]').click();
-  const select=page.getByLabel('Select order',{exact:true});
-  await select.selectOption(String(delivered.id));
+  await expect(page.locator('.journal')).toBeVisible();
+  await expect(page.getByLabel('Select order',{exact:true})).toHaveCount(0);
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Export CSV'}).click();
+  expect((await download).suggestedFilename()).toMatch(/csv$/);
+  await page.locator('[data-page=orders]').click();
+  const open=()=>page.locator('.order-summary').filter({hasText:'ORD-'+String(delivered.id).padStart(5,'0')}).first().click();
+  await open();
   const sheet=page.locator('dialog.order-sheet');
   await expect(sheet).toBeVisible();
   const report=sheet.locator('.handoff');
@@ -503,7 +509,145 @@ test('shop-only restock, direct ledger and duplicate issue protection',async({pa
   }
   await expect(report).toContainText('Awaiting review');
   await page.keyboard.press('Escape');
-  await select.selectOption(String(delivered.id));
+  await open();
   await expect(report).toContainText('Awaiting review');
   await expect(report.locator('summary')).toHaveCount(0);
+});
+
+
+test('recovery available on both login screens',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Switch to English'}).click();
+  for(const driver of [false,true]){
+    if(driver)await page.getByRole('button',{name:'Driver login'}).click();
+    await page.getByRole('button',{name:'Forgot password?'}).click();
+    const dialog=page.locator('.recover-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[name=identifier]')).toHaveAttribute('type',driver?'tel':'email');
+    await expect(dialog.getByRole('button',{name:'Reset password'})).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+});
+
+for(const [email,n] of [['pran@lenden.test',9],['rahman@lenden.test',10],['admin@example.com',7]] as const){
+  test('workspace navigation and mobile layout '+email,async({page})=>{
+    test.setTimeout(100000);
+    const errors:string[]=[];
+    page.on('pageerror',e=>errors.push(e.stack||e.message));
+    page.on('response',r=>{if(r.url().includes('/api/')&&r.status()>=500)errors.push(r.url())});
+    await page.setViewportSize({width:1366,height:768});
+    await page.goto('/');
+    await page.getByRole('button',{name:'Switch to English'}).click();
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);
+    await page.locator('.sign-in-form button[type=submit]').click();
+    const nav=page.locator('[data-page]:visible');
+    await expect(nav).toHaveCount(n);
+    const pages=await nav.evaluateAll(els=>els.map(el=>el.getAttribute('data-page')));
+    for(const key of pages){
+      const link=page.locator('[data-page="'+key+'"]:visible');
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current','page');
+      await page.waitForTimeout(360);
+      if(key==='finance'&&n>7)await expect(page.locator('.journal')).toBeVisible();
+      await page.setViewportSize({width:390,height:844});
+      await page.waitForTimeout(150);
+      const extra=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+      if(extra>3)errors.push(key+' horizontal overflow '+extra);
+      await page.setViewportSize({width:1366,height:768});
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('COD shows each cash handoff and clears the retailer before supplier settlement',async({page,request,browser})=>{
+  test.setTimeout(90000);
+  const password=process.env.LENDEN_DEMO_PASSWORD!;
+  const buyer=await request.post('/api/auth/login',{data:{email:'rahman@lenden.test',password}});
+  const headers={Authorization:'Bearer '+(await buyer.json()).access_token};
+  const response=await request.post('/api/retailer/orders',{headers,data:{
+    request_id:crypto.randomUUID(),payment_method:'cod',items:[{product_id:1,quantity:2}]}});
+  expect(response.status()).toBe(201);
+  const [order]=await response.json();
+  const ref='ORD-'+String(order.id).padStart(5,'0');
+  const login=async(p:typeof page,alias:string)=>{
+    await p.goto(process.env.LENDEN_UI_URL!);
+    await p.getByRole('button',{name:'Switch to English'}).click();
+    await p.locator('#auth-email').fill(alias+'@lenden.test');
+    await p.locator('#auth-password').fill(password);
+    await p.locator('form button[type=submit]').click();
+  };
+  await login(page,'pran');
+  const supplier=await request.post('/api/auth/login',{data:{email:'pran@lenden.test',password}});
+  const supplierHeaders={Authorization:'Bearer '+(await supplier.json()).access_token};
+  const fleet=await (await request.get('/api/supplier/delivery-plans/suggestions',{headers:supplierHeaders})).json();
+  const driver=fleet.drivers[0];
+  let days=1;
+  while(driver.booked.includes(new Date(Date.now()+days*86400000).toISOString().slice(0,10)))days++;
+  const date=new Date(Date.now()+days*86400000).toISOString().slice(0,10);
+  const accepted=await request.post('/api/supplier/orders/'+order.id+'/fulfilment',{headers:supplierHeaders,
+    data:{expected_delivery:date,items:[{item_id:order.items[0].id,confirmed_packs:2}]}});
+  expect(accepted.ok(),await accepted.text()).toBeTruthy();
+  const plan=()=>request.post('/api/supplier/delivery-plans',{headers:supplierHeaders,data:{
+    area:order.retailer_area,capacity_packs:driver.capacity,driver_id:driver.id,delivery_date:date,stops:[{order_id:order.id}]}});
+
+  const shop=await browser.newPage();
+  try{
+    await login(shop,'rahman');
+    await shop.locator('[data-page=orders]').click();
+    const row=shop.locator('.order-summary').filter({hasText:ref});
+    await row.click();
+    const booked=await plan();
+    expect(booked.ok(),await booked.text()).toBeTruthy();
+    const route=(await booked.json()).id;
+    const courier=await browser.newPage();
+    try{
+      await courier.goto(process.env.LENDEN_UI_URL!);
+      await courier.getByRole('button',{name:'Switch to English'}).click();
+      await courier.getByRole('button',{name:'Driver login'}).click();
+      await courier.locator('#auth-phone').fill('01700000001');
+      await courier.locator('#auth-password').fill(password);
+      await courier.getByRole('button',{name:'Sign In as Driver'}).click();
+      await expect(courier.locator('.pulse strong')).toHaveText(['1','0','1']);
+      if(await courier.getByLabel('My routes').count())await courier.getByLabel('My routes').selectOption(String(route));
+      const stop=courier.locator('#drop-'+order.id);
+      await stop.locator('.order-link').first().click();
+      await expect(courier.locator('.order-sheet').getByText('Ordered products')).toHaveCount(1);
+      await courier.keyboard.press('Escape');
+      await courier.context().grantPermissions(['geolocation']);
+      await courier.context().setGeolocation({latitude:23.78,longitude:90.4});
+      await stop.getByText('Mark On Route',{exact:true}).click();
+      await courier.getByRole('button',{name:'Share location with supplier'}).click();
+      const currentDriver=async()=>(await (await request.get('/api/supplier/delivery-plans/suggestions',{headers:supplierHeaders})).json()).drivers.find((d:any)=>d.id===driver.id);
+      await expect.poll(async()=>(await currentDriver()).active?.position?.lat).toBe(23.78);
+      for(const action of ['Mark Arrived','Record Proof & Complete Delivery'])await stop.getByText(action,{exact:true}).click();
+      await stop.getByPlaceholder('Person who received the delivery').fill('Shop owner');
+      await shop.getByRole('button',{name:'Generate delivery code'}).click({timeout:15000});
+      const otp=await shop.locator('.handoff [role=status]').innerText();
+      await stop.getByLabel('Delivery code from retailer').fill(otp);
+      await stop.getByText('Complete & Save Proof').click();
+      await expect(courier.locator('.pulse strong')).toHaveText(['1','1','0']);
+      expect((await currentDriver()).booked).not.toContain(date);
+      await shop.getByRole('button',{name:'Confirm delivery & add stock'}).click({timeout:15000});
+      await expect(shop.locator('.order-sheet')).toContainText('INV-');
+      const confirm=async(p:typeof page)=>{
+        const btn=p.locator('.order-sheet #cash-record button.confirm');
+        await expect(btn).toBeVisible({timeout:16000});
+        await btn.click();
+        await expect(btn).toHaveCount(0);
+      };
+      await confirm(shop);
+      await page.locator('[data-page=invoices]').click();
+      const pending=page.locator('.cash-desk .j-row').filter({hasText:ref});
+      await expect(pending).toContainText('Retailer reported payment');
+      await stop.getByText('Order details & cash').click();
+      await confirm(courier);
+      await expect(shop.locator('.complete-guide')).toBeVisible({timeout:16000});
+      await shop.getByRole('button',{name:'View invoice'}).click();
+      await expect(shop.locator('#current-invoice')).toBeInViewport();
+      await pending.locator('button').click();
+      await confirm(page);
+      await expect(page.locator('.complete-guide')).toBeVisible();
+    }finally{await courier.close()}
+  }finally{await shop.close()}
 });

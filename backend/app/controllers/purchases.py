@@ -125,14 +125,19 @@ def driver_details(order_id: PathID, session: Database, credentials: Credentials
 
 class Amount(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    partial: bool = False
     amount: Decimal = Field(ge=0,max_digits=16,decimal_places=2)
 
 
-def cash_update(session,order,role,actor_id,amount):
+def cash_update(session,order,role,actor_id,amount,partial=False):
     if order.payment_method not in ("cod","advance_cod") or order.delivery_stage not in ("arrived","delivered_in_inspection"):
         raise HTTPException(409,"Cash can only be recorded at delivery for cash orders.")
     state = dict(order.cash)
-    due = summary(session,order)["cash_due"]
+    if role=="supplier" and state.get("matched") and amount!=Decimal(state["driver"]):
+        raise HTTPException(409,"The handover amount must match the confirmed collection.")
+    due = Decimal(state["driver"]) if state.get("matched") else summary(session,order)["cash_due"]
+    if due is None:
+        raise HTTPException(409,"Order is closed.")
     if role in state:
         if Decimal(state[role])!=amount:
             raise HTTPException(409,"Already recorded. Request a review for changes.")
@@ -141,12 +146,22 @@ def cash_update(session,order,role,actor_id,amount):
         raise HTTPException(409,"Wait for the driver, retailer and delivery confirmation.")
     now = datetime.now(timezone.utc).isoformat()
     state.update({role:str(amount),role+"_at":now,role+"_id":actor_id})
-    state["review"] = any(Decimal(state[k])!=due for k in ("driver","retailer","supplier") if k in state)
+    if partial and 0 < amount < due and role!="supplier":
+        state[role+"_partial"]=True
+    counts = [Decimal(state[k]) for k in ("driver","retailer","supplier") if k in state]
+    state["review"] = len(set(counts))>1 or any(
+        Decimal(state[k])!=due and not state.get(k+"_partial") for k in ("driver","retailer","supplier") if k in state)
     if not state["review"] and "driver" in state and "retailer" in state:
         state.update(matched=True,matched_at=state.get("matched_at",now))
         if role=="supplier":
             state["settled"]=True
     order.cash=state
+    from app.services.activity import notify
+    for target in (order.supplier_id, order.retailer_id):
+        notify(session,target,"payments","invoices",
+               "Cash discrepancy" if state["review"] else "Supplier received cash" if state.get("settled")
+               else "Cash confirmed" if state.get("matched") else "Cash reported",
+               f"ORD-{order.id:05d} · ৳{amount}",order_id=order.id)
     if state.get("matched") and not state["review"]:
         release(session,order,session.scalar(select(Invoice).filter_by(supplier_order_id=order.id)))
     session.commit()
@@ -156,13 +171,13 @@ def cash_update(session,order,role,actor_id,amount):
 @router.post("/driver/orders/{order_id}/cash")
 def collect(order_id: PathID, session: Database, credentials: Credentials, data: Amount):
     plan,_,order=driver_order(session,credentials,order_id)
-    return cash_update(session,order,"driver",plan.driver_id or plan.completed_driver_id,data.amount)
+    return cash_update(session,order,"driver",plan.driver_id or plan.completed_driver_id,data.amount,data.partial)
 
 
 @router.post("/orders/{order_id}/cash")
 def acknowledge(order_id: PathID, session: Database, actor: Trader, data: Amount):
     order=owned_order(session,actor,order_id,lock=True)
-    return cash_update(session,order,actor.role,session.info.get("actor_id",actor.id),data.amount)
+    return cash_update(session,order,actor.role,session.info.get("actor_id",actor.id),data.amount,data.partial)
 
 
 @router.get("/admin/cash-reviews")
@@ -202,8 +217,18 @@ def advance_documents(session: Database, actor: Trader):
                PaymentRecord.retailer_id == Order.retailer_id, PaymentRecord.supplier_id == Order.supplier_id,
                PaymentRecord.confirmation_status.in_(("test_confirmed", "verified")))
         .order_by(PaymentRecord.id.desc()))
-    return [dict(order.advance_document or advance_invoice(order, payment), final=final,
-                 cancelled=order.status in ("cancelled", "rejected")) for order, payment, final in records]
+    results=[]
+    for order,payment,final in records:
+        doc=dict(order.advance_document or advance_invoice(order,payment),final=final,
+                 cancelled=order.status in ("cancelled","rejected"))
+        if any("original" not in row for row in doc["lines"]):
+            for row in doc["lines"]:
+                matches=[p for item in order.items for p in (item,item.replacement)
+                    if p and p.product_name==row["name"] and str(p.unit_price)==row["price"] and p.pack_label==row["pack"]]
+                if len(matches)==1:
+                    row.update(original=str(matches[0].list_price),offer=matches[0].offer_label)
+        results.append(doc)
+    return results
 
 
 @router.post("/retailer/orders/{order_id}/cash-advance")

@@ -125,6 +125,16 @@ def update_stock(product_id: PathID, data: StockUpdate, session: Database, suppl
     return product
 
 
+def fixed_terms(product, values):
+    from decimal import Decimal, ROUND_HALF_UP
+    price = values.get("fixed_price")
+    if price is not None:
+        if price >= product.price_per_pack:
+            raise HTTPException(422,"Offer price must be below the original pack price.")
+        percent=(1-price/product.price_per_pack)*100
+        values["percent_off"]=max(Decimal(".01"),percent.quantize(Decimal(".01"),rounding=ROUND_HALF_UP))
+
+
 @router.post("/products/{product_id}/promotions", response_model=OfferManageView, status_code=201)
 def create_promotion(product_id: PathID, data: PromotionFields, session: Database, supplier: Supplier):
     if session.info.get("staff_pricing") is False:
@@ -137,6 +147,7 @@ def create_promotion(product_id: PathID, data: PromotionFields, session: Databas
         raise HTTPException(422, "The offer must end after it starts.")
     values = data.model_dump()
     values["starts_at"] = max(data.starts_at or now, now)
+    fixed_terms(product,values)
     offer = Offer(product_id=product.id, **values)
     session.add(offer)
     save(session, "Promotion code already exists for this product")
@@ -161,6 +172,7 @@ def update_promotion(
         raise HTTPException(422, "Promotion expiry must be in the future")
     now = datetime.now(timezone.utc)
     values = data.model_dump(exclude_unset=True)
+    fixed_terms(product,values)
     start = values.get("starts_at", offer.starts_at)
     if not offer.target_areas and data.target_areas and (not offer.starts_at or offer.starts_at <= now):
         raise HTTPException(409, "Create a new area offer to keep this promotion's order history separate.")

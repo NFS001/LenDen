@@ -95,10 +95,11 @@ export function SupplierTab({ initialOrder, token, section, draftOnly = false }:
   });
   useEffect(() => {
     const initial = window.setTimeout(loadPage, 0);
-    const sync=()=>loadPage();
+    const sync=()=>{if(!document.hidden&&!document.querySelector('form[data-unsaved]'))loadPage()};
+    const timer=setInterval(sync,30000);
     window.addEventListener('section-read',sync);
     window.addEventListener('focus',sync);
-    return () => {clearTimeout(initial);window.removeEventListener('section-read',sync);window.removeEventListener('focus',sync)};
+    return () => {clearInterval(timer);clearTimeout(initial);window.removeEventListener('section-read',sync);window.removeEventListener('focus',sync)};
   }, [token, incoming, draftOnly]);
 
   useEffect(() => {

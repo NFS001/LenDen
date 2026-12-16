@@ -38,18 +38,19 @@ def visible_products():
 
 def active_offers(product, now, area):
     neighbourhood = canonical(area)
-    return [offer for offer in product.offers if offer.expires_at > now
+    return [offer for offer in product.offers if offer.expires_at > now and (offer.fixed_price is None or offer.fixed_price < product.price_per_pack)
             and (offer.starts_at is None or offer.starts_at <= now)
             and (not offer.target_areas or neighbourhood in offer.target_areas)]
 
 
 def price_snapshot(product, quantity, now, area):
     eligible = [offer for offer in active_offers(product, now, area) if quantity >= offer.minimum_packs]
-    # Choose the biggest discount. Use the first created offer to break ties.
-    offer = max(eligible, key=lambda item: (item.percent_off, -item.id), default=None)
-    unit_price = product.price_per_pack
-    if offer:
-        unit_price *= (100 - offer.percent_off) / 100
+    def price(item):
+        if item.fixed_price is not None:
+            return item.fixed_price
+        return product.price_per_pack * (100-item.percent_off)/100
+    offer=min(eligible,key=lambda item:(price(item),item.id),default=None)
+    unit_price=price(offer) if offer else product.price_per_pack
     return {
         "product_name": product.name,
         "pack_label": product.pack_label,
@@ -58,7 +59,8 @@ def price_snapshot(product, quantity, now, area):
         "campaign_id": offer.id if offer else None,
         "offer_code": offer.code if offer else None,
         "offer_label": offer.label if offer else None,
-        "offer_percent": offer.percent_off if offer else None,
+        "offer_percent": ((100*(1-unit_price/product.price_per_pack)).quantize(Decimal(".01"),rounding=ROUND_HALF_UP)
+                          if offer and offer.fixed_price is not None else offer.percent_off if offer else None),
     }
 
 

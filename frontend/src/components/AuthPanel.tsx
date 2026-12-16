@@ -1,3 +1,4 @@
+import {Recovery} from './Recovery';
 import { PasswordField } from './PasswordField';
 import { PhotoField } from './ProfilePhoto';
 import { encodePhoto } from './workspaceTools';
@@ -223,6 +224,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
               {loading ? t('Signing in...') : t('Sign in')}
             </button>
           </form>
+          <Recovery initial={email}/>
           <div className="auth-links">
             <button type="button" ref={registerLink} disabled={registrationMode === 'unavailable' || loading}
               onClick={() => switchMode('register')}>
@@ -236,7 +238,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
       )}
 
       {mode === 'register' && (
-        <form aria-describedby={error ? "auth-error" : undefined} onSubmit={handleRegister} className="registration-form grid grid-cols-2 gap-3">
+        <form aria-describedby={error ? "auth-error" : undefined} data-draft onSubmit={handleRegister} className="registration-form grid grid-cols-2 gap-3">
           {registrationMode === 'demo' && <p className="col-span-2">{t("Use non-sensitive documents for registration.")}</p>}
           <div className="col-span-2">
             <label htmlFor="auth-account_type" className="block text-xs font-medium text-slate-700 mb-1">{t("Account Type")}</label>
@@ -425,6 +427,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
             {loading ? t("Signing in...") : t("Sign In as Driver")}
           </button>
         </form>
+        <Recovery driver initial={driverPhone}/>
         <DriverRegistration/>
       </>}
     </div>

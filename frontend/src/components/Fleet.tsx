@@ -61,6 +61,8 @@ export function FleetPanel({token,fleet,orders,onUse,refresh,showRoutes}:{
   token:string; fleet:Fleet; orders:(Pin & {order_id:number;retailer_name:string})[]; onUse:(route:Suggestion,d:Driver)=>void;
   refresh:()=>void; showRoutes:boolean;
 }){
+  const [incidents,record]=useState<any[]>([]);
+  useEffect(()=>{let active=true;apiRequest('/supplier/driver-incidents',{token}).then(rows=>{if(active)record(rows)}).catch(()=>{});return ()=>{active=false}},[token]);
   const {t}=useLocale();
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -119,6 +121,7 @@ export function FleetPanel({token,fleet,orders,onUse,refresh,showRoutes}:{
       </div>}
       {error && <p role="alert">{t(error)}</p>}
       {fleet.drivers.map(d=><div key={d.id} className="fleet-person">
+        {incidents.filter(r=>r.driver===d.id).map(r=><p key={r.order} className="text-amber-900">{t('Verified driver incident')} · {r.order} · {r.reason}</p>)}
         <div><strong>{d.name}</strong> {d.sample && <small>{d.phone}</small>}
           {d.vehicle && <p>{t(d.vehicle)} · {d.plate} · {d.capacity} {t('packs')}</p>}
           {d.status==='approved'&&<p className="font-semibold text-emerald-900">{t(!d.available?'Off duty':d.expires<fleet.today?'Expired':d.active?'On delivery':d.booked.includes(fleet.today)?'Booked today':'Available today')}</p>}

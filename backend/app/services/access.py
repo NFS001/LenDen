@@ -33,7 +33,7 @@ def enforce(request, account):
         needed = "products"
     elif "/inventory" in path or "/receipt" in path:
         needed = "inventory"
-    elif any(s in path for s in ("/delivery", "/drivers", "/shop-entrance", "/confirm-delivery", "/routes")):
+    elif any(s in path for s in ("/delivery", "/driver-incidents", "/drivers", "/shop-entrance", "/confirm-delivery", "/routes")):
         needed = "delivery"
     elif "/staff" in path and path.startswith("/verification") and account.verified:
         raise HTTPException(403, "Only the business owner can manage staff.")

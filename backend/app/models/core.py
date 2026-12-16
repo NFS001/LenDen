@@ -16,6 +16,7 @@ PERCENT = Numeric(5, 2)
 
 class Business(Base):
     suspended: Mapped[bool] = mapped_column(server_default="false")
+    recovery: Mapped[dict | None] = mapped_column(JSON)
     session_version: Mapped[int] = mapped_column(server_default="0")
     permissions: Mapped[dict] = mapped_column(JSON, server_default="{}")
     preferences: Mapped[dict] = mapped_column(JSON, server_default="{}")
@@ -115,6 +116,7 @@ class Product(Base):
 
 
 class Offer(Base):
+    fixed_price: Mapped[Decimal | None] = mapped_column(MONEY)
     target_areas: Mapped[list[str]] = mapped_column(JSON, server_default="[]")
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __tablename__ = "offers"
@@ -151,6 +153,7 @@ class Order(Base):
     advance_percent: Mapped[int] = mapped_column(server_default="20")
     credit_days: Mapped[int] = mapped_column(server_default="14")
     payment_method: Mapped[str] = mapped_column(String(24), server_default="flex")
+    dispute_photos: Mapped[dict | None] = mapped_column(JSON, deferred=True)
     quantity_review: Mapped[dict | None] = mapped_column(JSON)
     delivery_challenge: Mapped[dict | None] = mapped_column(JSON)
     advance_document: Mapped[dict | None] = mapped_column(JSON)

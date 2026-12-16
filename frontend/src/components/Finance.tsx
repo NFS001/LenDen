@@ -1,3 +1,4 @@
+import {Journal} from './Journal';
 import {useLocale} from '../locale';
 import { PasswordField } from './PasswordField';
 import {openSummary} from './orderTools';
@@ -49,7 +50,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
         if(active)setIssues(pending);
       }
       if(business){
-        const [list,ledger,rep]=await Promise.all([allPages('/'+role+'/orders',token),allPages('/ledger',token),apiRequest('/account/standing',{token})]);
+        const [list,ledger,rep]=await Promise.all([initial?allPages('/'+role+'/orders',token):Promise.resolve([]),allPages('/ledger',token),apiRequest('/account/standing',{token})]);
         if(active){setOrders(list);setEntries(ledger);setRating(rep)}
       }else if(agent){
         const assigned=await allPages('/agent/inspections',token);
@@ -61,7 +62,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
     }
     load().catch(e=>{if(active)error(e.message)});
     return ()=>{active=false};
-  },[token,role,version,business,admin,agent]);
+  },[token,role,version,business,admin,agent,initial]);
   function choose(value:string){select(value);error('');setMessage('')}
   async function send(path:string,body:Data,ok:string,method='POST'){
     working(true);error('');setMessage('');
@@ -73,7 +74,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
   const selected=orders.find(o=>String(o.id)===id);
   const balance=entries.find(row=>String(row.order_id)===id);
   return <section className="finance desk">
-    <div className="desk-heading"><h2>{business?t('Credit ledger'):t('Delivery inspections')}</h2>
+    <div className="desk-heading"><h2>{business?t('Business ledger'):t('Delivery inspections')}</h2>
       <button onClick={()=>refresh(v=>v+1)}>{t('Refresh')}</button></div>
     {business && <div className="fin-summary">
       <div>{t('Outstanding')}<strong>{money(entries.reduce((a,r)=>a+Number(r.outstanding),0))}</strong></div>
@@ -96,14 +97,20 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
         <label>{t('Name')}<input name="name" required/></label><label>{t('Email')}<input type="email" name="email" required/></label>
         <PasswordField label={t('Password')} autoComplete="new-password" name="password" minLength={12} required/>
         <button disabled={busy}>{t('Create agent')}</button></form></details>}
-    <div className="fin-panel"><h3>{business?t('Order details'):t('Inspect an order')}</h3>
-      {business && <p>{t('Select an order to pay, confirm delivery or request a correction.')}</p>}
-      {admin?<form onSubmit={e=>{e.preventDefault();choose(String(new FormData(e.currentTarget).get('order')))}}><label>{t('Order ID')}<input type="number" name="order" min={1} required/></label><button>{t('Open order')}</button></form>:
+    {business&&<Journal key={version} token={token} retail={retail}/>}
+    {business&&rating&&retail&&<details className="journal-panel"><summary>{t('Credit health')} · {t(rating.flag)}</summary>
+      <p>{t('Late payments cost 5 to 25 points. A verified false claim costs 50. Five on-time invoices restore up to 10 points.')}</p>
+      <p>{t('For a correction, open the order and select Request a correction.')}</p>
+      {rating.history?.map((r:Data,i:number)=><div className="j-row" key={i}><span>{code(r.order)}</span><span>{t(r.invoice)} {r.days>0&&r.days+' '+t('days late')}</span><b>{r.points}</b></div>)}
+    </details>}
+    {(!business||id)&&<div className="fin-panel"><h3>{business?t('Order details'):t('Inspect an order')}</h3>
+
+      {business?null:admin?<form onSubmit={e=>{e.preventDefault();choose(String(new FormData(e.currentTarget).get('order')))}}><label>{t('Order ID')}<input type="number" name="order" min={1} required/></label><button>{t('Open order')}</button></form>:
         <select aria-label={t('Select order')} value={agent?id:''} onChange={e=>{const value=e.target.value;choose(value);if(value&&!agent)openSummary(value)}}>
           <option value="">{t('Select order')}</option>{orders.map(o=><option key={o.id} value={o.id}>{code(o.id)} {o.items?.map((r:Data)=>r.product_name).join(', ')} {o.status&&' · '+statuses(o.status)}</option>)}</select>}
       {balance && <p>{Number(balance.outstanding)>0?t('Balance due')+' '+money(balance.outstanding)+' · '+t('Due')+' '+new Date(balance.next_unpaid_deadline||balance.original_deadline).toLocaleDateString(locale,{timeZone:'Asia/Dhaka'}):t('Paid in full')}</p>}
       {id && <OrderPanel key={id+'-'+version} {...{token,role,demo,id,agents,selected,busy,send}}/>}
-    </div>
+    </div>}
     {err && <p role="alert">{err}</p>}{message && <p role="status">{message}</p>}
   </section>
 }

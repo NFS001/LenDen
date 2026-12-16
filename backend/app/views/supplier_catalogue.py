@@ -58,6 +58,7 @@ class PromotionFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: Annotated[str, label(64)]
     label: Annotated[str, label(100)]
+    fixed_price: Decimal | None = Field(default=None,ge=0,max_digits=16,decimal_places=2)
     percent_off: Annotated[Decimal, Field(gt=0, le=100, max_digits=5, decimal_places=2)]
     minimum_packs: Positive
     expires_at: AwareDatetime
@@ -70,6 +71,7 @@ class OfferManageView(BaseModel):
     id: int
     code: str
     label: str
+    fixed_price: Decimal | None = None
     percent_off: Decimal
     minimum_packs: int
     expires_at: datetime

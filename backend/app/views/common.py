@@ -40,6 +40,7 @@ class OfferView(FromDatabase):
     target_areas: list[str]
     code: str
     label: str
+    fixed_price: Decimal | None = None
     percent_off: Decimal
     minimum_packs: int
     expires_at: datetime

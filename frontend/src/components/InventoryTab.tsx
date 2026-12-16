@@ -76,7 +76,7 @@ export function InventoryTab({ focus, token }: Props) {
     setNotice(null);
     try {
       const res = await apiRequest('/inventory/items/' + id + '/' + kind, {
-        method:'POST', token, body:JSON.stringify({quantity:qty})
+        method:'POST', token, body:JSON.stringify({quantity:qty,unit_price:kind==='sales'?(document.getElementById('price-'+id) as HTMLInputElement)?.value||undefined:undefined})
       });
       setQtyByItem(prev=>{ const next = {...prev}; delete next[id]; return next; });
       setNotice({id, text:t(kind === 'sales' ? 'Sold {} {}' : 'Damaged {} {}', qty, t(unitLabel(item.unit))) +
@@ -203,13 +203,14 @@ export function InventoryTab({ focus, token }: Props) {
                   setBusyItem(a.item_id);
                   try{
                     await apiRequest('/inventory/items/'+a.item_id+'/external-purchases',{method:'POST',token,
-                      body:JSON.stringify({quantity:Number(new FormData(e.currentTarget).get('qty'))})});
+                      body:JSON.stringify({quantity:Number(new FormData(e.currentTarget).get('qty')),unit_price:new FormData(e.currentTarget).get('price')||undefined})});
                     await loadInventory();
                   }catch(error:any){setErr(error.message)}finally{setBusyItem(null)}
                 }}>
                 <strong>{productName}</strong>
                 <p>{t('Sold')} {Number(a.sales_units)} · {t('On hand')} {Number(a.stock_units)} {t(unitLabel(a.unit))}</p>
                 <p>{t('Suggested for 7 days')} · <b>{Number(a.suggested_units)} {t(unitLabel(a.unit))}</b></p>
+                <label>{t('Unit cost (optional)')} <input type="number" min="0" step=".01" name="price" className="w-24 border rounded p-2"/></label>
                 <label>{t('Quantity received')} <input key={a.suggested_units} required name="qty" className="w-24 border rounded p-2"
                   type="number" step={a.unit==='piece'?1:.001} min={a.unit==='piece'?1:.001} defaultValue={Number(a.suggested_units)}/></label>
                 <button className="rounded-lg bg-emerald-900 text-white p-2" disabled={busyItem!==null}>{t('Add to stock')}</button>
@@ -316,8 +317,9 @@ export function InventoryTab({ focus, token }: Props) {
                 target?.focus();target?.scrollIntoView({block:'center'});
               }}>{t(alert.local?'Add stock':'Reorder')} →</button>}
             </div>
-            <StockAmount amount={amount} unit={it.unit} label={t('Quantity')+' · '+it.displayName}
+            <div><StockAmount amount={amount} unit={it.unit} label={t('Quantity')+' · '+it.displayName}
               onChange={value=>{setQtyByItem(prev=>({...prev,[id]:value})); setNotice(null);}}/>
+              <input className="stock-price" id={'price-'+id} type="number" step=".01" min="0" aria-label={t('Sale price per unit')+' '+it.displayName} placeholder={t('Sale price per unit')}/></div>
             <div className="stock-buttons">
               <button className="stock-primary" disabled={disabled} onClick={()=>recordMovement(it,amount,'sales')}>{t('Sell')}</button>
               <button disabled={disabled} onClick={()=>recordMovement(it,amount,'damage')}>{t('Damage')}</button>

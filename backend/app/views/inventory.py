@@ -15,6 +15,7 @@ Amount = Annotated[Decimal, Field(gt=0, le=2147483647, max_digits=13, decimal_pl
 
 
 class StoreItemInput(BaseModel):
+    unit_price: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     unit: StockUnit = "piece"
     name: Annotated[str, label(140)]
     brand: Annotated[str, label(100)] | None = None
@@ -36,6 +37,7 @@ class StockItemView(BaseModel):
 
 
 class SaleRequest(BaseModel):
+    unit_price: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     quantity: Amount
 
 
@@ -47,6 +49,7 @@ class SaleReceipt(BaseModel):
 
 
 class PurchaseReceiptRequest(BaseModel):
+    unit_price: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     quantity: Amount
 
 

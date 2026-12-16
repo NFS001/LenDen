@@ -76,7 +76,7 @@ def advance_invoice(order, payment):
                                 item.replacement.status == "approved" else 0)]:
             if count:
                 lines.append(dict(name=product.product_name, packs=count, pack=product.pack_label,
-                                  price=str(product.unit_price)))
+                                  original=str(product.list_price),offer=product.offer_label,price=str(product.unit_price)))
     total = view.requested_total if order.status == "pending" else view.confirmed_total
     return dict(number=f"ADV-{payment.id:06d}", order_id=order.id, at=payment.confirmed_at.isoformat(),
                 supplier=view.supplier_name, shop=view.retailer_name, channel=payment.channel,
@@ -108,6 +108,8 @@ def summary(session, order):
         if phase == "balance" and order.payment_method not in ("advance_credit","credit"):
             phase = None
     cash_paid = Decimal(order.cash["retailer"]) if order.cash.get("matched") else Decimal(0)
+    if ready and order.cash.get("matched") and due > cash_paid and not order.cash.get("review") and not closed:
+        phase = "balance"
     return dict(method=order.payment_method, cash_request=order.cash_request, cash=order.cash, target=target, paid=paid, cash_paid=cash_paid,
                 cash_due=due if order.payment_method in ("cod","advance_cod") and not closed else None,
                 simulation=True, order_id=order.id, phase=phase,

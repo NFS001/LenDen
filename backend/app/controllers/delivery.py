@@ -118,7 +118,14 @@ def routes(session: Database, credentials: Credentials, response: Response):
         Order.id.in_(ids), Order.delivery_stage == "delivered_in_inspection"
     ))) if ids else set()
     response.headers["Cache-Control"] = "no-store"
-    return [dict(id=p.id, date=p.delivery_date, area=p.area, unread=p.seen_at is None,
+    cash={o.id:("Cash discrepancy" if o.cash.get("review") else
+                "Record cash collection" if "driver" not in o.cash else
+                "Awaiting supplier handover" if o.cash.get("matched") else "Waiting for retailer confirmation")
+          for o in session.scalars(select(Order).where(Order.id.in_(ids),
+            Order.payment_method.in_(["cod","advance_cod"]),Order.delivery_stage.in_(["arrived","delivered_in_inspection"])))
+          if not o.cash.get("settled")}
+    return [dict(cash=[dict(order=s.order_id,label=cash[s.order_id]) for s in p.stops if s.order_id in cash],
+                 id=p.id, date=p.delivery_date, area=p.area, unread=p.seen_at is None,
                  assigned_at=p.assigned_at, count=len(p.stops),
                  completed=sum(stop.order_id in delivered for stop in p.stops)) for p in rows]
 
@@ -147,7 +154,7 @@ def assigned_deliveries(session: Database, credentials: Credentials, plan_id: Pa
         retailer = session.get(Business, order.retailer_id) if order else None
         proof = session.get(DeliveryProof, stop.order_id)
         cash_to_collect = None
-        if order and order.payment_method in ("cod", "advance_cod") and not proof and "driver" not in (order.cash or {}):
+        if order and order.payment_method in ("cod", "advance_cod") and "driver" not in (order.cash or {}):
             from app.controllers.demo_payments import summary
             due = summary(session, order)["cash_due"]
             if due is not None:
@@ -292,7 +299,7 @@ def verify_delivery_code(session, order, driver, code):
         order.delivery_challenge = challenge
         session.commit()
         raise HTTPException(422, "Incorrect delivery code.")
-    order.delivery_challenge = None
+    order.delivery_challenge = {"verified":True}
 
 
 @router.put("/driver/orders/{order_id}/delivery/proof", response_model=DeliveryView)

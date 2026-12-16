@@ -42,6 +42,9 @@ export async function downloadBill(row:any,bn:boolean){
     draw(bn&&row.products[i.product_id]?.bn||i.product_name,76,31,false,495);
     draw(Number(i.received_units).toLocaleString(locale),680,29,true);
     draw(amount(i.unit_pack_price),915,29,true,218);draw(amount(i.line_total),1164,29,true,230);
+    if(Number(i.list_pack_price)>Number(i.unit_pack_price)){
+      y+=34;draw(label('Original','মূল দাম')+' '+amount(i.list_pack_price)+' → '+amount(i.unit_pack_price)+'   '+label('Discount','ছাড়')+' −'+amount(i.discount_amount),76,24,false,1050);
+    }
     y+=40;draw(advance?i.pack_label:i.pack_label+' · '+Number(i.pack_size).toLocaleString(locale)+' '+label('units per pack','একক প্রতি প্যাক'),76,24,false,700);y+=28;
   }
   if(y>1000){await flush();header()}
@@ -54,7 +57,9 @@ export async function downloadBill(row:any,bn:boolean){
   ]:[[label('Gross','মোট দাম'),bill.gross_amount],[label('Discount','ছাড়'),bill.discount_amount],
     [label('Returns','ফেরত'),bill.adjustment_total],[label('Corrections','সংশোধন'),bill.quantity_correction_total],
     [label('Invoice total','চালান মূল্য'),bill.net_total],[label('Refunded','ফেরত দেওয়া হয়েছে'),refund],[label('Net paid','নিট পরিশোধ'),paid-refund],[label('Balance due','বকেয়া'),row.balance.outstanding]]){
-    y+=60;draw(title,76,32);draw(amount(value),1164,32,true)
+    if(!Number(value)&&![label('Balance due','বকেয়া'),label('Invoice total','চালান মূল্য')].includes(title))continue;
+    if(y>1490){await flush();header()}
+    y+=60;draw(title,76,32);draw((title===label('Discount','ছাড়')?'−':'')+amount(value),1164,32,true)
   }
   await flush();document.fonts.delete(face);
   const url=URL.createObjectURL(new Blob([new Uint8Array(await pdf.save())],{type:'application/pdf'}));
@@ -69,6 +74,6 @@ export function downloadAdvance(doc:any,bn:boolean){
     invoice:{invoice_number:doc.number, supplier_name:doc.supplier, retailer_name:doc.shop,
       issued_at:doc.at, paid_amount:doc.paid, net_total:doc.total,
       items:doc.lines.map((line:any)=>({product_name:line.name,received_units:line.packs,pack_label:line.pack,
-        unit_pack_price:line.price,line_total:Number(line.price)*line.packs}))}
+        list_pack_price:line.original,discount_amount:(Number(line.original)-Number(line.price))*line.packs,unit_pack_price:line.price,line_total:Number(line.price)*line.packs}))}
   },bn);
 }

@@ -61,7 +61,11 @@ def save_inventory_receipt(line_id, data, session, retailer, order):
         session.execute(insert(StockBalance).values(**keys, quantity=0, unit=product.unit).on_conflict_do_nothing(
             index_elements=["store_id", "sku_id"]))
         balance = session.scalar(select(StockBalance).filter_by(**keys).with_for_update())
-        movement(session, balance, data.units, "purchase_received")
+        line = session.get(OrderItem,line_id)
+        pricing = line if line.product_id==product.id else line.replacement
+        move = movement(session, balance, data.units, "purchase_received")
+        if pricing:
+            move.unit_cost = pricing.unit_price / allocation.units_per_pack
         receipt = DeliveryReceipt(line_id=line_id, product_id=product.id, item_id=balance.item_id,
                                   units=data.units, pack_size=allocation.units_per_pack)
         session.add(receipt)

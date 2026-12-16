@@ -48,7 +48,7 @@ def test_heatmap_aggregates_only_negative_sales_and_unknown_fallback(demo):
         ra.area = None
         rb.area = "   "
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone(timedelta(hours=6)))
         yesterday = now - timedelta(days=1)
         old = now - timedelta(days=15)
 

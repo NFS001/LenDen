@@ -555,3 +555,30 @@ The additive store_brand_0020 change on lenden-vercel / lenden_web preserved 1,4
 The attached document concerns Feature 12. Keep counterparty access limits, price snapshots, pack-based counts, evidence review, auditable reversals, single-use credits, Dhaka date cutoffs and 14 days as the default. Supplier terms may vary. The current handoff uses a retailer code and confirmation for ordinary deliveries. Independent inspection remains a dispute path. Advance records do not create a second debt. The prototype projects confirmed cash and test payments separately from the verified ledger.
 
 The document's lifetime reputation calculation is distinct from the profile's credit rating. The profile uses a 180-day invoice window. Late days 1–3, 4–7, 8–14 and 15+ cost 5, 10, 15 and 25 points respectively. Five consecutive on-time settlements restore up to 10, capped at 100. Credit pauses below 40 or over 14 days overdue. Serious verified disputes are counted separately by order, including independently witnessed refusals. Use a fixed 50-point deduction, not a percentage of the current score.
+
+
+## 2026-12-17 — Business ledger, handover and recovery
+
+This entry supersedes the 16 December directions for manual driver questions and credit-ledger navigation. The implementation covers the 22-phase work plan.
+
+### Cash collection and receipt
+
+A retailer's recorded amount, a driver's recorded collection and cash reaching the supplier are three different events. The database review before migration found three retailer entries without a corresponding driver entry. Preserve these as pending. Do not manufacture a collection or close an unpaid balance. The supplier can see either party's report from Invoices & payments and Business ledger. The driver's cross-route queue keeps completed deliveries visible until settlement.
+
+When driver and shop amounts agree, deduct the collection from customer debt. Keep the cash in transit until the supplier confirms handover. Partial payment requires both parties to identify the partial collection. Offer the remaining balance online after confirmed delivery. Route conflicting amounts to admin review with the previous statements retained. Supplier acknowledgement requires the matched amount and issued invoice. COD never enters online custody.
+
+An ordinary receipt after driver proof uses the existing atomic inspection, inventory and invoice routine. Show products and counts before Confirm delivery & add stock. Report discrepancies for review before full receipt. Independent inspection handles partial counts, existing conflicts and restricted credit. Existing receipts prevent duplicate increases. After completion, View invoice moves to that order's document.
+
+### Prices, business accounts and credit
+
+Keep pack price, promotion, discount and net price on each original or replacement order line. Fixed-price campaigns and percentage campaigns respect pack minimums, dates and areas. Use the lowest eligible price. Reconstruct missing advance display fields only from a unique matching snapshot. Preserve the original advance record in history. A final invoice carries the remaining debt. Never bill an advance twice. Omit zero-value adjustments from the concise invoice.
+
+Business ledger reports performance, inventory estimates, supplier or shop balances, recorded funds, discounts, returns and exceptions. Date filters mean Dhaka calendar days. Snapshot cards show current balances even with a filtered transaction history. CSV covers the filtered list and running net movement. This is a business statement, not a bank statement. An invoiced sale and a payment represent different things. Pending supplier receipts appear separately. Local stock sales assume payment at the till. Outside purchases with a recorded price assume immediate payment. Opening quantities have no cash flow. Profit uses known unit prices and latest known cost. Historical movements without prices stay unpriced.
+
+For a structured shortage use the original allocation, fulfilled product, order price, proof, driver, route, timeline and optional retailer/supplier photos. New OTP-confirmed handoffs retain only a verification marker. Existing records without that marker remain unlabelled. Supplier can escalate directly after proof with a reason. The previous driver statement API remains compatible with existing requests. Disputed value is excluded from overdue calculations while the complaint is open or escalated. No automatic write-off. An admin can uphold, dismiss, record driver fault, confirm a false claim or reverse a verified penalty. A confirmed false claim costs 50 points once per order. The administrator must check independent evidence. The OTP alone proves handover, never quantity. Driver incidents do not lower shop credit. Refunds and adjustments still require the corresponding return or correction action.
+
+### Recovery and operations
+
+Account and driver recovery keys are single-use. A new key supersedes the last. Only a keyed digest is stored. Codes expire in ten minutes with five attempts and a 60-second resend delay. Reset increments session_version. Configured HTTPS relays receive a bearer-authenticated POST containing to, code and expires_in. RECOVERY_EMAIL_URL, RECOVERY_SMS_URL and RECOVERY_TOKEN must be provided privately by the operator. Without a relay, recovery requires a previously saved key. The UI cannot send SMS or email by itself.
+
+The additive migrations accounts_0023 and pricing_0024 preserve existing records. All cash and provider actions retain the existing prototype boundaries. No live payout integration was introduced. Event refresh and visible-tab polling keep financial and delivery views current. Draft protection covers major forms and the order sheet. English/Bangla labels, focus visibility, reduced motion and compact screens are part of the regression pass.

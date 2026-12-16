@@ -100,7 +100,14 @@ def financials(session, invoice, at=None):
         if matured > total_credits and first_unpaid is None:
             first_unpaid = boundary
     outstanding = max(ZERO, money(invoice.net_total - invoice.paid_amount))
-    overdue = min(outstanding, max(ZERO, matured - total_credits))
+    order = session.get(Order,invoice.supplier_order_id)
+    review = order.quantity_review or {}
+    hold = ZERO
+    if review.get("amount") and session.scalar(select(Complaint.complaint_id).where(
+            Complaint.complaint_id==review["case"],Complaint.status.in_(["open","escalated"]))):
+        hold = min(outstanding,Decimal(review["amount"]))
+        disputed += hold
+    overdue = min(max(ZERO,outstanding-hold), max(ZERO, matured - total_credits))
     return {
         "invoice_id": invoice.id,
         "invoice_number": invoice.invoice_number,
@@ -117,11 +124,12 @@ def financials(session, invoice, at=None):
         "overdue_amount": overdue,
         "disputed_amount": disputed,
         "credit_due": max(ZERO, invoice.paid_amount - invoice.net_total),
-        "historical_late": late,
+        "historical_late": late and (not hold or overdue>0),
+        "active_hold":hold,
         "overdue_days": (
             at.astimezone(policy.DHAKA).date() - first_unpaid.astimezone(policy.DHAKA).date()
         ).days
-        if first_unpaid
+        if first_unpaid and overdue
         else 0,
         "status": "overdue" if overdue else invoice.status,
         "inspection_verified": eligible,

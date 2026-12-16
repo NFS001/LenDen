@@ -15,7 +15,7 @@ FIELDS = {
     "StockMovement": "item_id quantity_change movement_type",
     "StockBalance": "quantity",
     "Product": "price_per_pack retail_price available_packs active",
-    "Offer": "product_id percent_off minimum_packs target_areas starts_at expires_at",
+    "Offer": "product_id fixed_price percent_off minimum_packs target_areas starts_at expires_at",
     "Order": "status delivery_stage cash",
     "OrderItem": "order_id product_id quantity unit_price confirmed_packs",
     "OrderHistory": "order_id event status",
@@ -151,6 +151,8 @@ def dispatch(db, obj, kind, new, changes):
 
 
 def safe(field,value):
+    if field in ("recovery","dispute_photos"):
+        return "[private]"
     if field=="cash":
         return {k:v for k,v in (value or {}).items() if k in ("retailer","supplier","driver","matched","review")}
     return value

@@ -3,8 +3,8 @@ import {apiRequest} from '../api';
 import {localDate,growth} from './salesDates';
 import {useLocale} from '../locale';
 
-type Offer={id:number;code:string;label:string;percent_off:string;minimum_packs:number;target_areas:string[];starts_at:string|null;expires_at:string};
-export type CampaignProduct={id:number;name:string;category:string;brand_id:number;offers:Offer[]};
+type Offer={fixed_price?:string|null;id:number;code:string;label:string;percent_off:string;minimum_packs:number;target_areas:string[];starts_at:string|null;expires_at:string};
+export type CampaignProduct={price_per_pack?:number|string;id:number;name:string;category:string;brand_id:number;offers:Offer[]};
 type Props={products:CampaignProduct[];token:string;initial?:string;area?:string;refresh:()=>Promise<void>};
 const status=(o:Offer)=>Date.parse(o.expires_at)<=Date.now()?'Ended':o.starts_at&&Date.parse(o.starts_at)>Date.now()?'Scheduled':'Active';
 const format=(s:string)=>new Date(s).toLocaleDateString('en-GB',{timeZone:'Asia/Dhaka',day:'numeric',month:'short',year:'numeric'});
@@ -21,7 +21,8 @@ export function OfferForm({products,token,initial,area,refresh}:Props){
   const [notice,say]=useState('');
   const [revision,reset]=useState(0);
   const product=products.find(p=>String(p.id)===id);
-  const percent=Number(draft.discount)||0;
+  const [fixed,setFixed]=useState('');
+  const percent=fixed&&Number(product?.price_per_pack)>0?Math.max(.01,Number((100*(1-Number(fixed)/Number(product?.price_per_pack))).toFixed(2))):Number(draft.discount)||0;
   const where=targets.length===1?targets[0]:targets.length?'Selected areas':'All areas';
   const short=(s:string)=>s.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16);
   const region=targets.length===1?short(where):targets.length?'LOCAL':'ALL';
@@ -46,6 +47,7 @@ export function OfferForm({products,token,initial,area,refresh}:Props){
     apiRequest('/locations/neighbourhoods').then(data=>setChoices(Object.keys(data))).catch(e=>fail(e.message));
   },[]);
   function start(o?:Offer){
+    setFixed(o?.fixed_price??'');
     setDraft({code:o?.code,title:o?.label,discount:String(o?.percent_off??10),packs:String(o?.minimum_packs??4),variant:0});
     edit(o);setTargets(o?.target_areas|| (area?[area]:[]));fail('');say('');reset(n=>n+1);
   }
@@ -66,18 +68,18 @@ export function OfferForm({products,token,initial,area,refresh}:Props){
     if(targets.some(a=>!choices.includes(a))){fail('Choose a supported neighbourhood or all areas.');return}
     const unchangedStart=editing?.starts_at && localDate(0,Date.parse(editing.starts_at))===begin;
     const fields=locked?{code:editing.code,label:editing.label,minimum_packs:editing.minimum_packs,percent_off:editing.percent_off}:{
-      code:form.get('code'),label:form.get('label'),minimum_packs:Number(form.get('packs')),percent_off:form.get('discount'),
+      code:form.get('code'),label:form.get('label'),minimum_packs:Number(form.get('packs')),percent_off:percent,fixed_price:fixed||null,
       starts_at:started?editing.starts_at:unchangedStart?editing.starts_at:begin+'T00:00:00+06:00'
     };
     void send(editing?'/'+editing.id:'',editing?'PUT':'POST',{...fields,target_areas:targets,
       expires_at:expiry+'T23:59:59.999+06:00'});
   }
-  return <form id="supplier-promo-form" className="campaign-form" onSubmit={submit}>
+  return <form data-draft id="supplier-promo-form" className="campaign-form" onSubmit={submit}>
     <label>Product<select required value={id} onChange={e=>{setId(e.target.value);if(editing)start();else {say('');fail('')}}}>
       <option value="">Select product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
     </select></label>
     {!area&&product?.offers.map(o=><div className="existing-offer" key={o.id}>
-      <span>{o.label} · {Number(o.percent_off)}% · {o.target_areas.join(', ')||'All areas'} · {status(o)}</span>
+      <span>{o.label} · {o.fixed_price!=null?'৳'+o.fixed_price:Number(o.percent_off)+'%'} · {o.target_areas.join(', ')||'All areas'} · {status(o)}</span>
       {!(o.target_areas.length && status(o)==='Ended')&&<>
       <button type="button" disabled={busy} onClick={()=>start(o)}>{t('Edit')}</button>
       <button type="button" disabled={busy} onClick={()=>{if(confirm(t('Remove this offer?')))void send('/'+o.id,'DELETE')}}>{o.target_areas.length&&status(o)==='Active'?'End offer':t('Remove')}</button></>}
@@ -92,7 +94,8 @@ export function OfferForm({products,token,initial,area,refresh}:Props){
         </div>
         {started&&!locked&&<p>Create a new promotion to target a different area.</p>}
         <div className="campaign-fields">
-          <label>Discount (%)<input required name="discount" type="number" min=".01" max="100" step=".01" value={draft.discount} onChange={e=>setDraft({...draft,discount:e.target.value})}/></label>
+          <label>{t('Fixed pack price (optional)')}<input value={fixed} type="number" min="0.01" step=".01" max={product?.price_per_pack?Number(product.price_per_pack)-.01:undefined} onChange={e=>setFixed(e.target.value)}/></label>
+          <label>{t('Discount')} (%)<input disabled={!!fixed} required name="discount" type="number" min=".01" max="100" step=".01" value={fixed?percent:draft.discount} onChange={e=>setDraft({...draft,discount:e.target.value})}/></label>
           <label>Minimum packs<input required name="packs" type="number" min="1" value={draft.packs} onChange={e=>setDraft({...draft,packs:e.target.value})}/></label>
         </div>
         <div className="offer-copy">

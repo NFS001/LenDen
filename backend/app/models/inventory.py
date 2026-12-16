@@ -54,6 +54,8 @@ class StockMovement(Base):
         ),
     )
 
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(14,2))
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14,4))
     movement_id: Mapped[int] = mapped_column(primary_key=True)
     actor_id: Mapped[int | None]
     actor_name: Mapped[str | None]
