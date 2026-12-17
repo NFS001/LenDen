@@ -13,6 +13,7 @@ class Shortage(BaseModel):
 
 
 class OpenComplaint(BaseModel):
+    photo: str | None = Field(default=None, min_length=1, max_length=700000)
     shortage: Shortage | None = None
     model_config = ConfigDict(extra="forbid")
 

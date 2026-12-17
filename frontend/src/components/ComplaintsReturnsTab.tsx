@@ -1,3 +1,5 @@
+import {ComplaintPhoto} from './ComplaintPhoto';
+import {reportImage} from './reportImage';
 import {CaseRow} from './CaseRow';
 import {caseLabel} from './caseLabel';
 import {QuantityReview} from './QuantityReview';
@@ -33,6 +35,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   const [compOrderId, setCompOrderId] = useState('');
   const [compLineId, setCompLineId] = useState('');
   const [adjusting,setAdjusting]=useState(false);
+  const [photoVersion,resetPhoto]=useState(0);
   const [missingLine,selectMissing]=useState('');
   const [compRemedy,setCompRemedy]=useState('');
   const [compDesc, setCompDesc] = useState('');
@@ -124,6 +127,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
         body.shortage={line_id,product_id,missing};body.order_line_id=String(line_id);
         body.description=t('Missing items')+' · '+missing+' · '+body.description;
       }else if (compLineId) body.order_line_id = compLineId;
+      body.photo=await reportImage(new FormData(e.currentTarget as HTMLFormElement).get('photo'));
       const res = await apiRequest<any>(`/orders/${compOrderId}/complaints`, {
         method: 'POST',
         token,
@@ -131,7 +135,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
       });
       setQuery('');setFilter('');selectComplaint(res);
       if(formRef.current) formRef.current.open=false;
-      setCompDesc('');setCompRemedy('');selectMissing('');
+      resetPhoto(v=>v+1);setCompDesc('');setCompRemedy('');selectMissing('');
       setCompLineId('');
       setMsg(t("Opened Complaint #{}.", res.complaint_id));
       await loadAll();
@@ -418,6 +422,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                 onChange={(e) => setCompDesc(e.target.value)}
                 className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
               />
+              <ComplaintPhoto key={compOrderId+':'+photoVersion} disabled={saving}/>
               <button disabled={saving} type="submit" className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold">
                 <Send size={13} />
                 {t("Submit Complaint")}

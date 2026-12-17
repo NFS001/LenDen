@@ -597,3 +597,7 @@ This is a presentation and navigation change. No migration, account reset, real 
 ## Payment reconciliation · 2026-12-17
 
 Account-facing invoices and ledger balances use the same calculation. Official verified payments stay separate from reconciled prototype receipts. Matched COD clears the shop's debt while driver handover controls the supplier's cash flow. Supplier-confirmed cash advances count immediately. Online funds stay held until confirmed receipt. Before delivery, remaining amounts on prepaid orders are shown separately from credit.
+
+## Complaint evidence · 2026-12-17
+
+Retailers own missing-item reports and complaint photos. Suppliers can review the report and photo, reply and escalate. Previously attached supplier photos retain their original attribution.

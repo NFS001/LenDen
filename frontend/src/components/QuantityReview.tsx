@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {reportImage} from './reportImage';
 import {money,code} from './orderTools';
 import {apiRequest} from '../api';
 import {useLocale} from '../locale';
@@ -22,6 +23,11 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
   if(!data)return <p role="status">{t('Loading…')}</p>;
   const supplier=role==='supplier',admin=role==='admin',matched=q.expected===q.proof&&(q.units==null||q.proof===q.units);
   return <div className="case-proof">
+    {q.name&&<strong>{t('Retailer reported missing units')} · {q.name} · {q.expected-q.received}</strong>}
+    {Object.entries(data.photos).map(([who,image])=><figure key={who}>
+      <figcaption className="font-semibold">{t(who==='retailer'?'Retailer’s photo':'Supplier’s photo')}</figcaption>
+      <img alt={t('Complaint photo')} className="max-h-96 max-w-full rounded-lg object-contain" src={'data:image/jpeg;base64,'+image}/>
+    </figure>)}
     <strong>{t('Delivery proof')}</strong>
     {data.route&&<p>{code(data.route,'DLV')} · {data.driver_name} {data.driver&&code(data.driver,'DRV')}</p>}
     {data.delivered_at&&<p>{new Date(data.delivered_at).toLocaleString(lang==='bn'?'bn-BD':'en-GB',{timeZone:'Asia/Dhaka'})}</p>}
@@ -29,17 +35,13 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
     {!!data.quantities.length&&<details><summary>{t('Recorded quantities')}</summary>
       {data.quantities.map((r:any)=><p key={r.line_id+'-'+r.product_id}>{data.products[r.product_id]} · {r.units} {t('units')}</p>)}</details>}
     {data.timeline.map((step:any,i:number)=><small key={i}>{i?'→ ':'✓ '}{t(step.status)} · {new Date(step.at).toLocaleDateString(lang==='bn'?'bn-BD':'en-GB')}</small>)}
-    {Object.entries(data.photos).map(([who,image])=><figure key={who}><figcaption>{t(who)}</figcaption>
-      <img alt={t('Complaint photo')} className="max-h-64" src={'data:image/jpeg;base64,'+image}/></figure>)}
-    {!admin&&status!=='resolved'&&!data.photos[role]&&<label>{t('Attach a photo')}<input type="file" disabled={busy} accept="image/jpeg,image/png" onChange={async e=>{
+    {role==='retailer'&&status!=='resolved'&&!data.photos.retailer&&<label>{t('Attach a photo')}<input type="file" disabled={busy} accept="image/jpeg,image/png" onChange={async e=>{
       const file=e.target.files?.[0];if(!file)return;
+      e.target.value='';
       setBusy(true);say('');
       try{
-        const image=await createImageBitmap(file);
-        const canvas=document.createElement('canvas'),scale=Math.min(1,900/Math.max(image.width,image.height));
-        canvas.width=image.width*scale;canvas.height=image.height*scale;
-        canvas.getContext('2d')?.drawImage(image,0,0,canvas.width,canvas.height);image.close();
-        await apiRequest(path+'/photo',{token,method:'POST',body:JSON.stringify({image:canvas.toDataURL('image/jpeg',.75).split(',')[1]})});
+        const image=await reportImage(file);
+        await apiRequest(path+'/photo',{token,method:'POST',body:JSON.stringify({image})});
         set(await apiRequest(path+'/quantity',{token}));
       }catch(err:any){say(t(err.message))}finally{setBusy(false)}
     }}/></label>}

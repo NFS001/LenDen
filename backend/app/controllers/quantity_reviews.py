@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.controllers.delivery import current_driver, Credentials
 from app.controllers.ledger import Verified
 from app.controllers.verification import Admin
-from app.core.auth import Database, Supplier
+from app.core.auth import Database, Retailer, Supplier
 from app.models.complaints import Complaint, ComplaintDecision
 from app.models.core import Order, OrderItem, StockAllocation, Product
 from app.models.delivery import DeliveryProof
@@ -72,14 +72,25 @@ class Photo(BaseModel):
 
 
 @router.post("/complaints/{cid}/photo")
-def attach(cid: PathID,data: Photo, session: Database,actor: Verified):
+def attach(cid: PathID, data: Photo, session: Database, actor: Retailer):
+    complaint, order, _ = load(session, cid, actor)
+    if complaint.status == "resolved":
+        raise HTTPException(403, "Cannot attach a photo.")
+    attach_retailer_photo(order, cid, data.image)
+    session.commit()
+    return {"saved": True}
+
+
+def attach_retailer_photo(order: Order, cid: int, image: str):
     import base64, io
     from PIL import Image, ImageOps
-    c,o,_=load(session,cid,actor)
-    if actor.role not in ("retailer","supplier") or c.status=="resolved":
-        raise HTTPException(403,"Cannot attach a photo.")
+
+    photos = dict(order.dispute_photos or {})
+    current = photos.get(str(cid), {})
+    if "retailer" in current:
+        raise HTTPException(409, "Photo already attached.")
     try:
-        with Image.open(io.BytesIO(base64.b64decode(data.image,validate=True)),formats=["JPEG","PNG"]) as img:
+        with Image.open(io.BytesIO(base64.b64decode(image,validate=True)),formats=["JPEG","PNG"]) as img:
             if img.width*img.height>12000000:
                 raise ValueError
             img.thumbnail((1000,1000))
@@ -87,14 +98,8 @@ def attach(cid: PathID,data: Photo, session: Database,actor: Verified):
             ImageOps.exif_transpose(img).convert("RGB").save(out,"JPEG",quality=76)
     except (OSError,ValueError,Image.DecompressionBombError):
         raise HTTPException(422,"Choose a smaller JPEG or PNG.")
-    photos=dict(o.dispute_photos or {})
-    current=photos.get(str(cid),{})
-    if actor.role in current:
-        raise HTTPException(409,"Photo already attached.")
-    photos[str(cid)]={**current,actor.role:base64.b64encode(out.getvalue()).decode()}
-    o.dispute_photos=photos
-    session.commit()
-    return {"saved":True}
+    photos[str(cid)] = {**current, "retailer": base64.b64encode(out.getvalue()).decode()}
+    order.dispute_photos = photos
 
 
 @router.post("/supplier/complaints/{cid}/ask-driver")

@@ -155,18 +155,29 @@ def test_settlement(demo, method, monkeypatch):
             seed_admin(db, "admin@demo.lenden.invalid", password)
             db.commit()
         admin=login(demo,"admin")
-        case=client.post(path+"/complaints",headers=retailer,json=dict(description="Half missing",
-             shortage=dict(line_id=order["items"][0]["id"],product_id=pid,missing=12))).json()["complaint_id"]
-        base=f"/supplier/complaints/{case}"
-        proof=client.get(f"/complaints/{case}/quantity",headers=supplier).json()
-        assert proof["otp_verified"] and proof["review"]["proof"]==24 and Decimal(proof["review"]["amount"])==120
         import io,base64
         from PIL import Image
         image=io.BytesIO()
         Image.new("RGB",(10,10)).save(image,"PNG")
         photo={"image":base64.b64encode(image.getvalue()).decode()}
-        assert client.post(f"/complaints/{case}/photo",headers=retailer,json=photo).is_success
-        assert client.get(f"/complaints/{case}/quantity",headers=supplier).json()["photos"]["retailer"]
+        bad = client.post(path+"/complaints", headers=retailer,
+                          json={"description": "Damaged goods", "photo": "not-a-photo"})
+        assert bad.status_code == 422
+        payload = {} if offline else {"photo": photo["image"]}
+        case=client.post(path+"/complaints",headers=retailer,json=dict(description="Half missing", **payload,
+             shortage=dict(line_id=order["items"][0]["id"],product_id=pid,missing=12))).json()["complaint_id"]
+        base=f"/supplier/complaints/{case}"
+        proof=client.get(f"/complaints/{case}/quantity",headers=supplier).json()
+        upload = f"/complaints/{case}/photo"
+        assert client.post(upload, headers=supplier, json=photo).status_code == 403
+        if offline:
+            assert client.post(upload, headers=retailer, json=photo).is_success
+            proof = client.get(f"/complaints/{case}/quantity", headers=supplier).json()
+        assert list(proof["photos"]) == ["retailer"]
+        assert base64.b64decode(proof["photos"]["retailer"]).startswith(bytes([255,216]))
+        assert client.post(upload, headers=retailer, json=photo).status_code == 409
+        assert client.get(f"/complaints/{case}/quantity",headers=login(demo,"supplier-b")).status_code==404
+        assert proof["otp_verified"] and proof["review"]["proof"]==24 and Decimal(proof["review"]["amount"])==120
         assert client.get(f"/complaints/{case}/quantity",headers=login(demo,"retailer-b")).status_code==404
         if not offline:
             assert client.post(base+"/ask-driver",headers=supplier).is_success

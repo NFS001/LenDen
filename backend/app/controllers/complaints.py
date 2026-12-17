@@ -45,6 +45,9 @@ def open_complaint(order_id: str, report: OpenComplaint, session: Database, acto
     )
     session.add(complaint)
     session.flush()
+    if report.photo is not None:
+        from app.controllers.quantity_reviews import attach_retailer_photo
+        attach_retailer_photo(session.get(Order, int(order_id)), complaint.complaint_id, report.photo)
     if report.shortage:
         from app.controllers.quantity_reviews import record_shortage
         record_shortage(session,session.get(Order,int(order_id)),complaint,report.shortage)

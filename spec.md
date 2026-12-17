@@ -269,3 +269,7 @@ These decisions supersede earlier behaviour.
 ## Payment reconciliation · 2026-12-17
 
 Invoice lists, detail, order summaries and PDFs use net paid after refunds and the same balance due as the ledger. The API exposes verified_paid separately. Filter invoice status before pagination using account balances. Show pending online funds, confirmed cash advances and remaining prepaid order balances before delivery. Refresh visible ledgers, statements and invoice lists every 15 seconds, on focus, visibility restoration and finance events. Keep driver cash separate until handover.
+
+## Complaint evidence · 2026-12-17
+
+Report Issue and Open Complaint accept one optional JPEG or PNG from the retailer. Save the photo and complaint in the same transaction. A retailer can also attach a photo later if the complaint is unresolved and has no retailer photo. Show the photo in case details to the parties and authorized reviewers. Reject uploads by suppliers and prevent replacement.

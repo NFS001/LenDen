@@ -1,3 +1,5 @@
+import {ComplaintPhoto} from './ComplaintPhoto';
+import {reportImage} from './reportImage';
 import {useState} from 'react';
 import {apiRequest} from '../api';
 import {useLocale} from '../locale';
@@ -31,7 +33,7 @@ export function Handoff({id,token,stage,issue,refresh}:Props){
         const [line_id,product_id]=line.key.split(':').map(Number);
         const shortage=form.get('kind')===t('Missing items')?{line_id,product_id,missing:Number(form.get('units'))}:undefined;
         const description=[line.label,form.get('kind'),form.get('units')+' '+t('units'),form.get('reason'),t('Requested remedy')+' · '+form.get('remedy')].join(' — ');
-        await apiRequest('/orders/'+id+'/complaints',{token,method:'POST',body:JSON.stringify({description,order_line_id:String(line_id),shortage})});
+        await apiRequest('/orders/'+id+'/complaints',{token,method:'POST',body:JSON.stringify({description,order_line_id:String(line_id),shortage,photo:await reportImage(form.get("photo"))})});
         setSent(true);refresh();
       }else{
         const response=await apiRequest('/retailer/orders/'+id+'/delivery/otp',{token,method:'POST'});
@@ -57,6 +59,7 @@ export function Handoff({id,token,stage,issue,refresh}:Props){
           <label>{t('Affected units')}<input type="number" name="units" required min="1" defaultValue="1"/></label>
           <label>{t('Product and details')}<textarea required name="reason" rows={2} maxLength={500}/></label>
           <label>{t('Requested remedy')}<select name="remedy">{['Refund','Replacement','Reduce invoice balance'].map(k=><option key={k}>{t(k)}</option>)}</select></label>
+          <ComplaintPhoto key={id} disabled={pending}/>
           <button disabled={pending||!products.length} className="rounded-lg bg-emerald-900 text-white p-2">{t('Send report')}</button>
         </form>
       </details>}
