@@ -21,6 +21,7 @@ def statement(session: Database, actor: Trader):
     owner = Order.retailer_id if retail else Order.supplier_id
     partner = Order.supplier_id if retail else Order.retailer_id
     entries, cash, warnings, partners, stock = [], [], [], {}, []
+    pending = dict(held=Decimal(0), cash=Decimal(0), remaining=Decimal(0))
     sign = -1 if retail else 1
     query = select(Order, Business.name, partner).join(Business,Business.id==partner).where(owner==actor.id)
     orders = {o.id:(o,name,pid) for o,name,pid in session.execute(query)}
@@ -38,7 +39,9 @@ def statement(session: Database, actor: Trader):
                 add(c["matched_at"] if retail else c["supplier_at"],"Cash on delivery",name,amount,sign*amount,oid)
     invoices=session.scalars(select(Invoice).where(Invoice.supplier_order_id.in_(orders))
         .options(selectinload(Invoice.payments),selectinload(Invoice.items),selectinload(Invoice.adjustments)))
+    invoiced = set()
     for inv in invoices:
+        invoiced.add(inv.supplier_order_id)
         oid=inv.supplier_order_id
         o,name,pid=orders[oid]
         facts=projected(session,inv)
@@ -62,8 +65,13 @@ def statement(session: Database, actor: Trader):
         o,name,_=orders[p.supplier_order_id]
         if (p.retailer_id,p.supplier_id)!=(o.retailer_id,o.supplier_id):
             continue
-        held=not retail and not p.reconciled_at and p.is_test
-        add((p.reconciled_at if not retail else None) or p.confirmed_at or p.created_at,
+        cash_advance = p.channel == "Cash" and p.payment_phase == "advance"
+        if (p.payment_phase == "advance" and o.id not in invoiced
+                and o.status not in ("cancelled", "rejected") and o.advance_document):
+            pending["cash" if cash_advance else "held"] += p.amount
+            pending["remaining"] += Decimal(o.advance_document["due"])
+        held=not retail and not cash_advance and not p.reconciled_at and p.is_test
+        add((p.reconciled_at if not retail and not cash_advance else None) or p.confirmed_at or p.created_at,
             "Held" if held else "Advance" if p.payment_phase=="advance" else "Balance payment",
             name,p.amount,0 if held else sign*p.amount,o.id,ref=p.channel)
     if retail and "inventory" in session.info.get("staff_rights",["inventory"]):
@@ -91,4 +99,4 @@ def statement(session: Database, actor: Trader):
             cost=costs.get(s.item_id,p.price_per_pack/p.units_per_pack if p else None)
             stock.append(dict(name=p.name if p else s.local_name,qty=s.quantity,unit=s.unit,
                               value=money(cost*s.quantity) if cost is not None else None))
-    return dict(entries=entries,partners=list(partners.values()),cash=cash,warnings=warnings,stock=stock)
+    return dict(pending=pending,entries=entries,partners=list(partners.values()),cash=cash,warnings=warnings,stock=stock)

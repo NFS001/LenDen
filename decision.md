@@ -592,3 +592,8 @@ For returns, distinguish the request, the supplier decision, physical handover a
 Keep the existing brand, sidebar and phone dock. Phone and desktop have equal priority. Use plain English and Bangla, visible focus, labeled fields and text alongside status colours. Separate opening quantity from cost, movement quantity from price, and new pack size from existing barcode assignment. A driver without routes sees the empty state. Provide a separate cash review shortcut and a clearly named final confirmation.
 
 This is a presentation and navigation change. No migration, account reset, real payment integration, ledger recalculation or change to dispute permissions is required. Test fixtures use isolated local databases. Do not reseed the hosted database for this release.
+
+
+## Payment reconciliation · 2026-12-17
+
+Account-facing invoices and ledger balances use the same calculation. Official verified payments stay separate from reconciled prototype receipts. Matched COD clears the shop's debt while driver handover controls the supplier's cash flow. Supplier-confirmed cash advances count immediately. Online funds stay held until confirmed receipt. Before delivery, remaining amounts on prepaid orders are shown separately from credit.

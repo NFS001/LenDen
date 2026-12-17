@@ -45,6 +45,13 @@ def test_settlement(demo, method, monkeypatch):
             doc, = client.get("/payments/advance-invoices", headers=owner).json()
             assert doc["order_id"] == oid and doc["lines"] and not doc["final"]
             assert Decimal(doc["paid"]) == advance["amount"]
+            statement = client.get("/ledger/business/statement", headers=owner).json()
+            pending = statement["pending"]
+            assert Decimal(pending["cash" if offline else "held"]) == advance["amount"]
+            assert Decimal(pending["remaining"]) == 240 - advance["amount"]
+            if owner == supplier:
+                assert sum(Decimal(str(r["flow"])) for r in statement["entries"]
+                           if r["order"] == oid) == (60 if offline else 0)
             assert Decimal(doc["due"]) == 240-advance["amount"]
         assert not client.get("/payments/advance-invoices", headers=login(demo, "retailer-b")).json()
     assert oid in [r["order_id"] for r in client.get("/supplier/delivery-plans/eligible-orders", headers=supplier).json()]
@@ -105,7 +112,14 @@ def test_settlement(demo, method, monkeypatch):
     view=client.get(path+"/summary",headers=supplier).json()
     assert view["delivery"]["receipt_state"]=="confirmed"
     assert Decimal(view["balance"]["outstanding"])==0
-    assert Decimal(view["invoice"]["paid_amount"])==0
+    assert Decimal(view["invoice"]["verified_paid"]) == 0
+    assert Decimal(view["invoice"]["paid_amount"]) == 240
+    for role, owner in (("retailer", retailer), ("supplier", supplier)):
+        page = client.get(f"/{role}/invoices?status=paid", headers=owner).json()
+        bill, = page["items"]
+        assert bill["status"] == "paid" and Decimal(bill["balance_due"]) == 0
+        assert Decimal(bill["paid_amount"]) == 240
+        assert not any(map(Decimal, client.get("/ledger/business/statement", headers=owner).json()["pending"].values()))
     assert client.get("/account/standing",headers=retailer).json()["warning"]=="Up to date"
 
 
@@ -131,6 +145,8 @@ def test_settlement(demo, method, monkeypatch):
         assert Decimal(view["balance"]["refunded"])==60
         assert Decimal(view["balance"]["outstanding"])==0
         assert Decimal(view["invoice"]["net_total"])==180
+        assert Decimal(view["invoice"]["paid_amount"]) == 180
+        assert Decimal(view["invoice"]["balance_due"]) == 0
         assert not view["payment"]["phase"]
     if method=="advance_credit" or offline:
         from sqlalchemy.orm import Session

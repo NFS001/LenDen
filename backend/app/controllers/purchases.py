@@ -99,7 +99,7 @@ def snapshot(session,order,driver=False):
                           for i in view.items for p, count in [(i,i.confirmed_packs),
                           (i.replacement,i.replacement.quantity if i.replacement and i.replacement.status=="approved" else 0)] if count]
         return info
-    info.update(order=view, invoice=invoice_view(load_invoice(session,invoice.id)) if invoice else None,
+    info.update(order=view, invoice=invoice_view(session, load_invoice(session,invoice.id)) if invoice else None,
                 balance=projected(session,invoice) if invoice else None,
                 products={p.id:dict(image=p.image_path,bn=p.name_bn) for p in session.scalars(
                     select(Product).where(Product.id.in_([i.product_id for i in order.items])))},

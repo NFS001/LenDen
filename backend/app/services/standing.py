@@ -5,27 +5,25 @@ from app.core.environment import registration_mode
 from app.models.core import Order
 from app.models.invoicing import Invoice
 from app.services import credit_policy as policy
+from app.services.account_balance import account_balance
 from app.services.ledger import financials, reputation
 
 
 def projected(session, invoice):
     facts = financials(session, invoice)
     order = session.get(Order, invoice.supplier_order_id)
-    test = sum((p.amount for p in invoice.payments if registration_mode()=="demo" and p.provider == "lenden-simulator" and
-                p.is_test and p.confirmation_status == "test_confirmed" and p.reconciled_at), Decimal(0))
-    if order.cash.get("matched"):
-        test += Decimal(order.cash["retailer"])
-    refunded = sum((a.refund_amount for a in invoice.adjustments),Decimal(0))
+    balance = account_balance(invoice, order)
+    test, refunded = balance["extra_paid"], balance["refunded"]
     facts["refunded"] = refunded
     hold = facts.pop("active_hold",Decimal(0))
     if not test and not refunded:
         return facts
-    facts["outstanding"] = max(Decimal("0.00"), invoice.net_total - invoice.paid_amount - test + refunded)
-    facts["credit_due"] = max(Decimal(0),invoice.paid_amount+test-refunded-invoice.net_total)
+    facts["outstanding"] = balance["balance_due"]
+    facts["credit_due"] = max(Decimal(0),balance["paid_amount"]-invoice.net_total)
     facts["overdue_amount"] = min(max(Decimal(0), facts["outstanding"]-hold), facts["overdue_amount"])
     if not facts["overdue_amount"]:
         facts["overdue_days"] = 0
-        facts["status"] = "paid" if not facts["outstanding"] else "partially_paid" if test else invoice.status
+        facts["status"] = balance["status"]
     facts["simulation_paid"] = test if registration_mode()=="demo" else Decimal(0)
     facts["cash_paid"] = test if registration_mode()!="demo" else Decimal(0)
     return facts

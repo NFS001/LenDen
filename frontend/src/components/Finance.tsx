@@ -1,3 +1,4 @@
+import {watchFinance} from './financeRefresh';
 import {Journal} from './Journal';
 import {useLocale} from '../locale';
 import { PasswordField } from './PasswordField';
@@ -33,7 +34,6 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
   const [rating,setRating]=useState<Data>();
   const [id,select]=useState(initial);
   const [version,refresh]=useState(0);
-  useEffect(()=>{const update=()=>refresh(v=>v+1);window.addEventListener('lenden-finance',update);return ()=>window.removeEventListener('lenden-finance',update)},[]);
   const [message,setMessage]=useState('');
   const [err,error]=useState('');
   const [busy,working]=useState(false);
@@ -60,8 +60,16 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
         if(active)setAgents(people);
       }
     }
-    load().catch(e=>{if(active)error(e.message)});
-    return ()=>{active=false};
+    let loading=false;
+    const update=async()=>{
+      if(loading)return;
+      loading=true;
+      try{await load()}catch(e:any){if(active)error(e.message)}
+      finally{loading=false}
+    };
+    void update();
+    const stop=business ? watchFinance(update) : undefined;
+    return ()=>{active=false;stop?.()};
   },[token,role,version,business,admin,agent,initial]);
   function choose(value:string){select(value);error('');setMessage('')}
   async function send(path:string,body:Data,ok:string,method='POST'){

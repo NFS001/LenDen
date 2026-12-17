@@ -6,7 +6,8 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app.models.core import Business, OrderItem
+from app.models.core import Business, Order, OrderItem
+from app.services.account_balance import account_balance
 from app.models.invoicing import Invoice, InvoiceAdjustment, InvoiceItem, PaymentRecord
 from app.models.returns import DeliveryReceipt, ReturnCase
 from app.services.orders import owned_order
@@ -62,7 +63,8 @@ def supplier_invoice(session, supplier, invoice_id, *, lock=False):
     return invoice
 
 
-def invoice_view(invoice):
+def invoice_view(session, invoice, order=None):
+    balance = account_balance(invoice, order or session.get(Order, invoice.supplier_order_id))
     return InvoiceView(
         invoice_id=invoice.id,
         invoice_number=invoice.invoice_number,
@@ -82,9 +84,10 @@ def invoice_view(invoice):
         adjustment_total=invoice.adjustment_total,
         quantity_correction_total=invoice.net_total + invoice.adjustment_total - invoice.subtotal_amount,
         net_total=invoice.net_total,
-        paid_amount=invoice.paid_amount,
-        balance_due=max(ZERO, money(invoice.net_total) - money(invoice.paid_amount)),
-        status=invoice.status,
+        paid_amount=balance["paid_amount"],
+        verified_paid=invoice.paid_amount,
+        balance_due=balance["balance_due"],
+        status=balance["status"],
         due_date=invoice.due_date,
         issued_at=invoice.issued_at,
         updated_at=invoice.updated_at,
@@ -273,18 +276,26 @@ def generate_invoice(session, business, order_id):
 
 def list_invoices(session, business, status, page, page_size):
     owner = Invoice.retailer_id if business.role == "retailer" else Invoice.supplier_id
-    query = select(Invoice).where(owner == business.id)
-    if status is not None:
-        query = query.where(Invoice.status == status)
-    total = session.scalar(select(func.count()).select_from(query.subquery()))
-    invoices = session.scalars(
-        query.options(*INVOICE_DETAILS)
-        .order_by(Invoice.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    )
+    query = (select(Invoice, Order).join(Order, Order.id == Invoice.supplier_order_id)
+             .where(owner == business.id).options(*INVOICE_DETAILS).order_by(Invoice.id.desc()))
+    offset = (page - 1) * page_size
+    if status is None:
+        total = session.scalar(select(func.count(Invoice.id)).where(owner == business.id))
+        query = query.offset(offset).limit(page_size)
+    else:
+        # Stored status excludes confirmed cash and prototype payments.
+        total = 0
+    items = []
+    for invoice, order in session.execute(query):
+        if status is not None:
+            if account_balance(invoice, order)["status"] != status:
+                continue
+            total += 1
+            if not offset < total <= offset + page_size:
+                continue
+        items.append(invoice_view(session, invoice, order))
     return InvoicePage(
-        items=[invoice_view(invoice) for invoice in invoices],
+        items=items,
         page=page,
         page_size=page_size,
         total=total,
@@ -376,7 +387,7 @@ def apply_adjustment(session, supplier, invoice_id, return_case_id, refund_metho
     invoice.net_total = max(ZERO, money(invoice.net_total) - amount)
     recompute_invoice_status(session, invoice)
     session.commit()
-    return invoice_view(load_invoice(session, invoice.id))
+    return invoice_view(session, load_invoice(session, invoice.id))
 
 
 def unmatched_payments(session, business):
@@ -440,7 +451,7 @@ def reconcile(session, supplier, invoice_id, payment_ids):
         payment.reconciled_at = now
     recompute_invoice_status(session, invoice)
     session.commit()
-    return invoice_view(load_invoice(session, invoice.id))
+    return invoice_view(session, load_invoice(session, invoice.id))
 
 
 def verified_payments(session, invoice):

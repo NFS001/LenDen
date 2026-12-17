@@ -1,3 +1,4 @@
+import {watchFinance} from './financeRefresh';
 import {useStatement} from './useStatement';
 import {money as currency} from './orderTools';
 import {CashDesk} from './Journal';
@@ -5,7 +6,7 @@ import {apiRequest} from '../api';
 import {useLocale} from '../locale';
 import {OrderLink} from './OrderSheet';
 import {code, openSummary} from './orderTools';
-import { useEffectEvent, useEffect, useState } from 'react';
+import { useEffectEvent, useEffect, useState, useRef } from 'react';
 import { allPages } from './workspaceTools';
 import type { InvoiceStatus, InvoiceView, PaymentRecordSummary } from '../api';
 import {
@@ -54,15 +55,6 @@ async function savePdf(download: { blob: Blob; filename: string }) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function withBalance(row:InvoiceView,entry:any):InvoiceView {
-  if (!entry) return row;
-  const settled=Number(entry.simulation_paid || 0)+Number(entry.cash_paid || 0);
-  if(!settled&&!Number(entry.refunded)) return row;
-  const paid=Number(entry.verified_paid)+settled-Number(entry.refunded||0);
-  return {...row,paid_amount:paid.toFixed(2),balance_due:entry.outstanding,
-    status:paid>Number(row.net_total)?'overpaid':Number(entry.outstanding)?'partially_paid':'paid'};
-}
-
 export function InvoicesPaymentsTab({ token, role }: Props) {
   const {t,lang}=useLocale();
   const money=(v:unknown)=>currency(v,lang==='bn');
@@ -84,11 +76,13 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   const [counts,count]=useState([0,0,0]);
   const [advances,setAdvances]=useState<any[]>([]);
   const [online,setOnline]=useState<{id:number;order_id:number;shop:string;amount:string;channel:string;at:string;phase:string;state:string}[]>([]);
+  const latest=useRef(0);
   async function loadInvoices(nextStatus = status) {
+    const request=++latest.current;
     setErr(null);
     try {
       const docs=await apiRequest('/payments/advance-invoices',{token});
-      if(role==='supplier')setOnline((await apiRequest('/supplier/payments/online',{token})).filter((p:any)=>p.phase!=='advance'));
+      const onlineRows=role==='supplier'?await apiRequest('/supplier/payments/online',{token}):[];
       const page = await fetchInvoices(token, role, '' ,1,100);
       const rows = [...page.items];
       for(let n=2; rows.length<page.total; n++){
@@ -97,8 +91,10 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         rows.push(...more.items);
       }
       const ledger=await allPages('/ledger',token);
+      if(request!==latest.current)return;
+      setOnline(onlineRows.filter((p:any)=>p.phase!=='advance'));
       const byInvoice=new Map(ledger.map((entry:any)=>[entry.invoice_id,entry]));
-      const displayed=rows.map(row=>withBalance(row,byInvoice.get(row.invoice_id)));
+      const displayed=rows;
       const active=docs.filter((d:any)=>!d.cancelled&&!d.final&&Number(d.due)>0);
       const due=displayed.filter(d=>Number(d.balance_due)>0);
       const archived=docs.filter((d:any)=>!active.includes(d));
@@ -120,7 +116,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       setIssued(displayed.map(row=>row.supplier_order_id));
       setInvoices(displayed.filter(row=>(view==='due'?Number(row.balance_due)>0:!Number(row.balance_due))&&(!nextStatus||row.status===nextStatus)));
     } catch (e: any) {
-      setErr(e.message);
+      if(request===latest.current)setErr(e.message);
     }
   }
 
@@ -152,10 +148,10 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   });
   useEffect(() => {
     const initial = window.setTimeout(loadFinance, 0);
-    const timer=setInterval(()=>{if(!document.hidden)loadFinance()},30000);
+    const stop=watchFinance(()=>loadFinance());
     const refresh=()=>{loadFinance();setSelected(null)};
-    window.addEventListener('section-read',refresh);window.addEventListener('lenden-finance',refresh);
-    return () => {clearInterval(timer);clearTimeout(initial); window.removeEventListener('section-read',refresh);window.removeEventListener('lenden-finance',refresh);};
+    window.addEventListener('section-read',refresh);
+    return () => {stop();clearTimeout(initial);window.removeEventListener('section-read',refresh);};
   }, [token, role,status,view]);
 
   async function run(action: () => Promise<void>) {
@@ -180,7 +176,6 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   }
 
   async function refreshSelected(invoice: InvoiceView) {
-    invoice=withBalance(invoice,await apiRequest('/ledger/'+invoice.invoice_id,{token}));
     setSelected(invoice);
     const updated = invoices.map((row) =>
       row.invoice_id === invoice.invoice_id ? invoice : row
@@ -270,8 +265,8 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
         <div className="max-h-80 overflow-auto">{advances.map(a=><details className="advance-card" key={a.number}>
           <summary className="cursor-pointer">{a.number} · {role==='supplier'?a.shop:a.supplier} · {t(a.channel)} · {formatDate(a.at,lang)}
             <span className="flex flex-wrap gap-3 mt-1">
-              <strong>{t('Paid')} {money(a.paid)}</strong>
-              <strong>{a.cancelled?t('Cancelled'):a.final?t('Final invoice')+' '+a.final:t('Balance due')+' '+money(a.due)}</strong>
+              <strong>{t(a.cancelled||a.final?'Paid':a.channel==='Cash'?(role==='supplier'?'Cash advance received':'Cash advance paid'):'Online payment held')} {money(a.paid)}</strong>
+              <strong>{a.cancelled?t('Cancelled'):a.final?t('Final invoice')+' '+a.final:t('Remaining order balance')+' '+money(a.due)}</strong>
               <span>{t('Total')} {money(a.total)}</span>
             </span>
             <progress max={Math.max(1,Number(a.total))} value={Number(a.paid)} aria-label={t('Paid')}/>

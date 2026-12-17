@@ -37,14 +37,14 @@ def pdf_response(content: bytes, filename: str) -> Response:
 def supplier_invoice(order_id: PathID, data: InvoiceGenerateRequest, session: Database, supplier: Supplier):
     invoice = service.generate_invoice(session, supplier, order_id)
     session.commit()
-    return service.invoice_view(invoice)
+    return service.invoice_view(session, invoice)
 
 
 @router.post("/retailer/orders/{order_id}/invoice", response_model=InvoiceView, status_code=201)
 def retailer_invoice(order_id: PathID, data: InvoiceGenerateRequest, session: Database, retailer: Retailer):
     invoice = service.generate_invoice(session, retailer, order_id)
     session.commit()
-    return service.invoice_view(invoice)
+    return service.invoice_view(session, invoice)
 
 
 @router.get("/supplier/invoices", response_model=InvoicePage)
@@ -71,7 +71,7 @@ def retailer_invoices(
 
 @router.get("/invoices/{invoice_id}", response_model=InvoiceView)
 def read_invoice(invoice_id: PathID, session: Database, owner: Owner):
-    return service.invoice_view(service.owned_invoice(session, owner, invoice_id))
+    return service.invoice_view(session, service.owned_invoice(session, owner, invoice_id))
 
 
 @router.get("/invoices/{invoice_id}/pdf")

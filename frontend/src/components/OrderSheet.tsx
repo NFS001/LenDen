@@ -51,7 +51,8 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     void update();
     const interval=window.setInterval(()=>{if(!document.hidden)void update()},8000);
     window.addEventListener('focus',update);
-    return ()=>{active=false;clearInterval(interval);window.removeEventListener('focus',update)}
+    window.addEventListener('lenden-finance',update);
+    return ()=>{active=false;clearInterval(interval);window.removeEventListener('focus',update);window.removeEventListener('lenden-finance',update)}
   },[base,id,token,version]);
   useEffect(()=>{
     if(!row || !jumpToBill.current)return;
@@ -210,7 +211,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         {inv.items.map((v:Row)=><div className="bill-row" key={v.id}><span>{bn&&row.products[v.product_id]?.bn||v.product_name} · {Number(v.received_units).toLocaleString(bn?"bn-BD":"en-BD")} {t('units')}
           <small className="block">{Number(v.discount_amount)>0&&<><del>{amount(v.list_pack_price)}</del> → </>}{amount(v.unit_pack_price)} / {v.pack_label}
           {Number(v.discount_amount)>0&&<strong className="block text-emerald-800">{t('Discount')} −{amount(v.discount_amount)}</strong>}</small></span><b>{amount(v.line_total)}</b></div>)}
-        {[[t('Subtotal'),inv.gross_amount],[t('Discount'),inv.discount_amount],[t('Adjustments'),inv.adjustment_total],[t('Corrections'),inv.quantity_correction_total],[t('Total'),inv.net_total],[t('Refunded'),refunded],[t('Net paid'),Number(inv.paid_amount)+Number(row.balance.simulation_paid||row.balance.cash_paid||0)-refunded],[t('Balance due'),row.balance.outstanding]].filter(([k,v])=>Number(v)||[t('Total'),t('Balance due')].includes(k)).map(([k,v])=><div className="bill-row" key={k}>{k}<b>{k===t('Discount')?'−':''}{amount(v)}</b></div>)}
+        {[[t('Subtotal'),inv.gross_amount],[t('Discount'),inv.discount_amount],[t('Adjustments'),inv.adjustment_total],[t('Corrections'),inv.quantity_correction_total],[t('Total'),inv.net_total],[t('Refunded'),refunded],[t('Net paid'),Number(inv.paid_amount)],[t('Balance due'),row.balance.outstanding]].filter(([k,v])=>Number(v)||[t('Total'),t('Balance due')].includes(k)).map(([k,v])=><div className="bill-row" key={k}>{k}<b>{k===t('Discount')?'−':''}{amount(v)}</b></div>)}
         <div className="bill-row">{['en','bn'].map(l=><button key={l} type="button" className="confirm" onClick={()=>import('./billPdf').then(m=>m.downloadBill(row,l==='bn')).catch(e=>say(e.message))}>{l==='bn'?'বাংলা PDF':'English PDF'}</button>)}</div>
       </section>}
       {row.cargo && <section><h3>{t('Ordered products')}</h3>{row.cargo.map((r:Row,i:number)=><p key={i}>{r.product_name} · {r.packs} × {r.pack_label}</p>)}</section>}

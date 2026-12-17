@@ -103,6 +103,7 @@ class InvoiceView(BaseModel):
     adjustment_total: Decimal
     quantity_correction_total: Decimal
     net_total: Decimal
+    verified_paid: Decimal
     paid_amount: Decimal
     balance_due: Decimal
     status: InvoiceStatus

@@ -51,6 +51,16 @@ export function Journal({token,retail}:{token:string;retail:boolean}){
     const a=document.createElement('a');a.href=url;a.download='LenDen-'+day(Date.now())+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }
   return <div className="journal">
+    {s.pending && (Number(s.pending.held)>0||Number(s.pending.cash)>0) &&
+      <section className="journal-panel">
+        <h3>{t('Before delivery')}</h3>
+        <div className="fin-summary">
+          {Number(s.pending.held)>0&&<div>{t('Online payment held')}<strong>{format(s.pending.held)}</strong></div>}
+          {Number(s.pending.cash)>0&&<div>{t(retail?'Cash advance paid':'Cash advance received')}<strong>{format(s.pending.cash)}</strong></div>}
+          <div>{t('Remaining order balance')}<strong>{format(s.pending.remaining)}</strong></div>
+        </div>
+        <small>{t('The remaining balance becomes outstanding when delivery is confirmed.')}</small>
+      </section>}
     <CashDesk statement={s}/>
     {!!s.warnings.length&&<div className="journal-panel cash-desk"><h3>{t('Needs attention')}</h3>{s.warnings.map((w:Row)=><p key={w.order+w.reason}><OrderLink id={w.order}/> · {t(w.reason)}</p>)}</div>}
     <section className="journal-panel">

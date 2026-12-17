@@ -49,14 +49,14 @@ export async function downloadBill(row:any,bn:boolean){
   }
   if(y>1000){await flush();header()}
   const refund=Number(row.balance.refunded||0);
-  const paid=Number(bill.paid_amount)+Number(row.balance.simulation_paid||row.balance.cash_paid||0);
+  const paid=Number(bill.paid_amount);
   for(const [title,value] of advance?[
     [label('Advance paid','অগ্রিম পরিশোধ'),paid],
     [label('Balance at payment','পেমেন্টের সময় বাকি'),row.balance.outstanding],
     [label('Order total','অর্ডারের মোট মূল্য'),bill.net_total]
   ]:[[label('Gross','মোট দাম'),bill.gross_amount],[label('Discount','ছাড়'),bill.discount_amount],
     [label('Returns','ফেরত'),bill.adjustment_total],[label('Corrections','সংশোধন'),bill.quantity_correction_total],
-    [label('Invoice total','চালান মূল্য'),bill.net_total],[label('Refunded','ফেরত দেওয়া হয়েছে'),refund],[label('Net paid','নিট পরিশোধ'),paid-refund],[label('Balance due','বকেয়া'),row.balance.outstanding]]){
+    [label('Invoice total','চালান মূল্য'),bill.net_total],[label('Refunded','ফেরত দেওয়া হয়েছে'),refund],[label('Net paid','নিট পরিশোধ'),paid],[label('Balance due','বকেয়া'),row.balance.outstanding]]){
     if(!Number(value)&&![label('Balance due','বকেয়া'),label('Invoice total','চালান মূল্য')].includes(title))continue;
     if(y>1490){await flush();header()}
     y+=60;draw(title,76,32);draw((title===label('Discount','ছাড়')?'−':'')+amount(value),1164,32,true)

@@ -1,3 +1,4 @@
+import {watchFinance} from './financeRefresh';
 import {useEffect,useState} from 'react';
 import {apiRequest} from '../api';
 type Row=Record<string,any>;
@@ -14,9 +15,8 @@ export function useStatement(token:string){
       }catch{if(active)set({error:true})}finally{waiting=false}
     }
     void refresh();
-    const timer=setInterval(refresh,20000);
-    for(const name of ['lenden-finance','focus'])window.addEventListener(name,refresh);
-    return ()=>{active=false;clearInterval(timer);for(const name of ['lenden-finance','focus'])window.removeEventListener(name,refresh)}
+    const stop = watchFinance(refresh);
+    return ()=>{active=false;stop()}
   },[token]);
   return statement
 }

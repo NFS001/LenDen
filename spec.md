@@ -264,3 +264,8 @@ These decisions supersede earlier behaviour.
 * A supplier reviews one pending return at a time. The retailer records handover after approval. Only a handed-over refund asks for a payment method. Non-cash remedies retain their receipt reference. Show the recorded outcome and link adjusted returns to the invoice. OrderSheet.tsx opens invoice links at the invoice and ordinary order links at the order summary.
 * StockEntry.tsx separates quantity and price inputs. Activity.tsx, ProfilePhoto.tsx, Administration.tsx and DeliveryRoutingTab.tsx use clearer labels, status feedback and compact layouts. Bangla coverage includes case states, profile balances, administrative actions, area analytics and offers. User-entered names, evidence, references and descriptions stay as recorded.
 * Regression coverage includes frontend/e2e/cases.spec.ts with controlled case responses, demo.spec.ts for order through inspection, payment history and bilingual PDFs, and market.spec.ts for branded inventory, map filtering, access controls and cash handover. Use separate local seed databases for the two catalogues. The browser tests accept LENDEN_UI_URL and LENDEN_BROWSER.
+
+
+## Payment reconciliation · 2026-12-17
+
+Invoice lists, detail, order summaries and PDFs use net paid after refunds and the same balance due as the ledger. The API exposes verified_paid separately. Filter invoice status before pagination using account balances. Show pending online funds, confirmed cash advances and remaining prepaid order balances before delivery. Refresh visible ledgers, statements and invoice lists every 15 seconds, on focus, visibility restoration and finance events. Keep driver cash separate until handover.
