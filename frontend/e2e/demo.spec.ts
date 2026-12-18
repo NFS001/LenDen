@@ -94,7 +94,9 @@ async function startCameraTest(page: Page, request: APIRequestContext) {
     body:`export class Human {
       async load() {}
       match = { similarity: () => Number(document.body.dataset.score || 0.47) };
+      frame=0;
       async detect() {
+        this.frame++;
         if (document.body.dataset.drop) {
           delete document.body.dataset.drop;
           return {face:[]};
@@ -102,7 +104,7 @@ async function startCameraTest(page: Page, request: APIRequestContext) {
         const mesh = Array(468).fill([0,0]);
         const yaw = Number(document.body.dataset.yaw || 0);
         const pitch = Number(document.body.dataset.pitch || 0);
-        const face = {mesh,rotation:{angle:{yaw,pitch}},embedding:[1],boxRaw:[.2,.2,.6,.6],box:[5,5,80,80]};
+        const face = {mesh,rotation:{angle:{yaw,pitch}},embedding:Array(1024).fill(this.frame>1 && document.body.dataset.other ? -0.25 : 0.25),boxRaw:[.2,.2,.6,.6],box:[5,5,80,80]};
         return {face:document.body.dataset.multi ? [face,face] : [face]};
       }
     }`
@@ -110,6 +112,17 @@ async function startCameraTest(page: Page, request: APIRequestContext) {
   const sample = await page.locator('header').first().screenshot();
   await page.locator('input[accept*="image/jpeg"]:not([aria-label="Profile photo"])').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:sample});
 }
+
+test('camera rejects a different descriptor even with a high legacy score',async({page,request})=>{
+  await startCameraTest(page,request);
+  await page.evaluate(()=>{document.body.dataset.other='yes';document.body.dataset.score='0.92'});
+  const outcomes:string[]=[];
+  page.on('request',r=>{if(r.url().includes('/identity/demo/'))outcomes.push(r.url().split('/').pop()!)});
+  await button(page,'Open selfie camera').click();
+  await expect(page.getByText('Face mismatch',{exact:true})).toBeVisible();
+  expect(outcomes).toEqual(['face_mismatch']);
+  await expect(page.getByText('Face matched',{exact:true})).toHaveCount(0);
+});
 
 test('camera permission denial and low light allow recovery without advancing', async ({page,request}) => {
   await startCameraTest(page,request);
@@ -208,7 +221,7 @@ test('new retailer can resume after outage and retry uncertain demo camera input
   await page.waitForFunction(()=>document.querySelector('.face-scan [aria-valuenow="100"]'));
   expect(Date.now()-started).toBeGreaterThanOrEqual(10000);
   await expect(page.locator('.scan-percent')).toHaveText('100%');
-  await expect(page.getByText('Face comparison complete.')).toBeVisible();
+  await expect(page.getByText('Face matched',{exact:true})).toBeVisible();
   expect(outcomes).toEqual(['face_mismatch','success']);
 });
 
@@ -908,7 +921,8 @@ test('supplier sees aggregate demand map and finance navigation',async ({page})=
   await expect(page.locator('.journal')).toBeVisible();
 });
 
-test('cash delivery with a simulated advance, profile and bilingual invoices',async ({page,request})=>{
+for(const method of ['advance_cod','advance_credit']){
+test(method==='advance_cod'?'cash delivery with a simulated advance, profile and bilingual invoices':'advance credit releases automatically and takes two online instalments',async ({page,request})=>{
   test.setTimeout(70000);
   async function headers(email:string){
     const response=await request.post('/api/auth/login',{data:{email,password}});
@@ -919,8 +933,8 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
 
   const product=(await (await request.get('/api/catalogue/products?search=DEMO-LIME',{headers:retailer})).json()).items[0];
   const order=(await (await request.post('/api/retailer/orders',{headers:retailer,data:{
-    payment_method:"advance_cod",request_id:crypto.randomUUID(),items:[{product_id:product.id,quantity:2}]}})).json())[0];
-  const day=new Date(Date.now()+86400000*11).toISOString().slice(0,10);
+    payment_method:method,request_id:crypto.randomUUID(),items:[{product_id:product.id,quantity:2}]}})).json())[0];
+  const day=new Date(Date.now()+86400000*(method==='advance_cod'?11:12)).toISOString().slice(0,10);
   await expect(await request.post('/api/supplier/orders/'+order.id+'/fulfilment',{headers:supplier,
     data:{expected_delivery:day,items:[{item_id:order.items[0].id,confirmed_packs:2}]}})).toBeOK();
 
@@ -943,11 +957,34 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   for(const stage of ['on_route','arrived'])await expect(await request.put(base+'status',{headers:driver,data:{stage}})).toBeOK();
   await expect(await request.put(base+'proof',{headers:driver,data:{otp:(await (await request.post('/api/retailer/orders/'+order.id+'/delivery/otp',{headers:retailer})).json()).code,recipient:'Test shop',quantities:[{line_id:order.items[0].id,product_id:product.id,units:24}]}})).toBeOK();
 
+  if(method==='advance_credit'){
+    await openPurchase(page,order.id);
+    await panel.getByRole('button',{name:'Confirm delivery & add stock'}).click();
+    await expect(panel).toContainText('Released');
+    for(const [before,payment,after] of [[192,70,122],[122,122,0]]){
+      await expect(panel.locator('#cash-record')).toHaveCount(0);
+      const input=panel.getByLabel('Pay now (BDT)');
+      await expect(input).toHaveValue(before.toFixed(2));
+      await input.fill(String(payment));
+      await panel.getByRole('button',{name:'bKash'}).click();
+      await panel.getByPlaceholder('LD42').fill('LD42');
+      await panel.getByRole('button',{name:'Confirm payment'}).click();
+      await expect(panel.locator('#current-invoice .bill-row').filter({hasText:'Balance due'})).toContainText(after.toFixed(2));
+      for(const headers of [retailer,supplier]){
+        const row=await (await request.get('/api/orders/'+order.id+'/summary',{headers})).json();
+        expect(row.cash).toBeUndefined();
+        expect(Number(row.invoice.balance_due)).toBe(after);
+        expect(Number(row.balance.outstanding)).toBe(after);
+      }
+    }
+    await expect(panel).toContainText('Paid in full');
+    return;
+  }
   await expect(await request.post('/api/driver/orders/'+order.id+'/cash',{headers:driver,data:{amount:192}})).toBeOK();
   await button(page,'Invoices & payments').click();
   await page.getByRole('button',{name:'ORD-'+String(order.id).padStart(5,'0')}).first().click();
   await panel.getByLabel('Cash paid (BDT)').fill('192');
-  await panel.locator('#cash-record').getByRole('button',{name:'Confirm cash',exact:true}).click();
+  await panel.locator('#cash-record').getByRole('button',{name:/^Confirm (cash paid|driver handover)$/}).click();
   await expect(panel).toContainText('Cash confirmed');
   await panel.getByRole('button',{name:'Confirm delivery & add stock'}).click();
   await expect(panel).toContainText('Released');
@@ -975,9 +1012,11 @@ test('cash delivery with a simulated advance, profile and bilingual invoices',as
   await page.locator('[data-page=finance]').click();
   await page.locator('.cash-desk .order-link').filter({hasText:'ORD-'+String(order.id).padStart(5,'0')}).first().click();
   await panel.getByLabel('Cash received (BDT)').fill('192');
-  await panel.locator('#cash-record').getByRole('button',{name:'Confirm cash',exact:true}).click();
+  await panel.locator('#cash-record').getByRole('button',{name:/^Confirm (cash paid|driver handover)$/}).click();
   await expect(panel).toContainText('Supplier received cash');
 });
+
+}
 
 test('short retailer sidebar and inventory priority',async ({page})=>{
   await page.setViewportSize({width:1280,height:650});

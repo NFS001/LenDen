@@ -105,6 +105,9 @@ def upload_doc(client, headers, doc_type="trade_license", filename="license.pdf"
     )
 
 
+SCAN = dict(samples=30, duration_ms=10100, minimum=0.64, median=0.71)
+
+
 def verify_phone(client, headers, *, demo_identity=True):
     sent = client.post("/verification/phone/send-otp", headers=headers)
     assert sent.status_code == 200, sent.text
@@ -114,7 +117,7 @@ def verify_phone(client, headers, *, demo_identity=True):
     assert verified.status_code == 200, verified.text
     assert verified.json()["phone_verified"] is True
     if demo_identity:
-        assert client.post("/verification/identity/demo/success", headers=headers).status_code == 201
+        assert client.post("/verification/identity/demo/success", headers=headers, json=SCAN).status_code == 201
 
 
 def test_register_success_and_no_password_leaked(demo):
@@ -625,7 +628,10 @@ def test_persistent_mismatch_assistance_blocks_approval_until_passed(demo):
         f"/admin/verification/{biz_id}/decision", headers=admin_h, json={"decision": "approve"},
     ).status_code == 409
 
-    assert client.post("/verification/identity/demo/success", headers=h).status_code == 201
+    for invalid in (None, dict(SCAN, samples=1), dict(SCAN, duration_ms=9000),
+                    dict(SCAN, minimum=0.43), dict(SCAN, median=0.59)):
+        assert client.post("/verification/identity/demo/success", headers=h, json=invalid).status_code == 422
+    assert client.post("/verification/identity/demo/success", headers=h, json=SCAN).status_code == 201
     resumed = client.get("/verification/status", headers=h).json()
     assert resumed["verification_status"] == "pending" and not resumed["verified"]
 

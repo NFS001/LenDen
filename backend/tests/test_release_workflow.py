@@ -20,7 +20,9 @@ def test_fresh_registration_to_multi_supplier_replacement(demo, monkeypatch):
     assert upload_doc(client, buyer).status_code == 201
     for outcome in ("provider_unavailable", "face_mismatch", "success"):
         assert client.post("/verification/submit", headers=buyer).status_code == 409
-        receipt = client.post("/verification/identity/demo/" + outcome, headers=buyer)
+        from test_feature1_verification import SCAN
+        receipt = client.post("/verification/identity/demo/" + outcome, headers=buyer,
+                              json=SCAN if outcome=="success" else None)
         assert receipt.status_code == 201
         assert receipt.json()["label"] == "Demo verification"
     with Session(engine) as db, db.begin():

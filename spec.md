@@ -273,3 +273,9 @@ Invoice lists, detail, order summaries and PDFs use net paid after refunds and t
 ## Complaint evidence · 2026-12-17
 
 Report Issue and Open Complaint accept one optional JPEG or PNG from the retailer. Save the photo and complaint in the same transaction. A retailer can also attach a photo later if the complaint is unresolved and has no retailer photo. Show the photo in case details to the parties and authorized reviewers. Reject uploads by suppliers and prevent replacement.
+
+## Face matching and payment settlement · 2026-12-18
+
+Face checks require a usable 1024-value descriptor and at least 16 samples over 10 seconds. Initial thresholds are 0.48 similarity, 0.58 minimum cosine and 0.62 median cosine. These are prototype thresholds with no validated false acceptance rate. A mismatch or inconclusive result cannot grant a pass. Show green, red and amber outcomes in English and Bangla. The prototype API requires aggregate scan metrics on success. It never receives images or face vectors.
+
+Confirming complete delivery releases eligible simulated payments in the invoice transaction. Balance payments must reconcile before commit. Calculate remaining payment from the account balance with any unreleased amount shown separately. Partial payments reduce both parties’ balances. Reject zero and excess COD amounts, block collection for credit/online orders and preserve the original checkout terms. Retry eligible held records under order locks on scheduled maintenance. Do not charge a held amount again.

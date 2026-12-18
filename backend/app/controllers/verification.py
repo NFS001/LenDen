@@ -4,6 +4,7 @@ import secrets
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query, Request, Response, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -572,8 +573,22 @@ def confirm_staff_otp(staff_id: PathID, data: OtpVerify, session: Database, acco
     return {"staff_id": staff.id, "active": staff.staff_active}
 
 
+class BrowserScan(BaseModel):
+    # Summary only. This is client evidence, never a trusted production receipt.
+    model_config = ConfigDict(extra="forbid", strict=True)
+    samples: int = Field(ge=16, le=600)
+    duration_ms: int = Field(ge=10000, le=45000)
+    minimum: float = Field(ge=0.58, le=1)
+    median: float = Field(ge=0.62, le=1)
+
+
 @verification_router.post("/identity/demo/{outcome}", status_code=201)
-def demo_identity(outcome: Literal["success", "face_mismatch", "provider_unavailable"], session: Database, account: Applicant):
+def demo_identity(outcome: Literal["success", "face_mismatch", "provider_unavailable"],
+                  session: Database, account: Applicant, scan: BrowserScan | None = None):
+    if registration_mode() != "demo":
+        raise HTTPException(404, "Demo verification is unavailable.")
+    if outcome == "success" and (not scan or scan.minimum > scan.median):
+        raise HTTPException(422, "Complete a new face scan.")
     return record_demo_attempt(session, account, outcome)
 
 

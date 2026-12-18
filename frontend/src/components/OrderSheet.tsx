@@ -68,11 +68,17 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     working(true);say('');
     try{
       const data=await apiRequest(path,{token,method:'POST',body:JSON.stringify(body)});
-      say(data.review?t('Amounts differ. Sent for review.'):t('Record saved'));
+      say(data.review&&path.endsWith("/cash")?t('Amounts differ. Sent for review.'):t('Record saved'));
       request.current=crypto.randomUUID();setRow(undefined);reload(x=>x+1);window.dispatchEvent(new Event('lenden-finance'));
     }catch(e:any){say(e.message)}finally{sending.current=false;working(false)}
   }
-  const o=row?.order, p=row?.payment, cash=row?.cash, inv=row?.invoice;
+  const o=row?.order, p=row?.payment, inv=row?.invoice;
+  const cod=row?.method==='cod'||row?.method==='advance_cod';
+  const cash=cod ? row.cash : undefined;
+  const awaitingCash=cash&&!cash.matched&&!cash.review&&(cash.retailer!=null||cash.driver!=null);
+  const held=Number(p?.held||0);
+  const pendingRelease=!!inv&&held>0;
+  const cashRequest=p?.phase==='advance'&&p.cash_request;
   const stage=row?.delivery.stage;
   const refunded=Number(row?.balance?.refunded||0);
   const descriptions:Record<string,string>={inventory_received:'Added to stock',order_placed:'Order placed',fulfilment_recorded:'Supplier confirmed quantities',pending:'Waiting for supplier',partially_fulfilled:'Partially accepted',delivered_in_inspection:'Delivered · awaiting confirmation',on_route:'On the way',arrived:'At the shop',replacement_pending:'Replacement proposed',receipt_confirmed:'Receipt confirmed',not_dispatched:'Awaiting dispatch'};
@@ -80,7 +86,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
   const amount=(v:unknown)=>money(v,bn);
   const date=(v:string)=>new Date(v).toLocaleDateString(bn?'bn-BD':'en-GB',{timeZone:'Asia/Dhaka',day:'numeric',month:'short',year:'numeric'});
   const price=p?.phase==='advance' && p.method!=='flex'?p.target:p?.remaining;
-  const canCash=cash && ['arrived','delivered_in_inspection'].includes(stage) && !cash.review && !(role in cash) &&
+  const canCash=cash && Number(row?.collect)>0 && !cash.settled && ['arrived','delivered_in_inspection'].includes(stage) && !cash.review && !(role in cash) &&
     (driver || retailer || (role==='supplier' && cash.matched && row?.confirmed));
   const supplier=role==='supplier';
   function jump(page:string,ref=id){dialog.current?.close();go(page,ref)}
@@ -94,7 +100,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     if(['rejected','cancelled'].includes(o.status))return null;
     if(o.status==='replacement_pending')return next(retailer?'Review the replacement below.':'Waiting for retailer approval');
     if(o.status==='pending')return supplier?next('Review order','incoming'):next('Waiting for supplier confirmation');
-    if(p?.cash_request)return next(supplier?'Confirm receipt of cash below.':'Waiting for supplier to confirm cash.');
+    if(cashRequest)return next(supplier?'Confirm receipt of cash below.':'Waiting for supplier to confirm cash.');
     if(p?.phase==='advance'&&p.method!=='flex')return next(retailer?'Choose a payment method below.':'Waiting for payment before dispatch.');
     if(stage==='not_dispatched'&&!row.plan)return supplier?next('Assign to delivery driver','delivery'):next('Waiting for driver assignment');
     if(stage==='arrived'&&retailer)return next('Check the goods and generate a delivery code below.');
@@ -104,6 +110,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
       if(row.delivery.receipt_state==='review')return next('Waiting for inspection');
       return retailer?null:next('Waiting for the shop to confirm delivery.');
     }
+    if(pendingRelease&&!cash?.review)return next('Advance awaiting reconciliation. Do not pay it again.');
     if(canCash)return <section className="next-guide"><button className="confirm" onClick={()=>document.getElementById('cash-record')?.scrollIntoView({block:'center'})}>{t('Review cash details')} ↓</button></section>;
     if(retailer&&p?.phase==='balance')return next('Choose a payment method below.');
     if(inv&&Number(row.balance?.outstanding)===0&&!cash?.review&&(!supplier||!cash||cash.settled)){
@@ -112,6 +119,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         <button className="confirm" onClick={()=>document.getElementById('current-invoice')?.scrollIntoView({block:'start'})}>{t('View invoice')} ↓</button></section>
     }
     if(inv&&supplier&&Number(row.balance.outstanding)>0&&cash?.settled)return next('Waiting for the remaining payment');
+    if(awaitingCash)return next(cash.retailer!=null?'Waiting for the driver to confirm cash.':'Waiting for the shop to confirm cash.');
     if(cash)return next(cash.review?'Amounts differ. Sent for review.':cash.matched?'Cash confirmed · awaiting handover':'Awaiting cash confirmation');
     return inv?<section className="next-guide"><strong>{t('Balance due')} · {amount(row.balance.outstanding)}</strong>
       <button className="confirm" onClick={()=>document.getElementById('current-invoice')?.scrollIntoView({block:'start'})}>{t('View invoice')} ↓</button></section>:null;
@@ -176,16 +184,19 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         {inv?.adjustments.filter((a:Row)=>a.refund_method).map((a:Row)=><p key={a.id} className="font-semibold text-emerald-900">
           {t('Refunded')} · {t(a.refund_method)} · {amount(a.refund_amount)} · {a.return_settlement_reference}</p>)}
         {p.payments.map((v:Row)=><details key={v.reference}><summary>{v.channel?t(v.channel):t('Online')} · {t(v.phase==='advance'&&row.method==='online'?'Full payment':v.phase)} · {amount(v.amount)} · <strong className="payment-state" data-status={v.status}>{t(v.status)}</strong></summary>{v.reference.replace(/^SIM-/,'PAY-')}</details>)}
+        {held>0&&<div className="bill-row">{t('Awaiting settlement')}<b>{amount(held)}</b></div>}
+        {awaitingCash&&<div className="bill-row">{t('Cash awaiting confirmation')}<b>{amount(cash.retailer??cash.driver)}</b></div>}
         <div className="bill-row">{t('Remaining balance')}<b>{amount(p.remaining)}</b></div>
+        {p.phase==='balance'&&retailer&&<small>{t('Pay part or all of the remaining balance online.')}</small>}
         {inv && Number(row.balance.outstanding)===0 && <strong className="paid-note">{t('Paid in full')}</strong>}
         {o.status==='pending' && p.method!=='flex' && <p>{t('Waiting for supplier confirmation')}</p>}
         {p.review && <p>{t('Payment needs review')}</p>}
-        {p.cash_request&&<div className="grid gap-2">
+        {cashRequest&&<div className="grid gap-2">
           <strong>{t('Cash advance')} · {amount(p.cash_request.amount)}</strong>
           {supplier&&<><button className="confirm" disabled={busy} onClick={()=>send('/supplier'+base+'/cash-advance',{received:true})}>{t('I received this cash')}</button>
           <button disabled={busy} onClick={()=>send('/supplier'+base+'/cash-advance',{received:false})}>{t('Cash not received')}</button></>}
         </div>}
-        {retailer && !p.cash_request && p.phase && <form key={p.phase+":"+price} onSubmit={e=>{
+        {retailer && !cashRequest && !pendingRelease && p.phase && <form key={p.phase+":"+price} onSubmit={e=>{
           e.preventDefault();const form=new FormData(e.currentTarget);
           if(!form.get('channel')||busy)return;
           void send('/demo'+base+'/payments',{phase:p.phase,amount:form.get('amount'),channel:form.get('channel'),request_id:request.current,outcome:'success'})
@@ -197,14 +208,14 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
               {t('I paid the supplier in cash')} · {amount(price)}</button>}
         </form>}
       </section>}
-      {cash && <section id="cash-record"><h3>{t('Cash on delivery')} · {amount(row.collect)}</h3>
+      {cash && (canCash||cash.review||cash.matched||awaitingCash) && <section id="cash-record"><h3>{t('Cash on delivery')} · {amount(row.collect)}</h3>
         <p>{t(cash.settled?'Cash settled':cash.matched?'The shop has paid. The driver still needs to hand over the cash.':'Both the shop and driver must confirm the amount.')}</p>
         <p>{t(cash.review?'Amounts differ. Sent for review.':cash.settled?'Supplier received cash':cash.matched?'Cash confirmed · awaiting handover':'Awaiting cash confirmation')}</p>
         {['driver','retailer','supplier'].map(k=>cash[k]!=null && <p key={k}>{t(k)} · {amount(cash[k])}</p>)}
         {canCash && <form onSubmit={e=>{e.preventDefault();void send(base+'/cash',{amount:new FormData(e.currentTarget).get('amount'),partial:new FormData(e.currentTarget).has('partial')})}}>
-          <label>{t(driver?'Cash collected':retailer?'Cash paid':'Cash received')} (BDT)<input type="number" name="amount" step=".01" min="0.01" defaultValue={supplier?cash.driver:row.collect} required/></label>
+          <label>{t(driver?'Cash collected':retailer?'Cash paid':'Cash received')} (BDT)<input type="number" name="amount" step=".01" min="0.01" max={supplier?cash.driver:row.collect} defaultValue={supplier?cash.driver:row.collect} required/></label>
           {!supplier&&<label><input type="checkbox" name="partial"/> {t('Partial cash payment')}</label>}
-          <button disabled={busy} className="confirm">{t('Confirm cash')}</button></form>}
+          <button disabled={busy} className="confirm">{t(driver?'Confirm cash collected':retailer?'Confirm cash paid':'Confirm driver handover')}</button></form>}
       </section>}
       {inv && <section id="current-invoice" tabIndex={-1} aria-label={t("Invoice")}>
         <h3>{t('Invoice')} · {inv.invoice_number}</h3>{Number(row.balance.outstanding)>0 && <p>{t('Payment deadline')} · {inv.due_date?date(inv.due_date):"—"}</p>}

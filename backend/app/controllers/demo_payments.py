@@ -57,14 +57,52 @@ def simulated_records(session, order):
 
 
 def release(session, order, invoice):
-    if order.cash.get("review") or registration_mode() != "demo" or not complete(session, order, invoice):
+    """Call under the order lock. Only settle complete, undisputed deliveries."""
+    if (registration_mode() != "demo" or not invoice or order.cash.get("review")
+            or order.status in ("cancelled", "rejected")
+            or (invoice.supplier_order_id, invoice.retailer_id, invoice.supplier_id)
+            != (order.id, order.retailer_id, order.supplier_id)):
         return
-    payments = [p for p in simulated_records(session, order) if p.confirmation_status == "test_confirmed"]
-    if sum(p.amount for p in payments) > invoice.net_total - invoice.paid_amount:
+    records = [p for p in simulated_records(session, order) if p.confirmation_status == "test_confirmed"]
+    pending = [p for p in records if not p.reconciled_at]
+    if not pending or not complete(session, order, invoice):
         return
-    for payment in payments:
+    if any(p.payment_phase == "advance" for p in pending):
+        from app.models.complaints import Complaint
+        if session.scalar(select(Complaint.complaint_id).where(
+                Complaint.order_id == str(order.id),
+                Complaint.status.in_(["open", "escalated", "pending_verification"]))):
+            return
+    if any(p.invoice_id not in (None, invoice.id) for p in records):
+        return
+    cash = Decimal(order.cash["retailer"]) if order.cash.get("matched") else Decimal(0)
+    refunds = sum(a.refund_amount for a in invoice.adjustments)
+    if invoice.paid_amount + sum(p.amount for p in records) + cash - refunds > invoice.net_total:
+        return
+    for payment in pending:
         payment.invoice_id = invoice.id
-        payment.reconciled_at = payment.reconciled_at or datetime.now(UTC)
+        payment.reconciled_at = datetime.now(UTC)
+    session.flush()
+    # The invoice may have loaded its payment collection before the link was saved.
+    session.expire(invoice, ["payments"])
+
+
+def reconcile_held(session):
+    """Retry older confirmed orders on maintenance runs, skipping disputed or busy orders."""
+    if registration_mode() != "demo":
+        return
+    from app.models.core import Order
+    from app.models.complaints import Complaint
+    from sqlalchemy import String, cast
+    held = select(PaymentRecord.supplier_order_id).where(
+        PaymentRecord.provider == PROVIDER, PaymentRecord.is_test.is_(True),
+        PaymentRecord.confirmation_status == "test_confirmed", PaymentRecord.reconciled_at.is_(None))
+    disputed = select(Complaint.order_id).where(Complaint.status.in_(["open","escalated","pending_verification"]))
+    query = (select(Order, Invoice).join(Invoice, Invoice.supplier_order_id == Order.id)
+             .where(Order.id.in_(held), cast(Order.id, String).not_in(disputed))
+             .order_by(Order.id).with_for_update(of=Order, skip_locked=True))
+    for order, invoice in session.execute(query):
+        release(session, order, invoice)
 
 
 def advance_invoice(order, payment):
@@ -95,6 +133,8 @@ def summary(session, order):
     refunded = sum((a.refund_amount for a in invoice.adjustments), Decimal(0)) if invoice else Decimal(0)
     total += refunded
     due = max(total - paid, Decimal("0.00"))
+    held = sum((p.amount for p in records if p.confirmation_status == "test_confirmed"
+                and not p.reconciled_at), Decimal("0.00"))
     phase = None
     if not closed and due:
         if ready:
@@ -110,11 +150,18 @@ def summary(session, order):
     cash_paid = Decimal(order.cash["retailer"]) if order.cash.get("matched") else Decimal(0)
     if ready and order.cash.get("matched") and due > cash_paid and not order.cash.get("review") and not closed:
         phase = "balance"
-    return dict(method=order.payment_method, cash_request=order.cash_request, cash=order.cash, target=target, paid=paid, cash_paid=cash_paid,
+    remaining = max(Decimal(0), due - cash_paid)
+    if invoice and registration_mode() == "demo":
+        from app.services.account_balance import account_balance
+        outstanding = account_balance(invoice, order)["balance_due"]
+        remaining = max(Decimal(0), outstanding - held)
+    if order.cash.get("review") or (invoice and held) or not remaining:
+        phase = None
+    return dict(held=held, method=order.payment_method, cash_request=order.cash_request, cash=order.cash, target=target, paid=paid, cash_paid=cash_paid,
                 cash_due=due if order.payment_method in ("cod","advance_cod") and not closed else None,
                 simulation=True, order_id=order.id, phase=phase,
-                deadline=invoice.due_date if invoice else None, remaining=0 if closed else max(Decimal(0),due-cash_paid),
-                review=bool((invoice and not ready) or paid > total or (closed and paid)),
+                deadline=invoice.due_date if invoice else None, remaining=0 if closed else remaining,
+                review=bool((invoice and (not ready or held)) or paid > total or (closed and paid)),
                 payments=[dict(channel=p.channel, reference=p.payment_reference, amount=p.amount, phase=p.payment_phase,
                     status="Failed" if p.confirmation_status == "failed" else
                     "Cash received" if p.channel == "Cash" else "Released" if p.reconciled_at else "Refund pending" if closed else "Held")
@@ -158,6 +205,8 @@ def pay(order_id: PathID, data: Charge, session: Database, retailer: Retailer):
     if data.phase == "advance" and payment.confirmed_at:
         order.advance_document = advance_invoice(order, payment)
     release(session, order, invoice)
+    if invoice and status == "test_confirmed" and not payment.reconciled_at:
+        raise HTTPException(409, "Payment could not be reconciled. Check the invoice.")
     result = summary(session, order)
     session.commit()
     return result

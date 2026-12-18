@@ -72,7 +72,9 @@ def routine(session, order, retailer):
 def confirm(order_id: PathID, session: Database, retailer: Retailer):
     order = owned_order(session,retailer,order_id,lock=True)
     invoice = session.scalar(select(Invoice).filter_by(supplier_order_id=order.id))
-    if not invoice:
+    if invoice:
+        release(session,order,invoice)
+    else:
         invoice = routine(session,order,retailer)
     if not invoice:
         raise HTTPException(409,"This delivery needs independent inspection. Contact an administrator.")
@@ -126,7 +128,7 @@ def driver_details(order_id: PathID, session: Database, credentials: Credentials
 class Amount(BaseModel):
     model_config = ConfigDict(extra="forbid")
     partial: bool = False
-    amount: Decimal = Field(ge=0,max_digits=16,decimal_places=2)
+    amount: Decimal = Field(gt=0,max_digits=16,decimal_places=2,allow_inf_nan=False)
 
 
 def cash_update(session,order,role,actor_id,amount,partial=False):
@@ -138,6 +140,8 @@ def cash_update(session,order,role,actor_id,amount,partial=False):
     due = Decimal(state["driver"]) if state.get("matched") else summary(session,order)["cash_due"]
     if due is None:
         raise HTTPException(409,"Order is closed.")
+    if amount > due:
+        raise HTTPException(409, "Cash cannot exceed the amount due.")
     if role in state:
         if Decimal(state[role])!=amount:
             raise HTTPException(409,"Already recorded. Request a review for changes.")
@@ -199,6 +203,7 @@ def resolve(order_id: PathID,session: Database,admin: Admin,data: Resolution):
     history=state.get("history",[])+[dict(records={k:v for k,v in state.items() if k!="history"},
                 reviewer=admin.id,reason=data.reason,at=datetime.now(timezone.utc).isoformat())]
     order.cash={"history":history}
+    release(session, order, session.scalar(select(Invoice).filter_by(supplier_order_id=order.id)))
     session.commit()
     return {"review":False}
 

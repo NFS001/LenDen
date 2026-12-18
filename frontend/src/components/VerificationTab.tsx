@@ -1,3 +1,4 @@
+import { FaceSuccess } from './FaceSuccess';
 import { NidComparison } from './NidComparison';
 import { Store, BadgeCheck, CheckCircle2, Clock, AlertCircle, Phone, FileCheck2, ScanFace } from 'lucide-react';
 import { useLocale } from '../locale';
@@ -703,9 +704,9 @@ export function VerificationTab({ token, role, onVerifiedChange }: VerificationT
             {status?.mode === 'demo' && !status.verified && (
               <fieldset className="space-y-2">
                 <legend>{t("Identity check")}</legend>
-                {status.identity_passed && <p>{t("Face comparison complete.")}</p>}
-                {!status.identity_passed && <NidComparison onResult={async outcome => {
-                  await apiRequest('/verification/identity/demo/' + outcome, {token, method: 'POST'});
+                {status.identity_passed && <FaceSuccess/>}
+                {!status.identity_passed && <NidComparison onResult={async (outcome,scan) => {
+                  await apiRequest('/verification/identity/demo/' + outcome, {token, method: 'POST',body:JSON.stringify(scan)});
                   await loadMyStatus();
                 }}/> }
                 {status.can_request_assistance && !status.identity_passed && (

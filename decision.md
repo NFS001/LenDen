@@ -601,3 +601,9 @@ Account-facing invoices and ledger balances use the same calculation. Official v
 ## Complaint evidence · 2026-12-17
 
 Retailers own missing-item reports and complaint photos. Suppliers can review the report and photo, reply and escalate. Previously attached supplier photos retain their original attribution.
+
+## Face matching and payment settlement · 2026-12-18
+
+The uploaded image and camera frames stay in the browser. A local portrait match uses both FaceRes similarity and normalized descriptor agreement over at least ten seconds. Low confidence requires a retry. The green check reports portrait agreement only. It cannot prove government identity, and browser summaries are untrusted outside the prototype. Production continues to require a trusted identity provider.
+
+Cash collection belongs only to COD and advance plus COD. A cash advance acknowledged by the supplier before dispatch remains a separate action. For advance plus credit the remainder is payable online in instalments. Only matched driver and retailer amounts settle COD. Driver handover changes supplier cash custody separately. Retry eligible unreconciled prototype receipts during maintenance, repeated delivery confirmation and cash review resolution. Keep incomplete, disputed and excessive payments for review.

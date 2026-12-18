@@ -83,13 +83,50 @@ def test_settlement(demo, method, monkeypatch):
     for _ in range(2):
         response=client.post("/retailer"+path+"/confirm-delivery", headers=retailer)
         assert response.is_success, response.text
+    def assert_balance(expected):
+        for role, user in (("retailer", retailer), ("supplier", supplier)):
+            snapshot = client.get(path+"/summary", headers=user).json()
+            assert Decimal(snapshot["payment"]["remaining"]) == expected
+            assert Decimal(snapshot["payment"]["held"]) == 0
+            assert Decimal(snapshot["balance"]["outstanding"]) == expected
+            assert Decimal(client.get("/ledger",headers=user).json()["total_outstanding"]) == expected
+            bill, = client.get(f"/{role}/invoices",headers=user).json()["items"]
+            assert Decimal(bill["balance_due"]) == expected
+            assert Decimal(bill["paid_amount"]) == 240 - expected
+
+    assert_balance(0 if method=="online" else 180 if method.startswith("advance") else 240)
+    if method == "advance_credit":
+        # Recreate an older invoice with an unlinked held advance.
+        from sqlalchemy import select
+        from sqlalchemy.orm import Session
+        from app.models.invoicing import PaymentRecord
+        from app.controllers.demo_payments import reconcile_held
+        with Session(demo[1]) as db, db.begin():
+            row = db.scalar(select(PaymentRecord).filter_by(supplier_order_id=oid))
+            row.invoice_id = row.reconciled_at = None
+        waiting = client.get(path+"/summary", headers=retailer).json()["payment"]
+        assert waiting["review"] and not waiting["phase"] and waiting["held"] == 60
+        with Session(demo[1]) as db, db.begin():
+            reconcile_held(db)
+            reconcile_held(db)
+        assert_balance(180)
+    if not method.endswith("cod"):
+        assert "cash" not in client.get(path+"/summary",headers=retailer).json()
+        assert client.post(path+"/cash",headers=retailer,json={"amount":1}).status_code == 409
+        assert client.post("/driver"+path+"/cash",headers=driver,json={"amount":1}).status_code == 409
     if method.endswith("cod"):
+        assert client.post(path+"/cash",headers=retailer,json={"amount":0}).status_code == 422
+        assert client.post(path+"/cash",headers=retailer,json={"amount":241}).status_code == 409
         data=dict(amount=100,partial=True) if partial else dict(amount=240 if method=="cod" else 180)
         assert client.post(path+"/cash",headers=supplier,json=data).status_code==409
+        if partial:
+            assert client.post(path+"/cash",headers=retailer,json=data).is_success
+            assert_balance(240)
         assert client.post("/driver"+path+"/cash",headers=driver,json=data).is_success
         statement=client.get("/ledger/business/statement",headers=supplier).json()
         assert any(r["order"]==oid and Decimal(r["driver"])==data["amount"] for r in statement["cash"])
         assert client.post(path+"/cash",headers=retailer,json=data).is_success
+        assert_balance(140 if partial else 0)
         assert client.post(path+"/cash",headers=supplier,json=data).is_success
         if partial:
             view=client.get(path+"/summary",headers=retailer).json()
@@ -107,8 +144,16 @@ def test_settlement(demo, method, monkeypatch):
             request_id=str(uuid4()),payment_method="credit",items=[dict(product_id=pid,quantity=2)])).status_code==409
         monkeypatch.setattr(credit_policy, "now", lambda: clock)
     if method.endswith("credit"):
+        due = 240 if method=="credit" else 180
+        payment = dict(advance, phase="balance", amount=80,request_id=str(uuid4()))
+        for _ in range(2):
+            assert client.post("/demo"+path+"/payments",headers=retailer,json=payment).is_success
+        assert_balance(due-80)
         assert client.post("/demo"+path+"/payments",headers=retailer,json=dict(
-            advance, phase="balance", amount=240 if method=="credit" else 180,request_id=str(uuid4()))).is_success
+            payment,amount=due,request_id=str(uuid4()))).status_code==409
+        assert client.post("/demo"+path+"/payments",headers=retailer,json=dict(
+            payment,amount=due-80,request_id=str(uuid4()))).is_success
+    assert_balance(0)
     view=client.get(path+"/summary",headers=supplier).json()
     assert view["delivery"]["receipt_state"]=="confirmed"
     assert Decimal(view["balance"]["outstanding"])==0

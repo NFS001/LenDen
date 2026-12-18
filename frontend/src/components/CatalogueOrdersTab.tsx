@@ -1061,7 +1061,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
               <p className="checkout-total"><strong>{t("Subtotal")}</strong><strong>{money(subtotal)}</strong></p>
               <div className="terms-choice"><label>{t("Payment terms")}
                 <select value={paymentMethod} onChange={e=>chooseMethod(e.target.value)}><option value="">{t('Choose payment terms')}</option>{Object.entries(methods).filter(([k])=>k!=="flex").map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}</select>
-                </label><small>{t(!paymentMethod?'Choose payment terms':paymentMethod==="cod"?"Pay your driver when the order arrives.":paymentMethod==="credit"?"Pay by the invoice deadline.":"Pay each supplier after they confirm your order.")}</small></div>
+                </label><small>{t(!paymentMethod?'Choose payment terms':paymentMethod==="cod"?"Pay your driver when the order arrives.":paymentMethod==="credit"?"Pay by the invoice deadline.":paymentMethod==="advance_credit"?"Pay the advance first. Pay the rest online after delivery.":paymentMethod==="advance_cod"?"Pay the advance first. Pay the driver the rest in cash.":"Pay each supplier after they confirm your order.")}</small></div>
               <button disabled={placing||!paymentMethod} onClick={placeOrder} className="add">
                 <ShoppingBasket size={17}/>{placing ? t('Placing Order...') : t('Place order')} · {money(subtotal)}
               </button>

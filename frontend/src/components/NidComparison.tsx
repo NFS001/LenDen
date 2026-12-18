@@ -1,8 +1,9 @@
+import { FaceSuccess } from './FaceSuccess';
 import { ApiError } from '../api';
 import { PdfPortrait } from './PdfPortrait';
 import { useEffect, useRef, useState } from 'react';
 import type { Config, Human } from '@vladmandic/human';
-import { Camera, CheckCircle2, AlertTriangle, Upload, X, RotateCcw, ScanFace } from 'lucide-react';
+import { Camera, CircleX, AlertTriangle, Upload, X, RotateCcw, ScanFace } from 'lucide-react';
 import { useLocale } from '../locale';
 
 type MatchOutcome = 'success' | 'face_mismatch';
@@ -11,7 +12,19 @@ type ScanState = 'idle' | 'scanning' | 'matched' | 'mismatch' | 'error';
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_SCAN_MS = 45000;
 const SCAN_INTERVAL_MS = 80;
-const MATCH_THRESHOLD = 0.5;
+// FaceRes distance alone can overrate pairs with small descriptor magnitudes.
+// Compare direction as well. Keep descriptors in memory for this scan only.
+function cosine(a:number[],b:number[]){
+  if(a.length!==1024||b.length!==a.length)return NaN;
+  let dot=0,aa=0,bb=0;
+  for(let i=0;i<a.length;i++){
+    dot+=a[i]*b[i];aa+=a[i]*a[i];bb+=b[i]*b[i];
+  }
+  return Math.min(1,dot/Math.sqrt(aa*bb));
+}
+
+type ScanSummary={samples:number; duration_ms:number; median:number; minimum:number};
+
 
 const HUMAN_CONFIG: Partial<Config> = {
   modelBasePath: '/nid-preview/models/',
@@ -108,7 +121,7 @@ function brightness(canvas: HTMLCanvasElement, box: number[]) {
   return sum / 256;
 }
 
-export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome) => Promise<void> }) {
+export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome, scan?:ScanSummary) => Promise<void> }) {
   const { t } = useLocale();
   const camera = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -166,7 +179,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
 
       const docFaces = docResult.face ?? [];
       const docEmbedding = docFaces.length === 1 ? docFaces[0]?.embedding : undefined;
-      if (docFaces.length !== 1 || !docEmbedding?.length) {
+      if (docFaces.length !== 1 || docEmbedding?.length!==1024 || !Number.isFinite(cosine(docEmbedding,docEmbedding)) || Math.min(...docFaces[0].box.slice(2))<64) {
         stop();
         setActive(false);
         setScanState('error');
@@ -189,6 +202,9 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
       let lowScores = 0;
       let review = false;
       let matched = false;
+      let scan:ScanSummary|undefined;
+      const scores:number[]=[];
+      let interruptions=0;
       let hint = initialPrompt;
       let displayed = hint;
       let pending = hint;
@@ -227,11 +243,13 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
           break;
         }
         if (!face?.embedding?.length || face.mesh.length < 468 || !face.rotation) {
+          if(baseline && ++interruptions>=4){review=true;break}
           hold = undefined;
           consecutive = lowScores = 0;
           hint = initialPrompt;
           continue;
         }
+        interruptions=0;
         const [x, y, w, h] = face.boxRaw;
         if (w < 0.18 || h < 0.2 || Math.abs(x + w/2 - 0.5) > 0.25 || Math.abs(y + h/2 - 0.5) > 0.25) {
           hold = undefined;
@@ -248,20 +266,25 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
         }
         const {yaw, pitch} = face.rotation.angle;
         const score = human.match.similarity(docEmbedding, face.embedding);
-        if (![score, yaw, pitch].every(Number.isFinite)) {
+        const alignment=cosine(docEmbedding,face.embedding);
+        if (![score, alignment, yaw, pitch].every(Number.isFinite)) {
           hold = undefined;
           consecutive = lowScores = 0;
           hint = initialPrompt;
           continue;
         }
-        if (score < MATCH_THRESHOLD) {
+        if (alignment < 0.58 || score < 0.48) {
           hold = undefined;
           consecutive = 0;
-          if (baseline || score >= 0.45) {
-            review = true;
-            hint = baseline ? 'Keep your face in view and lift gently.' : 'Uncertain match. Review your portrait and try again.';
-            lowScores = 0;
-          } else if (++lowScores >= 4) break;
+          review = alignment>=0.45 && score>=0.4;
+          hint = 'Uncertain match. Review your portrait and try again.';
+          // Never combine progress from different identities.
+          if (baseline || ++lowScores>=4) {
+            if (!review) lowScores=4;
+            break;
+          }
+          captured=0;
+          scores.length=0;
           continue;
         }
         review = false;
@@ -275,6 +298,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
             continue;
           }
           lastValid = now;
+          scores.push(alignment);
           captured = Math.min(baselineMs, captured + delta);
           advance(Math.floor(100 * captured / captureMs));
           if (++consecutive < 3 || captured < baselineMs) continue;
@@ -298,6 +322,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
           hold = {yaw, pitch, start: now};
           consecutive = 0;
         } else {
+          scores.push(alignment);
           captured += delta;
         }
         hint = holdPrompt;
@@ -308,6 +333,10 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
         const elapsed = now - hold.start;
         advance(Math.min(99, Math.floor(100 * captured / captureMs)));
         if (++consecutive >= 3 && elapsed >= 1000 && captured >= captureMs) {
+          const ordered=[...scores].sort((a,b)=>a-b);
+          const median=ordered[Math.floor(ordered.length/2)];
+          if(ordered.length<16 || median<0.62){review=true;break}
+          scan={samples:ordered.length,duration_ms:Math.floor(captured),minimum:ordered[0],median};
           matched = true;
           advance(100);
           setMessage(completePrompt);
@@ -325,7 +354,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
         return;
       }
       const outcome: MatchOutcome = matched ? 'success' : 'face_mismatch';
-      if (onResult) await onResult(outcome);
+      if (onResult) await onResult(outcome,scan);
       if (id === generation.current) {
         setScanState(outcome === 'success' ? 'matched' : 'mismatch');
         setMessage(
@@ -467,7 +496,7 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
         </div>
       </div>
 
-      {!active && (
+      {!active && scanState!=='matched' && (
         <div className="flex flex-wrap gap-2">
           {file && <p className="text-xs text-slate-600">{t('Allow about 10 seconds. Look ahead, then lift your chin slightly and hold still.')}</p>}
           <button
@@ -482,27 +511,14 @@ export function NidComparison({ onResult }: { onResult?: (outcome: MatchOutcome)
         </div>
       )}
 
-      {message && scanState === 'matched' && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex items-center gap-2.5 p-3 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-medium"
-        >
-          <CheckCircle2 size={18} className="text-emerald-700 shrink-0" />
-          <span>{t(message)}</span>
-        </div>
-      )}
-
-      {message && (scanState === 'mismatch' || scanState === 'error') && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex items-center justify-between gap-3 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium"
-        >
-          <span className="inline-flex items-center gap-2">
-            <AlertTriangle size={18} className="text-amber-700 shrink-0" />
-            <span>{t(message)}</span>
-          </span>
+      {message && scanState==='matched' && <FaceSuccess/>}
+      {message && (scanState==='mismatch'||scanState==='error') && (
+        <div role="alert" className={`flex items-center gap-3 rounded-xl border p-4 ${scanState==='mismatch'
+          ?'border-red-300 bg-red-50 text-red-900':'border-amber-300 bg-amber-50 text-amber-950'}`}>
+          {scanState==='mismatch'?<CircleX aria-hidden size={34} className="shrink-0 text-red-700"/>:
+            <AlertTriangle aria-hidden size={30} className="shrink-0"/>}
+          <div><strong className="block text-base">{t(scanState==='mismatch'?'Face mismatch':'Scan incomplete')}</strong>
+            <span className="text-sm">{t(message)}</span></div>
         </div>
       )}
 

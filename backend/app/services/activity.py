@@ -215,6 +215,8 @@ def sweep_activity(session):
         return
     for offer in session.scalars(select(Offer).where(Offer.starts_at<=now,Offer.expires_at>now)):
         promotion(session,offer.id,offer.product_id,offer.target_areas)
+    from app.controllers.demo_payments import reconcile_held
+    reconcile_held(session)
     active_due=[]
     for bill in session.scalars(select(Invoice).where(Invoice.due_date<=today+timedelta(days=3))):
         facts=projected(session,bill)
