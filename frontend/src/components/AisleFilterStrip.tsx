@@ -118,7 +118,10 @@ export function AisleFilterStrip({
             >
               <span className="aisle-image" style={{ backgroundColor: TILE_PASTELS[idx % TILE_PASTELS.length] }}>
                 {INGREDIENTS[cat] ? (
-                  <span className="aisle-crop" style={{backgroundPosition: INGREDIENTS[cat]}}/>
+                  <span className="aisle-crop">
+                    <img className="aisle-sprite" {...asset('/categories/ingredients.png')} alt=""
+                      style={{transformOrigin: INGREDIENTS[cat]}}/>
+                  </span>
                 ) : img ? (
                   <img {...asset(img)} alt=""/>
                 ) : <Package size={30}/>}

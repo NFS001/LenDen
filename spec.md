@@ -303,3 +303,8 @@ Example with a unit price of ৳121.50 and 28 accepted out of 30 produces a ৳3
 
 Optional Supabase storage uses lenden-public for approved raster assets and lenden-private for documents, profile photos and complaint evidence. Server-only access uses SUPABASE_SECRET_KEY. VITE_SUPABASE_ASSETS enables public URLs with local fallback. Legacy inline images remain readable. Deployment requires verified copies and live access checks.
 Production targets the Singapore project fbzelesjtpmahaaeiwvb. New private uploads use Supabase. Legacy photos still render from retained Neon bytes.
+
+
+## Supabase public image cleanup
+
+79 verified public images now load directly from Supabase with a local SVG placeholder. Payment logos, local SVG branding, fonts, model files and credits remain bundled. This supersedes the VITE_SUPABASE_ASSETS toggle and local duplicate fallback. See backend/scripts/public-assets.json for SHA-256 checksums.

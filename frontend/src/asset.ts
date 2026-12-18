@@ -1,15 +1,14 @@
-const root = import.meta.env.VITE_SUPABASE_ASSETS === 'true'
-  ? 'https://fbzelesjtpmahaaeiwvb.supabase.co/storage/v1/object/public/lenden-public'
-  : '';
+const root = 'https://fbzelesjtpmahaaeiwvb.supabase.co/storage/v1/object/public/lenden-public';
 
 export function asset(src: string) {
-  const url = root && /^\/(products|categories|brands|payments)\/[\w./ -]+\.(webp|png|jpe?g)$/i.test(src)
-    && !src.includes('..') ? root + src : src;
+  const remote = /^\/(products|categories|brands)\/[\w./ -]+\.(webp|png|jpe?g)$/i.test(src)
+    && !src.includes('..');
   return {
-    src: url,
-    onError(event: {currentTarget: HTMLImageElement}) {
-      if (url !== src && event.currentTarget.getAttribute('src') === url) {
-        event.currentTarget.src = src;
+    src: remote ? root + src : src,
+    onError({currentTarget}: {currentTarget: HTMLImageElement}) {
+      if (currentTarget.getAttribute('src') !== '/image-placeholder.svg') {
+        currentTarget.src = '/image-placeholder.svg';
+        currentTarget.classList.remove('aisle-sprite');
       }
     },
   };

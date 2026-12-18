@@ -1,5 +1,7 @@
 """Copy and verify LenDen files. Never remove originals or change database rows."""
 import argparse
+import hashlib
+import json
 import base64
 from pathlib import Path
 from uuid import uuid4
@@ -93,10 +95,20 @@ def copy_files(bucket, rows):
 if __name__ == "__main__":
     load_dotenv(ROOT / "backend/.env", interpolate=False)
     parser = argparse.ArgumentParser()
+    parser.add_argument("--verify-public", action="store_true")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--private", action="store_true")
     args = parser.parse_args()
-    if not args.apply:
+    if args.verify_public:
+        manifest = json.loads(Path(__file__).with_name("public-assets.json").read_text())
+        with httpx.Client(timeout=30) as client:
+            for path, digest in manifest.items():
+                response = client.get(PROJECT + "/storage/v1/object/public/" + PUBLIC + path)
+                response.raise_for_status()
+                if hashlib.sha256(response.content).hexdigest() != digest:
+                    raise RuntimeError(f"Unexpected image contents at {path}")
+        print("Verified hosted images:", len(manifest))
+    elif not args.apply:
         print("Local public images checked:", sum(1 for _ in assets()))
     else:
         for name in ([PRIVATE] if args.private else [PUBLIC]):

@@ -629,3 +629,8 @@ Neon’s configured history retention was six hours during this release. A local
 
 Use Singapore project fbzelesjtpmahaaeiwvb for images and files. Keep Neon and existing FastAPI permissions. Enable each storage path only after copy and access tests pass. Keep original files. See frontend/supabase/README.md for rollout and rollback.
 Rollout on 2026-12-19 verified 83 public assets and 16 private records byte for byte. Anonymous reads succeeded for the public probe and were denied for the private probe. Original records remain in Neon.
+
+
+## Supabase public image cleanup
+
+79 verified public images now load directly from Supabase with a local SVG placeholder. Payment logos, local SVG branding, fonts, model files and credits remain bundled. This supersedes the VITE_SUPABASE_ASSETS toggle and local duplicate fallback. See backend/scripts/public-assets.json for SHA-256 checksums.
