@@ -42,7 +42,8 @@ def save_inventory_receipt(line_id, data, session, retailer, order):
     allocation = required(session.scalar(select(StockAllocation).where(
         StockAllocation.item_id == line_id, StockAllocation.product_id == data.product_id)), "Allocated product not found")
     correction = (order.quantity_review or {}).get("adjustment") or {}
-    if (correction.get("line"), correction.get("product")) == (line_id, data.product_id) and data.units != correction["received"]:
+    if any((p.get("line"),p.get("product"))==(line_id,data.product_id) and data.units!=p["received"]
+           for p in correction.get("lines",[correction])):
         raise HTTPException(409, "The shortage has already been settled.")
     receipt = session.scalar(select(DeliveryReceipt).filter_by(line_id=line_id, product_id=data.product_id))
     if receipt:
@@ -120,8 +121,9 @@ def open_return(data: ReturnInput, session: Database, retailer: Retailer):
     order = session.get(Order, session.get(OrderItem, receipt.line_id).order_id)
     correction = (order.quantity_review or {}).get("adjustment") or {}
     cap = receipt.units
-    if (correction.get("line"), correction.get("product")) == (receipt.line_id, receipt.product_id):
-        cap = min(cap, correction["received"])
+    for part in correction.get("lines",[correction]):
+        if (part.get("line"),part.get("product"))==(receipt.line_id,receipt.product_id):
+            cap=min(cap,part["received"])
     if data.quantity + used_quantity(session, receipt_id=receipt.id) > cap:
         raise HTTPException(409, "Return quantity exceeds remaining received units")
     if data.damage_id:
@@ -246,3 +248,21 @@ def settle(case_id: PathID, data: Settlement, session: Database, retailer: Retai
         return case
     session.commit()
     return case
+
+
+@router.post("/retailer/returns/{case_id}/refund-received")
+def received(case_id: PathID, session: Database, retailer: Retailer):
+    from datetime import datetime, timezone
+    from app.services.activity import notify
+    if "payments" not in session.info.get("staff_rights",["payments"]):
+        raise HTTPException(403,"Payment permission required.")
+    case, _, order = transition(session, retailer, case_id, "completed")
+    attach_adjustments(session,[case])
+    if not getattr(case,"refund_amount",None):
+        raise HTTPException(409,"Only processed refunds can be confirmed.")
+    if not case.refund_received_at:
+        case.refund_received_at=datetime.now(timezone.utc)
+        add_history(order,retailer,"refund_received",f"Return #{case.id}")
+        notify(session,order.supplier_id,"payments","returns","Refund received",f"ORD-{order.id:05d}",order_id=order.id)
+        session.commit()
+    return {"received":True}

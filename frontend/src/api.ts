@@ -73,6 +73,9 @@ export async function apiRequest<T = any>(
     throw new ApiError(res.status, msg, field);
   }
 
+  if(token&&rest.method&&rest.method!=='GET'&&!path.startsWith('/activity')&&!path.endsWith('/seen')){
+    window.dispatchEvent(new Event('lenden-updated'));
+  }
   return data as T;
 }
 

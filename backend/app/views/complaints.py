@@ -15,6 +15,7 @@ class Shortage(BaseModel):
 class OpenComplaint(BaseModel):
     photo: str | None = Field(default=None, min_length=1, max_length=700000)
     shortage: Shortage | None = None
+    shortages: list[Shortage] = Field(default_factory=list, max_length=100)
     model_config = ConfigDict(extra="forbid")
 
     description: NonblankText

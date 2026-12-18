@@ -109,8 +109,9 @@ def read(item_id: PathID, session: Database, retailer: Retailer):
 @router.get("/items/{item_id}/movements")
 def movements(item_id: PathID, session: Database, retailer: Retailer, page: int = Query(1, ge=1)):
     stock(session, retailer, item_id)
-    return session.scalars(select(StockMovement).filter_by(item_id=item_id)
+    rows = session.scalars(select(StockMovement).filter_by(item_id=item_id)
                            .order_by(StockMovement.movement_id.desc()).offset((page - 1) * 50).limit(50)).all()
+    return [{**vars(r),"movement_type":"shortage_adjustment"} if r.shortage_case_id else r for r in rows]
 
 
 def reduce(session, retailer, item_id, qty, kind, price=None):

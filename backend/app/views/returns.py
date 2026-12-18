@@ -34,7 +34,11 @@ class Settlement(BaseModel):
     reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=350, pattern=r"^[^\x00]+$")]
 
 
+from datetime import datetime
+
+
 class ReturnView(BaseModel):
+    refund_received_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     receipt_id: int

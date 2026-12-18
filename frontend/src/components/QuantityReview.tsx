@@ -14,15 +14,34 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
   const path='/complaints/'+id;
   useEffect(()=>{
     let active=true;
-    const update=()=>apiRequest(path+'/quantity',{token}).then(d=>{if(active){fail(false);set(d);reviewing(["escalated","approved"].includes(d.review?.state)?id:undefined)}}).catch(()=>{if(active)fail(true)});
+    let first=true,loading=false;
+    async function update(){
+      if(loading||document.hidden)return;
+      loading=true;
+      try{
+        const d=await apiRequest(path+'/quantity'+(first?'':'?photos=false'),{token});
+        if(!active)return;
+        const includePhotos=first;
+        fail(false);
+        set((prev:any)=>({...d,photos:includePhotos?d.photos:prev?.photos||{}}));
+        reviewing(["escalated","approved"].includes(d.review?.state)?id:undefined);
+        first=false;
+      }catch{if(active)fail(true)}finally{loading=false}
+    }
     void update();
-    const timer=setInterval(update,10000);
-    return ()=>{active=false;clearInterval(timer)};
+    const timer=setInterval(update,15000);
+    window.addEventListener('focus',update);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',update)};
   },[path,token,reviewing,id]);
   const q=data?.review;
   if(failed)return <p role="alert">{t('Delivery proof unavailable. Retrying…')}</p>;
   if(!data)return <p role="status">{t('Loading…')}</p>;
-  const supplier=role==='supplier',admin=role==='admin',matched=q.expected===q.proof&&(q.units==null||q.proof===q.units);
+  const supplier=role==='supplier',admin=role==='admin';
+  const parts:any[]=q.lines||[q];
+  const proof=(p:any)=>data.quantities.find((v:any)=>v.line_id===p.line&&v.product_id===p.product)?.units??(p===q?q.proof:undefined);
+  const matched=parts.every(p=>proof(p)===p.expected)&&(q.units==null||q.proof===q.units);
+  const decision={received:q.received,counts:parts.map(p=>p.received)};
+  const summary=parts.length>1?parts.length+' '+t('Products'):q.received+' '+t('units');
   const item=data.lines?.[line];
   async function change(action:string,body:object){
     setBusy(true);say('');
@@ -30,11 +49,15 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
       await apiRequest('/'+role+path+'/'+action,{token,method:'POST',body:JSON.stringify(body)});
       const next=await apiRequest(path+'/quantity',{token});
       set(next);reviewing(next.review?.state==='approved'?id:undefined);
-      refresh();window.dispatchEvent(new Event('lenden-finance'));
+      refresh();window.dispatchEvent(new Event('lenden-finance'));window.dispatchEvent(new Event('lenden-stock'));
     }catch(err:any){say(t(err.message))}finally{setBusy(false)}
   }
   return <div className="case-proof">
-    {q.name&&<strong>{t('Retailer reported missing units')} · {q.name} · {q.expected-q.received}</strong>}
+    {q.name&&<div className="count-list"><strong>{t('Retailer reported missing units')}</strong>
+      {parts.map(p=><div key={p.line+'-'+p.product}>
+        <b>{p.name}</b><span>{t('Expected')} {p.expected} · {t('Retailer received')} {p.received} · {t('Delivery proof')} {proof(p)??'—'}</span>
+        <strong>{t('Missing units')} {p.expected-p.received} · {money(p.amount,lang==='bn')}</strong>
+      </div>)}</div>}
     {Object.entries(data.photos).map(([who,image])=><figure key={who}>
       <figcaption className="font-semibold">{t(who==='retailer'?'Retailer’s photo':'Supplier’s photo')}</figcaption>
       <img alt={t('Complaint photo')} className="max-h-96 max-w-full rounded-lg object-contain" src={'data:image/jpeg;base64,'+image}/>
@@ -71,21 +94,19 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
       </form>
     </details>}
     {q.state&&<>
-    <strong>{q.name} · {t(q.state)}</strong>
-    <p>{t('Expected')} {q.expected} · {t('Retailer received')} {q.received}</p>
-    {q.proof!=null&&<p>{t('Delivery proof')} {q.proof} · {q.driver_name}</p>}
+    <strong>{t(q.state)}</strong>
     {q.units!=null&&<p>{t('Driver statement')} · {q.units} · {q.note}</p>}
     {q.evidence&&<p>{t('Supplier evidence')} · {q.evidence}</p>}
     {q.decision&&<p>{t('Decision reason')} · {q.decision}</p>}
     {q.amount&&<p>{t('Disputed amount')} · {money(q.amount,lang==='bn')}</p>}
-    {supplier&&status==='open'&&q.proof>=q.received&&q.proof!=null&&['reported','answered','asked'].includes(q.state)&&
-      <button type="button" className="service-secondary" disabled={busy} onClick={()=>void change('approve-shortage',{received:q.received})}>
-        {t('Approve received quantity')} · {q.received} {t('units')}
+    {supplier&&status==='open'&&parts.every(p=>proof(p)!=null&&proof(p)>=p.received)&&['reported','answered','asked'].includes(q.state)&&
+      <button type="button" className="service-secondary" disabled={busy} onClick={()=>void change('approve-shortage',decision)}>
+        {t('Approve received quantity')} · {summary}
       </button>}
     {q.state==='approved'&&(role==='retailer'?<div className="grid gap-2">
       <p>{t('Check all other items are complete. This updates stock and the invoice and releases eligible payments.')}</p>
-      <button type="button" className="service-secondary" disabled={busy} onClick={()=>void change('settle',{received:q.received})}>
-        {t('Confirm adjusted delivery')} · {q.received} {t('units')}
+      <button type="button" className="service-secondary" disabled={busy} onClick={()=>void change('settle',decision)}>
+        {t('Confirm adjusted delivery')} · {summary}
       </button>
     </div>:<p>{t('Waiting for the shop to confirm delivery.')}</p>)}
     {q.state==='reported'&&!data.ready&&<p>{t('Wait for the driver to finish the handoff.')}</p>}

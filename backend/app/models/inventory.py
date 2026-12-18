@@ -60,6 +60,7 @@ class StockMovement(Base):
     actor_id: Mapped[int | None]
     actor_name: Mapped[str | None]
     item_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_balances.item_id"))
+    shortage_case_id: Mapped[int | None]
     movement_type: Mapped[str]
     quantity_change: Mapped[Decimal] = mapped_column(Numeric(13, 3))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

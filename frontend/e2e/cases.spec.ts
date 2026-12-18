@@ -35,7 +35,7 @@ test('complaints filter by formatted order and open proof inline with the keyboa
   await detail.getByText('Recorded quantities').click();
   await expect(detail).toContainText('12 units');
   await page.setViewportSize({width:360,height:780});
-  await expect(detail.getByText('Mark Resolved')).toBeVisible();
+  await expect(detail.getByText('Close without adjustment')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await page.getByRole('searchbox').fill('absent');
   await page.getByText('Clear filters').click();

@@ -1,4 +1,6 @@
 from uuid import UUID
+from datetime import datetime
+from sqlalchemy import DateTime
 
 from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -37,6 +39,7 @@ class ReturnCase(Base):
     requested_remedy: Mapped[str]
     remedy: Mapped[str]
     status: Mapped[str]
+    refund_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_reason: Mapped[str | None]
     reference: Mapped[str | None]
     receipt: Mapped[DeliveryReceipt] = relationship()

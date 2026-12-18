@@ -409,6 +409,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
     await shop.locator('.order-sheet').getByText('Accept replacement').click();
     await shop.locator('.order-sheet').getByRole('button',{name:'Nagad'}).click();
     await shop.getByPlaceholder('LD42').fill('LD42');
+    shop.once('dialog',async d=>{expect(d.message()).toContain('Confirm this transaction?');await d.accept()});
     await shop.locator('.order-sheet').getByText('Confirm payment').click();
     await expect(shop.locator('.order-sheet')).toContainText('Held');
     await expect(page.getByRole('button',{name:/Assign to delivery driver/})).toBeVisible({timeout:15000});
@@ -503,7 +504,7 @@ test('shop-only restock, direct ledger and duplicate issue protection',async({pa
   await expect(report).toBeVisible();
   if(await report.locator('summary').count()){
     await report.locator('summary').click();
-    await report.getByLabel('Affected units').fill('2');
+    await report.locator('.missing-items input').first().fill('2');
     await report.getByLabel('Product and details').fill('Two missing test units');
     await report.getByRole('button',{name:'Send report'}).click();
   }
@@ -633,6 +634,13 @@ test('COD shows each cash handoff and clears the retailer before supplier settle
       const confirm=async(p:typeof page)=>{
         const btn=p.locator('.order-sheet #cash-record button.confirm');
         await expect(btn).toBeVisible({timeout:16000});
+        if(p===courier){
+          const input=p.locator('#cash-record input[name=amount]');
+          await expect(input).toHaveValue('');
+          const paid=await shop.locator('#cash-record h3').innerText();
+          await input.fill(paid.replace(/[^0-9.]/g,''));
+        }
+        p.once('dialog',async d=>{expect(d.message()).toContain('Confirm this transaction?');await d.accept()});
         await btn.click();
         await expect(btn).toHaveCount(0);
       };

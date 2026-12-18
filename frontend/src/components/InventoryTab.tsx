@@ -65,7 +65,8 @@ export function InventoryTab({ focus, token }: Props) {
   useEffect(() => {
     const initial = window.setTimeout(reload, 0);
     window.addEventListener('lenden-stock', reload);
-    return () => {clearTimeout(initial); window.removeEventListener('lenden-stock', reload);};
+    window.addEventListener('focus',reload);
+    return () => {clearTimeout(initial); window.removeEventListener('lenden-stock', reload);window.removeEventListener('focus',reload);};
   }, [token, lang]);
 
   async function recordMovement(item: any, amount: Amount, kind: 'sales' | 'damage') {

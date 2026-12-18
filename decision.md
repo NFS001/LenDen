@@ -613,3 +613,13 @@ Cash collection belongs only to COD and advance plus COD. A cash advance acknowl
 An OTP records the handoff. The retailer and supplier can still disagree about the delivered quantity. For a missing-item complaint the supplier can approve the retailer’s count, or an administrator can uphold it after escalation. The retailer then confirms the agreed count and the other items. Older reports need an explicit count. A closed report with no decision can be reopened by an administrator with a reason. A verified false claim is excluded.
 
 Apply the stock change, invoice or quantity correction, eligible advance release and complaint closure together. Preserve driver proof and previous payment statements. The retailer and driver must each confirm cash actually exchanged. Supplier handover tracks custody separately. If an agreed shortage causes an overpayment, record the excess once as a prototype refund. Leave conflicting evidence and unsupported refunds for review. No historical payment or quantity was confirmed by deployment.
+
+## Reconciliation and daily tasks · 2026-12-18
+
+A complaint can cover multiple missing products. Keep the original delivery proof and one active complaint per order. The shop reports missing units for each affected product. The supplier or reviewing administrator approves the complete set. The retailer confirms all counts together. Each invoice line and receipt is reconciled under the same order lock. A conflict rolls back the transaction. Existing single-line records remain readable.
+
+A refund changes the account balance once when processed. The retailer acknowledges receiving it separately. Acknowledgement records evidence without posting a second payment. Preserve cash statements, held advances and the separate supplier handover. Report repeat complaints to administrators for review without assigning automatic penalties.
+
+The home screen groups tasks by role. Show the responsible party on order details, keep pending refunds visible, and refresh financial views after relevant activity. Use the existing notification stream with polling as a fallback. Keep photographs out of routine quantity polling.
+
+Neon’s configured history retention was six hours during this release. A local isolated PostgreSQL dump and restore checked the schema version, business count, product count and total stock. Production data was not exported. The historical integration database is on an older revision and is separate from the deployed application.

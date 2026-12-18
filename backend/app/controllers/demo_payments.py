@@ -44,9 +44,11 @@ def complete(session, order, invoice):
     adjustment = (order.quantity_review or {}).get("adjustment")
     for line in check.lines:
         allocation = session.get(StockAllocation, line.allocation_id)
-        if adjustment and (allocation.item_id, allocation.product_id) == (adjustment["line"], adjustment["product"]):
-            if (line.expected != adjustment["expected"] or
-                    min(line.correct, line.accepted, proof.get((allocation.item_id, allocation.product_id), 0)) < adjustment["received"]):
+        part = next((p for p in adjustment.get("lines",[adjustment])
+                     if (allocation.item_id,allocation.product_id)==(p["line"],p["product"])),None) if adjustment else None
+        if part:
+            if (line.expected != part["expected"] or
+                    min(line.correct, line.accepted, proof.get((allocation.item_id, allocation.product_id), 0)) < part["received"]):
                 return False
             continue
         if not (line.expected == line.accepted == line.correct ==
@@ -137,10 +139,10 @@ def summary(session, order):
              view.requested_total if order.status == "pending" else view.confirmed_total)
     records = simulated_records(session, order)
     paid = sum((p.amount for p in records if p.confirmation_status == "test_confirmed"), Decimal("0.00"))
-    refunded = sum((a.refund_amount for a in invoice.adjustments), Decimal(0)) if invoice else Decimal(0)
+    from app.services.account_balance import account_balance
+    balance = account_balance(invoice,order) if invoice else None
     adjustment = (order.quantity_review or {}).get("adjustment") or {}
-    refunded += Decimal(adjustment.get("refund", "0"))
-    total += refunded
+    total += balance["refunded"] if balance else Decimal(0)
     due = max(total - paid, Decimal("0.00"))
     held = sum((p.amount for p in records if p.confirmation_status == "test_confirmed"
                 and not p.reconciled_at), Decimal("0.00"))
@@ -160,9 +162,8 @@ def summary(session, order):
     if ready and order.cash.get("matched") and due > cash_paid and not order.cash.get("review") and not closed:
         phase = "balance"
     remaining = max(Decimal(0), due - cash_paid)
-    if invoice and registration_mode() == "demo":
-        from app.services.account_balance import account_balance
-        outstanding = account_balance(invoice, order)["balance_due"]
+    if balance:
+        outstanding = balance["balance_due"]
         remaining = max(Decimal(0), outstanding - held)
     if order.cash.get("review") or (invoice and held) or not remaining:
         phase = None

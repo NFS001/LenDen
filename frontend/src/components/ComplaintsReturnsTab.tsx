@@ -2,6 +2,9 @@ import {ComplaintPhoto} from './ComplaintPhoto';
 import {reportImage} from './reportImage';
 import {CaseRow} from './CaseRow';
 import {caseLabel} from './caseLabel';
+import {watchFinance} from './financeRefresh';
+import {MissingItems} from './MissingItems';
+import {missingItems,productsFor} from './missingCounts';
 import {QuantityReview} from './QuantityReview';
 import {OrderLink} from './OrderSheet';
 import {code,money} from './orderTools';
@@ -36,7 +39,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   const [compLineId, setCompLineId] = useState('');
   const [adjusting,setAdjusting]=useState(false);
   const [photoVersion,resetPhoto]=useState(0);
-  const [missingLine,selectMissing]=useState('');
+
   const [compRemedy,setCompRemedy]=useState('');
   const [compDesc, setCompDesc] = useState('');
   const formRef=useRef<HTMLDetailsElement>(null);
@@ -56,7 +59,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   const [retDamageId, setRetDamageId] = useState('');
   const [settlementRefs, setSettlementRefs] = useState<Record<number, string>>({});
   const [casesReady, setCasesReady] = useState(false);
-  const [reviewId, setReviewId] = useState<number | null>(null);
+  const [reviewId, setReviewId] = useState<number | null>(section==="returns"&&focus?Number(focus):null);
   const [supDecisionReason, setSupDecisionReason] = useState('');
   const [supDecisionRemedy, setSupDecisionRemedy] = useState('replacement');
 
@@ -112,7 +115,8 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   });
   useEffect(() => {
     const initial = window.setTimeout(loadPage, 0);
-    return () => clearTimeout(initial);
+    const stop=watchFinance(()=>loadPage());
+    return () => {clearTimeout(initial);stop()};
   }, [role, token, returns]);
 
   async function openComplaint(e: React.FormEvent) {
@@ -121,11 +125,11 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
     setMsg(null);
     try {
       const body: any = { description: compDesc+(compRemedy?' · '+t('Requested remedy')+' · '+t(compRemedy):'') };
-      if(missingLine){
-        const [line_id,product_id]=missingLine.split(':').map(Number);
-        const missing=Number(new FormData(e.currentTarget as HTMLFormElement).get('missing'));
-        body.shortage={line_id,product_id,missing};body.order_line_id=String(line_id);
-        body.description=t('Missing items')+' · '+missing+' · '+body.description;
+      const shortages=missingItems(new FormData(e.currentTarget as HTMLFormElement));
+      if(shortages.length){
+        body.shortages=shortages;
+        if(shortages.length===1)body.order_line_id=String(shortages[0].line_id);
+        body.description=t('Missing items')+' · '+shortages.reduce((sum,s)=>sum+s.missing,0)+' · '+body.description;
       }else if (compLineId) body.order_line_id = compLineId;
       body.photo=await reportImage(new FormData(e.currentTarget as HTMLFormElement).get('photo'));
       const res = await apiRequest<any>(`/orders/${compOrderId}/complaints`, {
@@ -135,7 +139,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
       });
       setQuery('');setFilter('');selectComplaint(res);
       if(formRef.current) formRef.current.open=false;
-      resetPhoto(v=>v+1);setCompDesc('');setCompRemedy('');selectMissing('');
+      resetPhoto(v=>v+1);setCompDesc('');setCompRemedy('');
       setCompLineId('');
       setMsg(t("Opened Complaint #{}.", res.complaint_id));
       await loadAll();
@@ -145,7 +149,13 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   }
 
   const openFocused = useEffectEvent((id: string) => void fetchComplaint(id));
-  useEffect(()=>{if(focus) openFocused(focus)},[focus]);
+  useEffect(()=>{
+    if(!focus)return;
+    if(!returns)openFocused(focus)
+  },[focus,returns]);
+  useEffect(()=>{
+    if(returns&&focus&&returnsList.length)document.getElementById('return-detail')?.scrollIntoView({block:'center'});
+  },[focus,returns,returnsList.length]);
   async function fetchComplaint(targetId: string) {
     const idToFetch = targetId;
     if (!idToFetch) return;
@@ -327,6 +337,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
   const list=returns?returnsList:complaintsList;
   const next=(row:any)=>{
     if(returns){
+      if(Number(row.refund_amount)>0)return row.refund_received_at?'Refund received':role==='retailer'?'Confirm refund received':'Refund awaiting receipt';
       if(row.adjustable_invoice)return 'Adjust invoice for this return';
       if(row.status==='pending')return role==='supplier'?'Review return':'Awaiting supplier';
       if(row.status==='approved')return role==='retailer'?'Record Handover':'Awaiting handover';
@@ -377,7 +388,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                   required
                   aria-label={t('Order')} value={compOrderId}
                   onChange={(e) => {
-                    setCompOrderId(e.target.value);selectMissing('');
+                    setCompOrderId(e.target.value);
                     setCompLineId('');
                   }}
                   className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
@@ -401,15 +412,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                 </select>
               </div>
               {['arrived','delivered_in_inspection'].includes(selectedCompOrder?.delivery_stage)&&
-                <div className="grid gap-2"><label>{t('Missing items')}
-                  <select className="w-full p-2 border rounded-lg" value={missingLine} onChange={e=>selectMissing(e.target.value)}>
-                    <option value="">{t('No missing items')}</option>
-                    {selectedCompOrder.items.flatMap((i:any)=>[
-                      i.confirmed_packs>0&&<option key={i.id} value={i.id+':'+i.product_id}>{i.product_name}</option>,
-                      i.replacement?.status==='approved'&&<option key={'r'+i.id} value={i.id+':'+i.replacement.product_id}>{i.replacement.product_name}</option>])}
-                  </select></label>
-                  {missingLine&&<label>{t('Missing units')} <input required type="number" min={1} name="missing" className="p-2 border rounded-lg"/></label>}
-                </div>}
+                <MissingItems key={compOrderId} products={productsFor(selectedCompOrder)}/>}
               <select value={compRemedy} onChange={e=>setCompRemedy(e.target.value)} aria-label={t('Requested remedy')}>
                 <option value="">{t('Requested remedy')}</option>
                 {['Refund','Replacement','Reduce invoice balance'].map(k=><option value={k} key={k}>{t(k)}</option>)}
@@ -616,6 +619,15 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                   {r.remedy && !['pending','rejected'].includes(r.status) && <div><dt>{t('Approved remedy')}</dt><dd>{label(r.remedy)}</dd></div>}
                   {r.decision_reason && <div><dt>{t('Decision reason')}</dt><dd>{['Approved by supplier','Rejected by supplier'].includes(r.decision_reason)?t(r.decision_reason):r.decision_reason}</dd></div>}
                 </dl>
+                  {Number(r.refund_amount)>0&&<div className="refund-track">
+                    <strong>{t(r.refund_received_at?'Refund received':'Refund processed')}</strong>
+                    {role==='retailer'&&!r.refund_received_at&&<button className="service-secondary" disabled={saving}
+                      onClick={()=>void save(async()=>{
+                        if(!window.confirm(t('Confirm this transaction?')+' '+money(r.refund_amount,lang==='bn')))return;
+                        await apiRequest('/retailer/returns/'+r.id+'/refund-received',{token,method:'POST'});
+                        window.dispatchEvent(new Event('lenden-finance'));await loadAll();
+                      })}>{t('Confirm refund received')}</button>}
+                  </div>}
                   {r.reference && (
                     <div className="text-emerald-700 font-medium">{r.remedy==='refund'?t('Refund reference'):t('Reported settlement reference')}: {r.reference}
                       {r.refund_method&&<p>{Number(r.refund_amount)>0?

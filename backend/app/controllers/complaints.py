@@ -48,9 +48,11 @@ def open_complaint(order_id: str, report: OpenComplaint, session: Database, acto
     if report.photo is not None:
         from app.controllers.quantity_reviews import attach_retailer_photo
         attach_retailer_photo(session.get(Order, int(order_id)), complaint.complaint_id, report.photo)
-    if report.shortage:
+    if report.shortage and report.shortages:
+        raise HTTPException(422,"Send a single list of missing products.")
+    if report.shortage or report.shortages:
         from app.controllers.quantity_reviews import record_shortage
-        record_shortage(session,session.get(Order,int(order_id)),complaint,report.shortage)
+        record_shortage(session,session.get(Order,int(order_id)),complaint,report.shortages or [report.shortage])
     view = ComplaintView.model_validate(complaint)
     session.commit()
     return view

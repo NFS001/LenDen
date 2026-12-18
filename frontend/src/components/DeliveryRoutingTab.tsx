@@ -741,6 +741,11 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       {role === 'driver' && (
         <div className="space-y-4">
           {driver && <div className="driver-welcome"><h3>{t('Welcome, {}',driver.name)}</h3><span>{t(driver.available?'Available for delivery':'Unavailable for new routes')}</span></div>}
+          {!!routes?.length&&<section className="action-centre"><header><h2>{t('Your next steps')}</h2></header>
+            <div className="task-options">{routes.filter(r=>r.count>r.completed).map(r=>
+              <button key={r.id} onClick={()=>viewNotice(r.id)}><b>{r.count-r.completed}</b>{t('Remaining')} · {r.area} · {code(r.id,'DLV')}</button>)}
+              {routes.every(r=>r.count===r.completed)&&<span>{t('All stops completed')}</span>}
+            </div></section>}
           {routes?.some(r=>r.cash?.length)&&<section className="journal-panel cash-desk">
             <h3>{t('Cash on delivery')}</h3>
             {routes.some(r=>r.cash?.some(c=>c.needs_driver))&&<>

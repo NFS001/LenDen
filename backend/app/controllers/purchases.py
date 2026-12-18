@@ -93,8 +93,9 @@ def snapshot(session,order,driver=False):
                 method=order.payment_method, delivery=delivery_view(session,order),
                 plan=plan.id if plan else None, driver=plan.driver_reference if plan else None,
                 confirmed=bool(invoice), inspection=bool(check and check.agent_id))
+    payment = summary(session,order) if not driver or order.payment_method in ("cod","advance_cod") else None
     if order.payment_method in ("cod","advance_cod"):
-        info["collect"] = summary(session,order)["cash_due"]
+        info["collect"] = payment["cash_due"]
         info["cash"] = order.cash if not driver else {k:v for k,v in order.cash.items() if k in ("driver","matched","review")}
     if driver:
         info["cargo"] = [dict(product_name=p.product_name, packs=count, pack_label=p.pack_label)
@@ -106,7 +107,7 @@ def snapshot(session,order,driver=False):
                 balance=projected(session,invoice) if invoice else None,
                 products={p.id:dict(image=p.image_path,bn=p.name_bn) for p in session.scalars(
                     select(Product).where(Product.id.in_([i.product_id for i in order.items])))},
-                payment=summary(session,order) if registration_mode()=="demo" else None)
+                payment=payment if registration_mode()=="demo" else None)
     return info
 
 
@@ -286,3 +287,21 @@ def confirm_cash_advance(order_id: PathID, session: Database, supplier: Supplier
     add_history(order, supplier, "cash_advance_received" if data.received else "cash_advance_declined")
     session.commit()
     return {"received": data.received}
+
+
+@router.post("/retailer/orders/{order_id}/refund-received")
+def confirm_refund(order_id: PathID, session: Database, retailer: Retailer):
+    from app.services.activity import notify
+    if "payments" not in session.info.get("staff_rights",["payments"]):
+        raise HTTPException(403,"Payment permission required.")
+    order=owned_order(session,retailer,order_id,lock=True)
+    review=order.quantity_review or {}
+    item=review.get("adjustment") or {}
+    if not item.get("refund"):
+        raise HTTPException(409,"Only processed refunds can be confirmed.")
+    if not item.get("received_at"):
+        order.quantity_review = dict(review,adjustment=dict(item,received_at=datetime.now(timezone.utc).isoformat()))
+        add_history(order,retailer,"refund_received",item["reference"])
+        notify(session,order.supplier_id,"payments","invoices","Refund received",item["reference"],order_id=order.id)
+        session.commit()
+    return {"received":True}

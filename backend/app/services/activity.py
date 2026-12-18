@@ -12,7 +12,7 @@ CATEGORIES = ("orders", "inventory", "delivery", "payments", "complaints", "prom
 FIELDS = {
     "Business": "verification_status verified suspended staff_active pricing_allowed permissions session_version",
     "FleetDriver": "status suspended available session_version",
-    "StockMovement": "item_id quantity_change movement_type",
+    "StockMovement": "item_id quantity_change movement_type shortage_case_id",
     "StockBalance": "quantity",
     "Product": "price_per_pack retail_price available_packs active",
     "Offer": "product_id fixed_price percent_off minimum_packs target_areas starts_at expires_at",

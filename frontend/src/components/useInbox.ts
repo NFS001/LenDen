@@ -30,6 +30,7 @@ export function useInbox(token:string|null,page?:string){
     const ctrl=new AbortController();
     let live=true,last:number|undefined,sequence=0;
     async function load(){
+      if(document.hidden)return;
       const seq=++sequence;
       try{
         const data=await apiRequest<Feed>('/activity',{token});
@@ -38,6 +39,7 @@ export function useInbox(token:string|null,page?:string){
         const top=data.items[0];
         if(last!==undefined && top && top.id>last && !top.seen){
           setPopup(top);
+          window.dispatchEvent(new Event('lenden-updated'));
           if(data.preferences.sound)sound();
         }
         last=top?.id||0;
@@ -59,9 +61,9 @@ export function useInbox(token:string|null,page?:string){
     let retry=0;
     void load();void stream();
     const timer=window.setInterval(load,25000);
-    window.addEventListener('focus',load);window.addEventListener('inbox-refresh',load);
+    document.addEventListener('visibilitychange',load);window.addEventListener('focus',load);window.addEventListener('inbox-refresh',load);
     window.addEventListener('lenden-finance',load);
-    return ()=>{live=false;ctrl.abort();clearTimeout(retry);clearInterval(timer);window.removeEventListener('focus',load);window.removeEventListener('inbox-refresh',load);window.removeEventListener('lenden-finance',load)};
+    return ()=>{document.removeEventListener('visibilitychange',load);live=false;ctrl.abort();clearTimeout(retry);clearInterval(timer);window.removeEventListener('focus',load);window.removeEventListener('inbox-refresh',load);window.removeEventListener('lenden-finance',load)};
   },[token]);
   useEffect(()=>{if(popup){const timer=window.setTimeout(()=>setPopup(undefined),5000);return ()=>clearTimeout(timer)}},[popup]);
   const latestId=feed?.items[0]?.id;

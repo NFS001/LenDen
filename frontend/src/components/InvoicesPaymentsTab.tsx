@@ -59,7 +59,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   const {t,lang}=useLocale();
   const money=(v:unknown)=>currency(v,lang==='bn');
   const [issued,setIssued]=useState<number[]>([]);
-  const [invoices, setInvoices] = useState<InvoiceView[]>([]);
+  const [allBills, setInvoices] = useState<InvoiceView[]>([]);
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
   const [selected, setSelected] = useState<InvoiceView | null>(null);
   const [deliveredOrders, setDeliveredOrders] = useState<any[]>([]);
@@ -74,8 +74,8 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
   const [view,viewAs]=useState<'due'|'advance'|'history'>('due');
   const statement=useStatement(token);
   const [counts,count]=useState([0,0,0]);
-  const [advances,setAdvances]=useState<any[]>([]);
-  const [online,setOnline]=useState<{id:number;order_id:number;shop:string;amount:string;channel:string;at:string;phase:string;state:string}[]>([]);
+  const [allAdvances,setAdvances]=useState<any[]>([]);
+  const [allOnline,setOnline]=useState<{id:number;order_id:number;shop:string;amount:string;channel:string;at:string;phase:string;state:string}[]>([]);
   const latest=useRef(0);
   async function loadInvoices(nextStatus = status) {
     const request=++latest.current;
@@ -120,6 +120,11 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
     }
   }
 
+  const [query,search]=useState('');
+  const match=(values:unknown[])=>values.join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  const invoices=allBills.filter(row=>match([row.invoice_number,code(row.supplier_order_id),row.retailer_name,row.supplier_name,...row.items.map(p=>p.product_name)]));
+  const advances=allAdvances.filter(row=>match([row.number,code(row.order_id),row.shop,row.supplier,...(row.lines||[]).map((p:any)=>p.name)]));
+  const online=allOnline.filter(row=>match([code(row.order_id),row.shop,row.channel]));
   const [balances,setBalances]=useState<number[]>();
   async function loadOrders() {
     try {
@@ -177,7 +182,7 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
 
   async function refreshSelected(invoice: InvoiceView) {
     setSelected(invoice);
-    const updated = invoices.map((row) =>
+    const updated = allBills.map((row) =>
       row.invoice_id === invoice.invoice_id ? invoice : row
     );
     setInvoices(updated);
@@ -255,10 +260,11 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
       {view==='due'&&<CashDesk statement={statement}/>}
       <div className="flex flex-wrap gap-2" aria-label={t('Payment view')}>
         {([['due','Due payments'],['advance','Active advances'],['history','Payment history']] as const).map(([key,label])=>
-          <button key={key} aria-pressed={view===key} onClick={()=>{viewAs(key);setSelected(null);setStatus('');setInvoices([])}}
+          <button key={key} aria-pressed={view===key} onClick={()=>{search('');viewAs(key);setSelected(null);setStatus('');setInvoices([])}}
             className={`rounded-lg border px-4 py-2 text-sm font-semibold ${view===key?'bg-emerald-900 text-white':'bg-white text-emerald-900'}`}>
             {t(label)} · {counts[key==="due"?0:key==="advance"?1:2]}</button>)}
       </div>
+      <input className="w-full border rounded-xl px-4 py-3 bg-white" type="search" value={query} onChange={e=>{search(e.target.value);setSelected(null)}} placeholder={t('Search by invoice, order, product or business')} aria-label={t('Search by invoice, order, product or business')}/>
       {view==='advance'&&!advances.length&&<p>{t('No advance payments yet.')}</p>}
       {view!=='due'&&advances.length>0&&<section className="bg-white rounded-xl p-4 border space-y-2">
         <h3 className="font-semibold">{t(view==='advance'?'Advance invoices':'Previous payments')}</h3>

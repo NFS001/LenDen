@@ -51,8 +51,8 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     void update();
     const interval=window.setInterval(()=>{if(!document.hidden)void update()},8000);
     window.addEventListener('focus',update);
-    window.addEventListener('lenden-finance',update);
-    return ()=>{active=false;clearInterval(interval);window.removeEventListener('focus',update);window.removeEventListener('lenden-finance',update)}
+    window.addEventListener('lenden-updated',update);window.addEventListener('lenden-finance',update);
+    return ()=>{active=false;clearInterval(interval);window.removeEventListener('focus',update);window.removeEventListener('lenden-updated',update);window.removeEventListener('lenden-finance',update)}
   },[base,id,token,version]);
   useEffect(()=>{
     if(!row || !jumpToBill.current)return;
@@ -64,12 +64,14 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
   const sending=useRef(false);
   async function send(path:string,body:Row){
     if(sending.current)return;
+    if((path.endsWith('/cash')||path.endsWith('/payments')||path.endsWith('/refund-received')||path.endsWith('/cash-advance'))&&
+      !window.confirm(t('Confirm this transaction?')+' '+amount(body.amount??row?.adjustment?.refund??row?.payment?.target)))return;
     sending.current=true;
     working(true);say('');
     try{
       const data=await apiRequest(path,{token,method:'POST',body:JSON.stringify(body)});
       say(data.review&&path.endsWith("/cash")?t('Amounts differ. Sent for review.'):t('Record saved'));
-      request.current=crypto.randomUUID();setRow(undefined);reload(x=>x+1);window.dispatchEvent(new Event('lenden-finance'));
+      request.current=crypto.randomUUID();setRow(undefined);reload(x=>x+1);window.dispatchEvent(new Event('lenden-finance'));window.dispatchEvent(new Event('lenden-stock'));
     }catch(e:any){say(e.message)}finally{sending.current=false;working(false)}
   }
   const o=row?.order, p=row?.payment, inv=row?.invoice;
@@ -81,7 +83,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
   const cashRequest=p?.phase==='advance'&&p.cash_request;
   const stage=row?.delivery.stage;
   const refunded=Number(row?.balance?.refunded||0);
-  const descriptions:Record<string,string>={inventory_received:'Added to stock',order_placed:'Order placed',fulfilment_recorded:'Supplier confirmed quantities',pending:'Waiting for supplier',partially_fulfilled:'Partially accepted',delivered_in_inspection:'Delivered · awaiting confirmation',on_route:'On the way',arrived:'At the shop',replacement_pending:'Replacement proposed',receipt_confirmed:'Receipt confirmed',not_dispatched:'Awaiting dispatch'};
+  const descriptions:Record<string,string>={shortage_adjusted:'Adjusted delivery',refund_received:'Refund received',inventory_received:'Added to stock',order_placed:'Order placed',fulfilment_recorded:'Supplier confirmed quantities',pending:'Waiting for supplier',partially_fulfilled:'Partially accepted',delivered_in_inspection:'Delivered · awaiting confirmation',on_route:'On the way',arrived:'At the shop',replacement_pending:'Replacement proposed',receipt_confirmed:'Receipt confirmed',not_dispatched:'Awaiting dispatch'};
   const describe=(v:string)=>t(descriptions[v]||v).replaceAll('_',' ');
   const amount=(v:unknown)=>money(v,bn);
   const date=(v:string)=>new Date(v).toLocaleDateString(bn?'bn-BD':'en-GB',{timeZone:'Asia/Dhaka',day:'numeric',month:'short',year:'numeric'});
@@ -113,7 +115,8 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     if(pendingRelease&&!cash?.review)return next('Advance awaiting reconciliation. Do not pay it again.');
     if(canCash)return <section className="next-guide"><button className="confirm" onClick={()=>document.getElementById('cash-record')?.scrollIntoView({block:'center'})}>{t('Review cash details')} ↓</button></section>;
     if(retailer&&p?.phase==='balance')return next('Choose a payment method below.');
-    if(inv&&Number(row.balance?.outstanding)===0&&!cash?.review&&(!supplier||!cash||cash.settled)){
+    if(row.adjustment?.refund&&!row.adjustment.received_at&&retailer)return next('Confirm the refund below once you receive it.');
+    if(inv&&Number(row.balance?.outstanding)===0&&!cash?.review&&!awaitingCash&&(!supplier||!cash||cash.settled)){
       return <section className="next-guide complete-guide"><strong>✓ {t('Order complete')}</strong>
         <p>{t('Delivery and payment confirmed')}</p>
         <button className="confirm" onClick={()=>document.getElementById('current-invoice')?.scrollIntoView({block:'start'})}>{t('View invoice')} ↓</button></section>
@@ -131,15 +134,30 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     <div className="sheet-title"><h2>{t('Order details')} · {code(id)}</h2><button type="button" onClick={()=>{if(canClose())dialog.current?.close()}} aria-label={t('Close')}><X/></button></div>
     {!row && !note && <p>{t('Loading…')}</p>}
     {row && <>
-      {o&&!['cancelled','rejected'].includes(o.status)&&<ol className="order-progress">
-        {['Placed','Accepted','Dispatched','Delivered','Paid'].map((label,index)=><li key={label}
-          data-done={[true,!['pending','replacement_pending'].includes(o.status),stage!=='not_dispatched',!!row.delivery.proof,inv&&Number(row.balance?.outstanding)===0][index]||false}>{t(label)}</li>)}
+      {o&&!['cancelled','rejected'].includes(o.status)&&<ol className="order-progress order-steps">
+        {[
+          ['Order placed',true],['Accepted',!['pending','replacement_pending'].includes(o.status)],
+          ['Dispatched',stage!=='not_dispatched'],['Delivered',!!row.delivery.proof],
+          ...(row.delivery.issue_id||row.adjustment?[[row.adjustment?'Adjusted delivery':'Under review',!!row.adjustment&&!row.delivery.issue_id]]:[]),
+          ['Receipt confirmed',!!inv],['Paid',!!inv&&Number(row.balance?.outstanding)===0&&!held&&!cash?.review&&!awaitingCash],
+          ...(row.adjustment?.refund?[[row.adjustment.received_at?'Refund received':'Refund awaiting receipt',!!row.adjustment.received_at]]:[])
+        ].map(([label,done])=><li key={String(label)} data-done={!!done}>{t(String(label))}</li>)}
       </ol>}
       {guide()}
+      {awaitingCash&&cash.retailer!=null&&retailer&&<div className="count-list" role="status">
+        <strong>{t('Cash awaiting confirmation')} · {amount(cash.retailer)}</strong>
+        {inv&&Number(cash.retailer)>Number(row.balance?.outstanding)&&<p>{t('Potential refund')} · {amount(Number(cash.retailer)-Number(row.balance.outstanding))}</p>}
+        <p>{t('You already reported this cash. Wait for driver confirmation before paying again.')}</p>
+      </div>}
       {row.adjustment&&<section className="next-guide">
-        <strong>{t('Adjusted delivery')} · {row.adjustment.received} / {row.adjustment.expected} {t('units')}</strong>
+        <strong>{t('Adjusted delivery')}</strong>
+        {(row.adjustment.lines||[row.adjustment]).map((part:Row)=><span key={part.line+'-'+part.product}>
+          {part.name} · {part.received} / {part.expected} {t('units')}</span>)}
         <p>{t('Invoice reduction')} · {amount(row.adjustment.reduction)}</p>
-        {row.adjustment.refund&&<p>{t('Refunded')} · {amount(row.adjustment.refund)} · {row.adjustment.reference}</p>}
+        {row.adjustment.refund&&<>
+          <p>{t(row.adjustment.received_at?'Refund received':'Refund processed')} · {amount(row.adjustment.refund)} · {row.adjustment.reference}</p>
+          {retailer&&!row.adjustment.received_at&&<button className="confirm" disabled={busy} onClick={()=>send('/retailer'+base+'/refund-received',{})}>{t('Confirm refund received')}</button>}
+        </>}
       </section>}
       {retailer&&inv&&<p className="stock-done">✓ {t(o.history.some((entry:Row)=>entry.event==='inventory_received')?'Added to stock':'Receipt confirmed')}</p>}
       {retailer&&!row.delivery.issue_id&&!inv&&stage==='delivered_in_inspection'&&!row.inspection&&row.delivery.receipt_state!=='review'&&

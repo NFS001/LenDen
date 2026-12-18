@@ -89,7 +89,7 @@ test('driver signs in with phone and sees a route to the shop', async ({page,req
 
 async function startCameraTest(page: Page, request: APIRequestContext) {
   await setupCamera(page,request);
-  await page.route(/vladmandic.*human.*js/, route => route.fulfill({
+  await page.route(/(?:vladmandic.*human.*js|human\.esm-[\w-]+\.js)/, route => route.fulfill({
     contentType:'text/javascript',
     body:`export class Human {
       async load() {}
@@ -846,6 +846,11 @@ async function openPurchase(page:Page,id:number){
 
 test('simulated advance through witnessed delivery and invoice',async ({page,request})=>{
   test.setTimeout(70000);
+  page.on('dialog',async dialog=>{
+    expect(dialog.type()).toBe('confirm');
+    expect(dialog.message()).toContain('Confirm this transaction?');
+    await dialog.accept();
+  });
   async function headers(email:string){
     const response=await request.post('/api/auth/login',{data:{email,password}});
     return {Authorization:'Bearer '+(await response.json()).access_token};
@@ -924,6 +929,11 @@ test('supplier sees aggregate demand map and finance navigation',async ({page})=
 for(const method of ['advance_cod','advance_credit']){
 test(method==='advance_cod'?'cash delivery with a simulated advance, profile and bilingual invoices':'advance credit releases automatically and takes two online instalments',async ({page,request})=>{
   test.setTimeout(70000);
+  page.on('dialog',async dialog=>{
+    expect(dialog.type()).toBe('confirm');
+    expect(dialog.message()).toContain('Confirm this transaction?');
+    await dialog.accept();
+  });
   async function headers(email:string){
     const response=await request.post('/api/auth/login',{data:{email,password}});
     return {Authorization:'Bearer '+(await response.json()).access_token};

@@ -1,6 +1,6 @@
 import {Recovery} from './components/Recovery';
 import './polish.css';
-import { AnalyticsHeatmapTab } from './components/AnalyticsHeatmapTab';
+import {ActionCentre} from './components/ActionCentre';
 import { Ellipsis } from 'lucide-react';
 import './components/inventory.css';
 import './refinements.css';
@@ -23,6 +23,7 @@ import {adminPages,useAdministration} from './components/useAdministration';
 import {openSummary} from './components/orderTools';
 import {LayoutDashboard,Users,History} from 'lucide-react';
 
+const AnalyticsHeatmapTab = lazy(()=>import('./components/AnalyticsHeatmapTab').then(m=>({default:m.AnalyticsHeatmapTab})));
 const Administration = lazy(() => import('./components/Administration').then(m => ({default: m.Administration})));
 const Finance = lazy(() => import('./components/Finance').then(m => ({default: m.Finance})));
 const InvoicesPaymentsTab = lazy(() => import('./components/InvoicesPaymentsTab').then(m => ({default: m.InvoicesPaymentsTab})));
@@ -382,6 +383,10 @@ export function App() {
           </dialog>}
 
           <main className="workspace-content min-w-0 w-full mx-auto p-4 md:p-6 space-y-4">
+            {!isLockedUnverified&&((role==='retailer'&&tab==='catalogue')||(role==='supplier'&&tab==='incoming')||(role==='admin'&&tab==='overview'))&&
+              <ActionCentre key={token} token={token} admin={role==='admin'} go={(page,ref)=>{
+                if(navigate(page as TabKey)&&ref)setFocus({page,ref,id:Date.now(),detail:''});
+              }}/>}
             {isLockedUnverified && (
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-sm">
                 {t('Complete verification here. An administrator must approve your business before you can start.')}
@@ -408,7 +413,7 @@ export function App() {
               {!isLockedUnverified && tab==='invoices' && <InvoicesPaymentsTab token={token} role={role} />}
               {!isLockedUnverified && (tab==='complaints'||tab==='returns') && (
                 <ComplaintsReturnsTab key={tab+(focus?.id||'')} orderRef={focus?.page==='returns'?focus.ref:undefined}
-                  startReturn={ref=>{navigate('returns');setFocus({page:'returns',ref,id:Date.now(),detail:''})}} focus={focus?.page==='complaints'?focus.ref:undefined} section={tab} token={token} role={role} />
+                  startReturn={ref=>{navigate('returns');setFocus({page:'returns',ref,id:Date.now(),detail:''})}} focus={focus?.page===tab?focus.ref:undefined} section={tab} token={token} role={role} />
               )}
             </Suspense>
           </main>

@@ -71,7 +71,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
       finally{loading=false}
     };
     void update();
-    const stop=business ? watchFinance(update) : undefined;
+    const stop=business||admin ? watchFinance(update) : undefined;
     return ()=>{active=false;stop?.()};
   },[token,role,version,business,admin,agent,initial]);
   function choose(value:string){select(value);error('');setMessage('')}
@@ -98,7 +98,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
         <label>{t('Credit days')}<input type="number" required min={1} max={90} name="days" defaultValue={terms.credit_days}/></label>
         <button disabled={busy}>{t('Save terms')}</button>
       </form></details>}
-    {admin&&checks.length>0&&<details open><summary>{t('Payments to check')} · {checks.length}</summary>
+    {admin&&checks.length>0&&<details open><summary>{t('System health')} · {checks.length}</summary>
       {checks.map(r=><div className="fin-demo" key={r.id}>
         <OrderLink id={r.id}/>
         {Number(r.held)>0&&<strong>{t('Awaiting settlement')} · {money(r.held)}</strong>}

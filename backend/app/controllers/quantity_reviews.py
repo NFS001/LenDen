@@ -44,7 +44,7 @@ def save(session, order, case, record, state, reason):
 
 
 @router.get("/complaints/{cid}/quantity")
-def details(cid: PathID, session: Database, actor: Verified):
+def details(cid: PathID, session: Database, actor: Verified, photos: bool = True):
     c, order, review = load(session, cid, actor, False)
     proof=session.get(DeliveryProof,order.id)
     plan=session.scalar(select(DeliveryPlan).join(DeliveryStop).where(DeliveryStop.order_id==order.id))
@@ -56,7 +56,7 @@ def details(cid: PathID, session: Database, actor: Verified):
         driver=(plan.completed_driver_id or plan.driver_id) if plan else None,
         driver_name=proof.driver_reference if proof else None, quantities=proof.quantities if proof else [],
         products={p.product_id:p.product_name for line in order.items for p in (line,line.replacement) if p},
-        photos=(order.dispute_photos or {}).get(str(cid),{}),
+        photos=(order.dispute_photos or {}).get(str(cid),{}) if photos else {},
         timeline=[dict(at=c.created_at,status="reported")]+[dict(at=d.created_at,status=d.status) for d in c.decisions])
 
 
@@ -187,6 +187,10 @@ def decide(cid: PathID, data: Verdict, session: Database, actor: Admin):
     if data.action=="supplier":
         return approve(session, actor, c, o, r, r["received"], data.reason)
     if data.action=="verify":
+        proof=session.get(DeliveryProof,o.id)
+        if not proof or not all(any(item["line_id"]==part["line"] and item["product_id"]==part["product"]
+                and item["units"]==part["expected"] for item in proof.quantities) for part in r.get("lines",[r])):
+            raise HTTPException(409,"Check proof for every reported product.")
         if r.get("proof")!=r["expected"] or r.get("units",r["expected"])!=r["expected"]:
             raise HTTPException(409,"The proof does not support a full delivery.")
         inspection=session.get(Inspection,o.id)
@@ -207,6 +211,18 @@ def decide(cid: PathID, data: Verdict, session: Database, actor: Admin):
 
 
 def record_shortage(session, order, complaint, data):
+    from decimal import Decimal
+    entries = data if isinstance(data,list) else [data]
+    keys = {(item.line_id,item.product_id) for item in entries}
+    if len(keys)!=len(entries):
+        raise HTTPException(422,"Report each product once.")
+    parts = [shortage_line(session,order,entry) for entry in entries]
+    total = sum(Decimal(part["amount"]) for part in parts)
+    order.quantity_review = {**parts[0], "amount":str(total),"case":complaint.complaint_id,
+                             "state":"reported","lines":parts}
+
+
+def shortage_line(session, order, data):
     allocation=session.scalar(select(StockAllocation).join(OrderItem).where(
         OrderItem.order_id==order.id, StockAllocation.item_id==data.line_id, StockAllocation.product_id==data.product_id))
     if not allocation or order.delivery_stage not in ("arrived","delivered_in_inspection"):
@@ -218,7 +234,7 @@ def record_shortage(session, order, complaint, data):
     line=session.get(OrderItem,data.line_id)
     pricing=line if line.product_id==data.product_id else line.replacement
     amount=(pricing.unit_price*data.missing/allocation.units_per_pack).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-    order.quantity_review=dict(amount=str(amount),case=complaint.complaint_id, state="reported",line=data.line_id,
+    return dict(amount=str(amount),line=data.line_id,
         product=data.product_id,name=session.get(Product,data.product_id).name,
         expected=expected,received=expected-data.missing)
 
@@ -232,6 +248,13 @@ def incidents(session: Database,actor: Supplier):
 
 class Count(BaseModel):
     received: int = Field(ge=0, strict=True)
+    counts: list[int] | None = None
+
+
+def verify_counts(r, data):
+    counts = [line["received"] for line in r.get("lines",[r])] if r else []
+    if len(counts)>1 and data.counts!=counts:
+        raise HTTPException(409,"Refresh and confirm every product count.")
 
 
 def record_action(session, actor, case, order, reason):
@@ -262,8 +285,9 @@ def approve(session,actor,c,o,r,received,reason):
     if r.get("state") not in ("reported","answered","asked","escalated") or r["received"]!=received:
         raise HTTPException(409,"Refresh the reported quantities.")
     proof = session.get(DeliveryProof, o.id)
-    if not proof or not any(item["line_id"]==r["line"] and item["product_id"]==r["product"]
-                            and item["units"]>=received for item in proof.quantities):
+    if not proof or not all(any(item["line_id"]==part["line"] and item["product_id"]==part["product"]
+                            and item["units"]>=part["received"] for item in proof.quantities)
+                            for part in r.get("lines",[r])):
         raise HTTPException(409,"Review the delivery proof first.")
     record_action(session,actor,c,o,reason)
     return save(session,o,c,dict(r,approved_by=actor.id,decision=reason),"approved",reason)
@@ -272,6 +296,7 @@ def approve(session,actor,c,o,r,received,reason):
 @router.post("/supplier/complaints/{cid}/approve-shortage")
 def accept(cid: PathID, data: Count, session: Database, actor: Supplier):
     c,o,r = load(session,cid,actor)
+    verify_counts(r,data)
     return approve(session,actor,c,o,r,data.received,f"Approved {data.received} received units")
 
 
@@ -283,6 +308,7 @@ def confirm(cid: PathID, data: Count, session: Database, actor: Retailer):
         raise HTTPException(403,"Inventory and payment permissions required.")
     if c.status not in ("open","escalated") or r.get("state")!="approved" or data.received!=r["received"]:
         raise HTTPException(409,"Check the approved count first.")
+    verify_counts(r,data)
     settle(session,o,c,r,actor)
     reason = f"Confirmed {data.received} received units and adjusted billing"
     record_action(session, actor, c, o, reason)
@@ -303,38 +329,13 @@ def reopen(cid: PathID, data: Evidence, session: Database, actor: Admin):
 
 @router.get("/admin/payment-discrepancies")
 def discrepancies(session: Database, actor: Admin):
-    from sqlalchemy import func
-    from app.models.invoicing import Invoice, PaymentRecord
-    from app.controllers.demo_payments import PROVIDER
-    pending = select(func.coalesce(func.sum(PaymentRecord.amount),0)).where(
-        PaymentRecord.supplier_order_id==Order.id, PaymentRecord.supplier_id==Order.supplier_id,
-        PaymentRecord.retailer_id==Order.retailer_id, PaymentRecord.provider==PROVIDER,
-        PaymentRecord.is_test.is_(True), PaymentRecord.confirmation_status=="test_confirmed",
-        PaymentRecord.reconciled_at.is_(None)).scalar_subquery()
-    rows=[]
-    for order,invoice,case,held in session.execute(select(Order,Invoice.id,Complaint,pending)
-            .outerjoin(Invoice,Invoice.supplier_order_id==Order.id)
-            .outerjoin(Complaint,Complaint.complaint_id==Order.quantity_review["case"].as_integer())
-            .where(Order.delivery_stage=="delivered_in_inspection").order_by(Order.id.desc())):
-        r=order.quantity_review or {}
-        issues=[]
-        cash=order.cash or {}
-        legacy=case and case.status=="resolved" and r.get("state") in ("reported","claim_upheld")
-        if legacy:
-            issues.append("Closed claim without adjustment")
-        elif case and case.status!="resolved":
-            issues.append("Confirm adjusted delivery" if r.get("state")=="approved" else "Review missing units")
-        if not invoice:
-            issues.append("Waiting for delivery confirmation")
-        if cash.get("review"):
-            issues.append("Cash discrepancy")
-        elif cash.get("matched") and not cash.get("settled"):
-            issues.append("Awaiting supplier handover")
-        elif not cash.get("matched"):
-            if "retailer" in cash:
-                issues.append("Waiting for driver confirmation")
-            elif "driver" in cash:
-                issues.append("Waiting for retailer confirmation")
-        if held or issues:
-            rows.append(dict(id=order.id,issues=issues,held=held,reopen=r["case"] if legacy else None))
-    return rows
+    from app.services.reconciliation import health
+    return health(session)
+
+
+@router.get("/workspace/actions")
+def actions(session: Database, actor: Verified):
+    from app.services.reconciliation import tasks
+    if actor.role not in ("retailer","supplier"):
+        raise HTTPException(403,"Business account required.")
+    return tasks(session,actor)

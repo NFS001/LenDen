@@ -134,6 +134,11 @@ def test_settlement(demo, method, monkeypatch):
             assert Decimal(bill["paid_amount"])==220 and Decimal(bill["balance_due"])==0
         receipts=client.get("/retailer"+path+"/receipts",headers=retailer).json()
         assert len(receipts)==1 and receipts[0]["units"]==22
+        if scenario=="short":
+            assert client.get("/admin/payment-discrepancies",headers=admin).is_success
+        for _ in range(2):
+            assert client.post("/retailer"+path+"/refund-received",headers=retailer).is_success
+        assert client.get(path+"/summary",headers=supplier).json()["adjustment"]["received_at"]
         if scenario!="paidshort":
             assert client.post(path+"/cash",headers=supplier,json={"amount":180}).is_success
         return
@@ -249,7 +254,11 @@ def test_settlement(demo, method, monkeypatch):
         assert client.post(f"/retailer/returns/{case}/handover",headers=retailer).is_success
         settle=f"/retailer/returns/{case}/settlement"
         body={"reference":"Refund received","method":"Nagad"}
+        ack=f"/retailer/returns/{case}/refund-received"
+        assert client.post(ack,headers=retailer).status_code==409
         response=client.post(settle,headers=retailer,json=body)
+        assert client.post(ack,headers=retailer).is_success
+        assert client.post(ack,headers=retailer).is_success
         assert response.is_success,response.text
         assert client.post(settle,headers=retailer,json=body).status_code==409
         view=client.get(path+"/summary",headers=retailer).json()
@@ -401,3 +410,48 @@ def test_priced_shop_statement(demo):
     assert Decimal(prices["Sales"]["profit"])==15
     assert Decimal(prices["Outside purchases"]["flow"])==-42
     assert Decimal(next(r["value"] for r in snapshot["stock"] if r["name"]=="Local salt"))==189
+
+
+@pytest.mark.parametrize("invoiced",[False,True])
+def test_multiple_missing_lines(demo,invoiced):
+    from test_workflows import SUPPLIER, fulfil_payload
+    c=demo[0]
+    shop,seller=login(demo,"retailer-a"),login(demo,"supplier-a")
+    driver=driver_login(demo)
+    items=[dict(product_id=product(demo,sku).id,quantity=2) for sku in ("DEMO-LIME","DEMO-ORANGE")]
+    order=c.post("/retailer/orders",headers=shop,json=dict(request_id=str(uuid4()),payment_method="cod",items=items)).json()[0]
+    oid=order["id"]
+    path=f"/orders/{oid}"
+    assert c.get("/workspace/actions",headers=seller).json()["Incoming orders"]
+    terms=fulfil_payload(order,2)
+    terms["items"]=[dict(item_id=i["id"],confirmed_packs=2) for i in order["items"]]
+    day=c.post(SUPPLIER+f"/{oid}/fulfilment",headers=seller,json=terms).json()["expected_delivery"]
+    assert c.post("/supplier/delivery-plans",headers=seller,json=dict(driver_id=1,area="Dhaka",capacity_packs=4,
+        delivery_date=day,stops=[dict(order_id=oid)])).is_success
+    for stage in ("on_route","arrived"):
+        assert c.put("/driver"+path+"/delivery/status",headers=driver,json=dict(stage=stage)).is_success
+    quantities=[dict(line_id=i["id"],product_id=i["product_id"],units=24 if i["product_id"]==items[0]["product_id"] else 12)
+                for i in order["items"]]
+    otp=c.post("/retailer"+path+"/delivery/otp",headers=shop).json()["code"]
+    assert c.put("/driver"+path+"/delivery/proof",headers=driver,json=dict(otp=otp,recipient="Shop owner",quantities=quantities)).is_success
+    if invoiced:
+        assert c.post("/retailer"+path+"/confirm-delivery",headers=shop).is_success
+    missing=[dict(line_id=i["line_id"],product_id=i["product_id"],missing=2) for i in quantities]
+    def report(rows):
+        return c.post(path+"/complaints",headers=shop,json=dict(description="Both products short",shortages=rows))
+    assert report(missing*2).status_code==422
+    cid=report(missing).json()["complaint_id"]
+    root=f"/complaints/{cid}"
+    counts=[row["units"]-2 for row in quantities]
+    data=dict(received=counts[0],counts=counts)
+    assert c.post("/supplier"+root+"/approve-shortage",headers=seller,json=dict(received=counts[0])).status_code==409
+    assert c.post("/supplier"+root+"/approve-shortage",headers=seller,json=data).is_success
+    response=c.post("/retailer"+root+"/settle",headers=shop,json=data)
+    assert response.is_success,response.text
+    assert sorted(r["units"] for r in c.get("/retailer"+path+"/receipts",headers=shop).json())==[10,22]
+    for user in (shop,seller):
+        view=c.get(path+"/summary",headers=user).json()
+        assert Decimal(view["invoice"]["net_total"])==Decimal("377.50")
+        assert Decimal(view["balance"]["outstanding"])==Decimal("377.50")
+        assert Decimal(view["collect"])==Decimal("377.50")
+        assert c.get("/workspace/actions",headers=user).json()["Outstanding invoices"]

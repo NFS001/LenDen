@@ -68,7 +68,7 @@ def financials(session, invoice, at=None):
                         remaining -= removed
             for day, value in portions:
                 charges[day] += value
-            if (alloc.item_id, alloc.product_id) == (agreed.get("line"), agreed.get("product")):
+            if any((alloc.item_id,alloc.product_id)==(p.get("line"),p.get("product")) for p in agreed.get("lines",[agreed])):
                 continue
             disputed += max(
                 ZERO, line_amount(line, max(line.correct, line.accepted)) - line_amount(line, units)

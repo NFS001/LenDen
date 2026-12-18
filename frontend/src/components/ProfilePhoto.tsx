@@ -1,4 +1,5 @@
-import {RetailerPermissions} from './AnalyticsHeatmapTab';
+import {lazy,Suspense} from 'react';
+const RetailerPermissions=lazy(()=>import('./AnalyticsHeatmapTab').then(m=>({default:m.RetailerPermissions})));
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {OrderLink} from './OrderSheet';
@@ -124,7 +125,7 @@ export function AccountBadge({role,token,email,shopId}:{role:string;token:string
       </details>}
       {role==='retailer' && shopId && <details className="privacy-settings" onToggle={e=>setSharing(e.currentTarget.open)}>
         <summary>{t('Privacy & Data Sharing')}</summary>
-        {sharing && <RetailerPermissions token={token}/>}
+        {sharing && <Suspense fallback={<p>{t("Loading…")}</p>}><RetailerPermissions token={token}/></Suspense>}
       </details>}
       <PhotoField existing={remove?null:photo} file={file} onChange={f=>{setFile(f);setRemove(!f);}}/>
       {remove && <p>{t('Your initials will appear instead.')}</p>}
