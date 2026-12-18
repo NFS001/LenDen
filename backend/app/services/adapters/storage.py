@@ -180,6 +180,9 @@ class DatabaseDocumentStorage:
 def get_document_storage() -> DocumentStorage:
     backend = os.environ.get("DOCUMENT_STORAGE_BACKEND", "").strip().lower()
     bucket = os.environ.get("STORAGE_BUCKET", "").strip()
+    if backend == "supabase":
+        from app.services.adapters.supabase import Bucket
+        return Bucket()
     if backend == "postgres" and registration_mode() == "demo":
         return DatabaseDocumentStorage()
     if backend == "s3" or (not backend and bucket and registration_mode() == "production"):

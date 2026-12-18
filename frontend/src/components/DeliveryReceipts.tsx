@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import {OrderLink} from './OrderSheet';
 import {code} from './orderTools';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -67,7 +68,7 @@ export function DeliveryReceipts({token, refresh, revision}: {
 
   function product(row: Line) {
     return <div className="receipt-product">
-      {row.image_path ? <img src={row.image_path} alt=""/> : <Package size={30}/>}
+      {row.image_path ? <img {...asset(row.image_path)} alt=""/> : <Package size={30}/>}
       <div><strong>{name(row)}</strong>
         <small><OrderLink id={row.order_id}/> · {row.supplier}</small>
       </div>

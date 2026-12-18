@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import {useState} from 'react';
 import {useLocale} from '../locale';
 
@@ -10,7 +11,7 @@ export function PayChoice({busy}:{busy:boolean}){
     <div className="payment-logos">
       {Object.entries(logos).map(([name,file])=><button type="button" key={name} disabled={busy}
         aria-pressed={name===channel} onClick={()=>choose(name)}>
-        <img src={'/payments/'+file} alt=""/>{name}
+        <img {...asset('/payments/'+file)} alt=""/>{name}
       </button>)}
     </div>
     {channel&&<div key={channel} className="grid gap-3 p-3 bg-white border rounded-xl">

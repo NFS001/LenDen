@@ -1,8 +1,9 @@
 """Re-encode uploaded profile images without keeping originals or metadata."""
-from base64 import b64decode, b64encode
+from base64 import b64decode
 from binascii import Error
 from io import BytesIO
 
+from app.services.adapters.supabase import save_photo, photo64
 from fastapi import HTTPException
 from PIL import Image, ImageOps
 
@@ -27,7 +28,7 @@ def thumbnail(photo: str | None):
             rgb.paste(oriented, mask=oriented.getchannel("A"))
             output = BytesIO()
             ImageOps.fit(rgb, (256,256), method=Image.Resampling.LANCZOS).save(output, "JPEG", quality=87)
-            return output.getvalue()
+            return save_photo(output.getvalue())
     except (Error, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         raise HTTPException(422, "Choose a valid still JPEG, PNG or WebP image up to 20 megapixels.") from None
 
@@ -36,4 +37,4 @@ def profile(account, response):
     response.headers["Cache-Control"] = "private, no-store"
     return {"name": getattr(account, "owner_name", None) or account.name,
             "business": account.name if hasattr(account, "owner_name") else None,
-            "photo": b64encode(account.profile_photo).decode("ascii") if account.profile_photo else None}
+            "photo": photo64(account.profile_photo) if account.profile_photo else None}

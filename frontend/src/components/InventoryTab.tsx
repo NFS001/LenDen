@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import { StockAmount } from './StockAmount';
 import { one, unitLabel, baseAmount, type Amount } from './stockUnits';
 
@@ -304,7 +305,7 @@ export function InventoryTab({ focus, token }: Props) {
             : qty>it.quantity && it.quantity>0 ? t('Not enough stock.') : '';
           return <div key={id} id={'stock-'+id} data-focus={String(id)===focus} className="stock-line" data-low={low||!it.quantity} >
             <div className="stock-product">
-              {it.image_path ? <img alt="" src={it.image_path}/> : <Package size={26}/>}
+              {it.image_path ? <img alt="" {...asset(it.image_path)}/> : <Package size={26}/>}
               <div><strong>{it.displayName}</strong><small>{it.sku || it.brand || t('Store product')} {it.pack_label && ' · '+it.pack_label}</small></div>
             </div>
             <div className="stock-count">

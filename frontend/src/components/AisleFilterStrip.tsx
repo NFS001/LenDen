@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import "./aisle.css";
 import { ArrowRight, Package } from "lucide-react";
 import { useLocale } from "../locale";
@@ -119,7 +120,7 @@ export function AisleFilterStrip({
                 {INGREDIENTS[cat] ? (
                   <span className="aisle-crop" style={{backgroundPosition: INGREDIENTS[cat]}}/>
                 ) : img ? (
-                  <img src={img} alt=""/>
+                  <img {...asset(img)} alt=""/>
                 ) : <Package size={30}/>}
               </span>
               <span>{t(cat || "All products")}</span>
@@ -149,7 +150,7 @@ export function AisleFilterStrip({
             >
               <span className="w-8 h-6 flex items-center justify-center shrink-0">
                 {img ? (
-                  <img src={img} alt="" className="max-w-full max-h-full object-contain" />
+                  <img {...asset(img)} alt="" className="max-w-full max-h-full object-contain" />
                 ) : (
                   <span className="w-5 h-5 rounded-full bg-emerald-800 text-[#fffae8] flex items-center justify-center text-[10px] font-bold">
                     {b.name.trim().charAt(0).toUpperCase()}

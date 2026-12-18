@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import { StockAmount, StockUnitSelect } from './StockAmount';
 import { unitLabel, one, baseAmount, type StockUnit } from './stockUnits';
 import { useLocale } from '../locale';
@@ -261,7 +262,7 @@ export function StockEntry({ token, items, refresh, quick=false }: { quick?: boo
       {entryMode === 'update' ? (
         <div className="entry-movement">
           {quick && selected && <div className="quick-product">
-            {selected.image_path && <img src={selected.image_path} alt=""/>}
+            {selected.image_path && <img {...asset(selected.image_path)} alt=""/>}
             <strong>{selected.displayName}</strong>
           </div>}
           {quick && Number(selected?.units_per_pack)>1 && <div className="quick-units">

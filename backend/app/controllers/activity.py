@@ -1,8 +1,8 @@
-from base64 import b64encode
 import asyncio
 import json
 from typing import Literal
 
+from app.services.adapters.supabase import photo64
 from fastapi import APIRouter, HTTPException, Request, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -177,7 +177,7 @@ def account_details(kind:Literal["driver","business"],uid:PathID,session:Databas
         score=standing(session,user)
         field="store_id" if role=="retailer" else "supplier_id"
         cases=session.scalar(text(f"SELECT count(*) FROM complaints WHERE {field}::text=:uid"),dict(uid=str(uid)))
-    return dict(photo=b64encode(user.profile_photo).decode() if user.profile_photo else None,
+    return dict(photo=photo64(user.profile_photo) if user.profile_photo else None,
         cases=cases,rating=score.get("rating"),warning=score.get("warning"),events=list(events))
 
 

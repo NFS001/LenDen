@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import {OrderLink} from './OrderSheet';
 import {methods, code, openSummary} from './orderTools';
 import { useEffectEvent, useEffect, useRef, useState } from "react";
@@ -708,7 +709,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
               }
             }}
           >
-            <img key={posterSrc} src={posterSrc} alt="" className="offer-hero-bg offer-slide" />
+            <img key={posterSrc} {...asset(posterSrc)} alt="" className="offer-hero-bg offer-slide" />
             <div className="offer-hero-scrim" aria-hidden="true" />
             <div key={`${sp.id}-${so.code}`} className="offer-hero-content offer-slide">
               <div className="flex flex-wrap items-center gap-2">
@@ -793,7 +794,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
       {role==='retailer' && regulars.length>0 && !search && !brand && !supplier && !category && !area && !availableOnly && page===1 && <section className="repeat-stock">
         <h3>{t('Buy again')}</h3>
         <div>{regulars.map(p=><button key={p.id} onClick={()=>{addProductToCart(p);navigate('cart')}}>
-          {p.image_path&&<img src={p.image_path} alt=""/>}
+          {p.image_path&&<img {...asset(p.image_path)} alt=""/>}
           <strong>{lang==='bn'?localUnit(p.name_bn||p.name):p.name}</strong>
           <small>{t('Last ordered')} · {new Date(p.last).toLocaleDateString(lang==='bn'?'bn-BD':'en-GB',{month:'short',day:'numeric'})}</small>
           <span>+ {t('Reorder')} · {digits(p.minimum_packs)} {t('packs')}</span>

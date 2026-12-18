@@ -297,3 +297,9 @@ Example with a unit price of ৳121.50 and 28 accepted out of 30 produces a ৳3
 - Invoice search filters the selected payment view by order, business, product or invoice. Complaint photographs load on opening a case. Routine polling uses photos=false. The browser pauses background refreshes on hidden tabs where supported.
 - Database revision reconciliation_0025 follows pricing_0024. Deploy the revision before the app. The web database is lenden_web on br-purple-dawn-biv6qoyb. Never use a production database for test runs.
 - Tests cover duplicate submissions, the two-product workflow before and after invoicing, return acknowledgements, and matching supplier and retailer balances. Browser fixtures run separately for the grocery and legacy catalogues. Camera scenarios use controlled inputs. Payment records are prototype entries.
+
+
+## File storage
+
+Optional Supabase storage uses lenden-public for approved raster assets and lenden-private for documents, profile photos and complaint evidence. Server-only access uses SUPABASE_SECRET_KEY. VITE_SUPABASE_ASSETS enables public URLs with local fallback. Legacy inline images remain readable. Deployment requires verified copies and live access checks.
+Production targets the Singapore project fbzelesjtpmahaaeiwvb. New private uploads use Supabase. Legacy photos still render from retained Neon bytes.

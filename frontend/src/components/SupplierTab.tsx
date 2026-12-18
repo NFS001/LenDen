@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import {OfferForm} from './Campaigns';
 import {OrderLink} from './OrderSheet';
 import {code, openSummary, methods} from './orderTools';
@@ -612,7 +613,7 @@ export function SupplierTab({ initialOrder, token, section, draftOnly = false }:
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="supplier-product">
-                        {p.image_path && <img src={p.image_path} alt="" loading="lazy" />}
+                        {p.image_path && <img {...asset(p.image_path)} alt="" loading="lazy" />}
                         <strong>{lang === "bn" ? p.name_bn || p.name : p.name}</strong>
                       </span>
                       <span className="text-slate-500 font-mono">({p.sku})</span>

@@ -623,3 +623,9 @@ A refund changes the account balance once when processed. The retailer acknowled
 The home screen groups tasks by role. Show the responsible party on order details, keep pending refunds visible, and refresh financial views after relevant activity. Use the existing notification stream with polling as a fallback. Keep photographs out of routine quantity polling.
 
 Neon’s configured history retention was six hours during this release. A local isolated PostgreSQL dump and restore checked the schema version, business count, product count and total stock. Production data was not exported. The historical integration database is on an older revision and is separate from the deployed application.
+
+
+## Supabase Storage rollout
+
+Use Singapore project fbzelesjtpmahaaeiwvb for images and files. Keep Neon and existing FastAPI permissions. Enable each storage path only after copy and access tests pass. Keep original files. See frontend/supabase/README.md for rollout and rollback.
+Rollout on 2026-12-19 verified 83 public assets and 16 private records byte for byte. Anonymous reads succeeded for the public probe and were denied for the private probe. Original records remain in Neon.

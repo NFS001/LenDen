@@ -1,3 +1,4 @@
+import {asset} from '../asset';
 import {Handoff} from './Handoff';
 import {PayChoice} from './PayChoice';
 import {code,openSummary,methods,money} from './orderTools';
@@ -178,7 +179,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
 
       {o && <section><h3>{t('Ordered products')}</h3>
         {o.items.map((i:Row)=><div key={i.id} className="bill-row">
-          {row.products[i.product_id]?.image && <img src={row.products[i.product_id].image} alt=""/>}
+          {row.products[i.product_id]?.image && <img {...asset(row.products[i.product_id].image)} alt=""/>}
           <div><b>{bn&&row.products[i.product_id]?.bn||i.product_name}</b>
             {i.offer_label&&<small className="text-emerald-800">{i.offer_label} · {i.offer_percent}%</small>}
             <p>{Number(i.list_price)>Number(i.unit_price)&&<del>{amount(i.list_price)} </del>} {i.quantity} × {amount(i.unit_price)} · {i.pack_label}</p>

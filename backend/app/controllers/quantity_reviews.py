@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from typing import Literal
 
+from app.services.adapters.supabase import save_photo, evidence_photos
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -56,7 +57,7 @@ def details(cid: PathID, session: Database, actor: Verified, photos: bool = True
         driver=(plan.completed_driver_id or plan.driver_id) if plan else None,
         driver_name=proof.driver_reference if proof else None, quantities=proof.quantities if proof else [],
         products={p.product_id:p.product_name for line in order.items for p in (line,line.replacement) if p},
-        photos=(order.dispute_photos or {}).get(str(cid),{}) if photos else {},
+        photos=evidence_photos((order.dispute_photos or {}).get(str(cid),{})) if photos else {},
         timeline=[dict(at=c.created_at,status="reported")]+[dict(at=d.created_at,status=d.status) for d in c.decisions])
 
 
@@ -101,7 +102,7 @@ def attach_retailer_photo(order: Order, cid: int, image: str):
             ImageOps.exif_transpose(img).convert("RGB").save(out,"JPEG",quality=76)
     except (OSError,ValueError,Image.DecompressionBombError):
         raise HTTPException(422,"Choose a smaller JPEG or PNG.")
-    photos[str(cid)] = {**current, "retailer": base64.b64encode(out.getvalue()).decode()}
+    photos[str(cid)] = {**current, "retailer": base64.b64encode(save_photo(out.getvalue(), "evidence")).decode()}
     order.dispute_photos = photos
 
 

@@ -1,3 +1,4 @@
+import {asset} from './asset';
 import {Recovery} from './components/Recovery';
 import './polish.css';
 import {ActionCentre} from './components/ActionCentre';
@@ -345,7 +346,7 @@ export function App() {
               <p>{t('Order from multiple suppliers, track deliveries, and manage your shop’s stock in one place.')}</p>
             </div>
             <div className="pack-display" aria-hidden="true">
-              {['tea','mustard-oil','biscuits'].map(key => <img key={key} src={'/products/' + key + '.webp'} alt="" />)}
+              {['tea','mustard-oil','biscuits'].map(key => <img key={key} {...asset('/products/' + key + '.webp')} alt="" />)}
             </div>
           </section>
           {registrationMode === null
