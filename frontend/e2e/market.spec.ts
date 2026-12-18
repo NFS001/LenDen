@@ -636,9 +636,8 @@ test('COD shows each cash handoff and clears the retailer before supplier settle
         await expect(btn).toBeVisible({timeout:16000});
         if(p===courier){
           const input=p.locator('#cash-record input[name=amount]');
-          await expect(input).toHaveValue('');
           const paid=await shop.locator('#cash-record h3').innerText();
-          await input.fill(paid.replace(/[^0-9.]/g,''));
+          await expect(input).toHaveValue(Number(paid.replace(/[^0-9.]/g,'')).toFixed(2));
         }
         p.once('dialog',async d=>{expect(d.message()).toContain('Confirm this transaction?');await d.accept()});
         await btn.click();

@@ -290,6 +290,10 @@ export function App() {
     setTab(visibleTabs[0].key as TabKey);
   }
 
+  const homeKey = role === 'driver' ? 'delivery' : role === 'supplier' ? 'incoming'
+    : role === 'admin' ? 'overview' : role === 'agent' ? 'finance' : 'catalogue';
+  const home = visibleTabs.find(item => item.key === homeKey) ?? visibleTabs[0];
+  const logo = <><LenDenMark />LenDen<span className="brand-dot">.</span></>;
   const canOrder=visibleTabs.some(item=>item.key==='cart');
   const dock=mobile && (business || role==='admin');
   const keys=role==='retailer'?['catalogue','orders','inventory']:role==='supplier'?['incoming','products','delivery','analytics']:['overview','accounts','audit'];
@@ -320,7 +324,10 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col">
       <header className={token ? "masthead" : "masthead entry-header"}>
-        <div className="wordmark"><LenDenMark />LenDen<span className="brand-dot">.</span></div>
+        {token && home ? (
+          <button type="button" className="wordmark" aria-label={'LenDen - '+t(home.label)}
+            onClick={()=>navigate(home.key as TabKey)}>{logo}</button>
+        ) : <div className="wordmark">{logo}</div>}
         <div className="mast-actions">
           {token && dock && canOrder && <button aria-label={t('My Cart')} className="language mini-cart" onClick={()=>navigate('cart')}><ShoppingCart size={17}/>{packCount||''}</button>}
           {token && business && <Inbox key={token} token={token} inbox={inbox} go={n=>{

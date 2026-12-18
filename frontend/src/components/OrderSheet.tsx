@@ -14,6 +14,29 @@ export function OrderLink({id,children,invoice=false}:{id:number|string;invoice?
   return <button type="button" className="order-link" onClick={e=>{e.stopPropagation();openSummary(id,invoice)}}>{children||code(id)} <ArrowUpRight size={14}/></button>
 }
 
+function CashAmount({due,role}:{due:number;role:string}) {
+  const {t}=useLocale();
+  const full=due.toFixed(2);
+  const [value,setValue]=useState(full);
+  const input=useRef<HTMLInputElement>(null);
+  const partial=value==='' || (Number(value)>0 && Number(value)<due);
+  const supplier=role==='supplier';
+  return <>
+    <label>{t(role==='driver'?'Cash collected':supplier?'Cash received':'Cash paid')} (BDT)
+      <input ref={input} type="number" inputMode="decimal" name="amount" step=".01" min="0.01"
+        max={full} value={value} readOnly={supplier} required
+        onFocus={e=>e.currentTarget.select()} onChange={e=>setValue(e.target.value)}/>
+    </label>
+    {!supplier && <label className="partial-cash">
+      <input type="checkbox" name="partial" checked={partial} onChange={e=>{
+        setValue(e.target.checked?'':full);
+        if(e.target.checked)input.current?.focus();
+      }}/>
+      <span>{t('Partial cash payment')}</span>
+    </label>}
+  </>;
+}
+
 export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:string,ref:string)=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   const [id,select]=useState('');
@@ -225,7 +248,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
           if(!form.get('channel')||busy)return;
           void send('/demo'+base+'/payments',{phase:p.phase,amount:form.get('amount'),channel:form.get('channel'),request_id:request.current,outcome:'success'})
         }}>
-          <label>{t(p.phase==='advance'&&p.method!=='online'?'Advance':'Pay now')} (BDT)<input name="amount" type="number" required min=".01" step=".01" max={price} defaultValue={Number(price).toFixed(2)} readOnly={p.phase==='advance'&&p.method!=='flex'}/></label>
+          <label>{t(p.phase==='advance'&&p.method!=='online'?'Advance':'Pay now')} (BDT)<input name="amount" type="number" required min=".01" step=".01" max={price} inputMode="decimal" onFocus={e=>e.currentTarget.select()} defaultValue={Number(price).toFixed(2)} readOnly={p.phase==='advance'&&p.method!=='flex'}/></label>
           <PayChoice busy={busy}/>
           {p.phase==='advance'&&['advance_cod','advance_credit'].includes(p.method)&&
             <button type="button" className="border rounded-lg p-3" disabled={busy} onClick={()=>send('/retailer'+base+'/cash-advance',{})}>
@@ -237,8 +260,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         <p>{t(cash.review?'Amounts differ. Sent for review.':cash.settled?'Supplier received cash':cash.matched?'Cash confirmed · awaiting handover':'Awaiting cash confirmation')}</p>
         {['driver','retailer','supplier'].map(k=>cash[k]!=null && <p key={k}>{t(k)} · {amount(cash[k])}</p>)}
         {canCash && <form onSubmit={e=>{e.preventDefault();void send(base+'/cash',{amount:new FormData(e.currentTarget).get('amount'),partial:new FormData(e.currentTarget).has('partial')})}}>
-          <label>{t(driver?'Cash collected':retailer?'Cash paid':'Cash received')} (BDT)<input type="number" name="amount" step=".01" min="0.01" max={supplier?cash.driver:row.collect} defaultValue={supplier?cash.driver:driver?'':row.collect} required/></label>
-          {!supplier&&<label><input type="checkbox" name="partial"/> {t('Partial cash payment')}</label>}
+          <CashAmount key={id+':'+role+':'+row.collect} role={role} due={Number(supplier?cash.driver:row.collect)}/>
           <button disabled={busy} className="confirm">{t(driver?'Confirm cash collected':retailer?'Confirm cash paid':'Confirm driver handover')}</button></form>}
       </section>}
       {inv && <section id="current-invoice" tabIndex={-1} aria-label={t("Invoice")}>
