@@ -834,7 +834,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                   {p.image_path ? (
                     <img
                       loading="lazy"
-                      src={p.image_path}
+                      {...asset(p.image_path)}
                       alt={lang === "bn" ? localUnit(p.name_bn || p.name) : p.name}
                     />
                   ) : (
@@ -972,7 +972,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                               <div className="flex items-center gap-3 min-w-44 flex-1">
                                 {thumb ? (
                                   <img
-                                    src={thumb}
+                                    {...asset(thumb)}
                                     alt=""
                                     className="w-11 h-11 rounded-lg object-contain bg-white p-1 border border-slate-200 shrink-0"
                                   />
@@ -1098,7 +1098,7 @@ export function CatalogueOrdersTab({ focus, token, role, view, navigate, openLed
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         {prod?.image_path ? (
                           <img
-                            src={prod.image_path}
+                            {...asset(prod.image_path)}
                             alt=""
                             className="w-11 h-11 rounded-lg object-contain bg-white p-1 border border-amber-100 shrink-0"
                           />
