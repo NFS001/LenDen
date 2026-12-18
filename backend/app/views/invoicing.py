@@ -101,6 +101,7 @@ class InvoiceView(BaseModel):
     discount_amount: Decimal
     subtotal_amount: Decimal
     adjustment_total: Decimal
+    shortage_refund: Decimal = Decimal("0")
     quantity_correction_total: Decimal
     net_total: Decimal
     verified_paid: Decimal

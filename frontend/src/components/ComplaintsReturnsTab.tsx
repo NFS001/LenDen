@@ -483,7 +483,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                 </form>
               )}
 
-              {role === 'retailer' && complaint.status === 'open' && (
+              {role === 'retailer' && reviewCase!==complaint.complaint_id && complaint.status === 'open' && (
                 <div className="space-y-2">
                   <input
                     aria-label={t('Reason for resolution or escalation')} value={decisionReason}
@@ -497,7 +497,7 @@ export function ComplaintsReturnsTab({ orderRef,startReturn,focus, token, role, 
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold"
                     >
                       <CheckCircle2 size={13} />
-                      {t("Mark Resolved")}
+                      {t("Close without adjustment")}
                     </button>
                     <button
                       disabled={saving} onClick={()=>void save(()=>retailerDecision('escalated'))}

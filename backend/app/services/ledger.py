@@ -41,6 +41,8 @@ def financials(session, invoice, at=None):
     eligible = bool(inspection and inspection.confirmed_at and invoice.due_date)
     charges = defaultdict(lambda: ZERO)
     disputed = ZERO
+    order = session.get(Order,invoice.supplier_order_id)
+    agreed = (order.quantity_review or {}).get("adjustment") or {}
     if eligible:
         item_units = {
             (item.order_item_id, item.product_id): item.received_units for item in invoice.items
@@ -66,6 +68,8 @@ def financials(session, invoice, at=None):
                         remaining -= removed
             for day, value in portions:
                 charges[day] += value
+            if (alloc.item_id, alloc.product_id) == (agreed.get("line"), agreed.get("product")):
+                continue
             disputed += max(
                 ZERO, line_amount(line, max(line.correct, line.accepted)) - line_amount(line, units)
             )
@@ -100,7 +104,6 @@ def financials(session, invoice, at=None):
         if matured > total_credits and first_unpaid is None:
             first_unpaid = boundary
     outstanding = max(ZERO, money(invoice.net_total - invoice.paid_amount))
-    order = session.get(Order,invoice.supplier_order_id)
     review = order.quantity_review or {}
     hold = ZERO
     if review.get("amount") and session.scalar(select(Complaint.complaint_id).where(

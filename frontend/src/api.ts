@@ -306,6 +306,8 @@ export interface InvoiceView {
   issued_at: string;
   updated_at: string;
   items: InvoiceItemView[];
+  quantity_correction_total?: string;
+  shortage_refund?: string;
   adjustments: InvoiceAdjustmentView[];
   payments: PaymentRecordSummary[];
 }

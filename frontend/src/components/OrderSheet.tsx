@@ -136,6 +136,11 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
           data-done={[true,!['pending','replacement_pending'].includes(o.status),stage!=='not_dispatched',!!row.delivery.proof,inv&&Number(row.balance?.outstanding)===0][index]||false}>{t(label)}</li>)}
       </ol>}
       {guide()}
+      {row.adjustment&&<section className="next-guide">
+        <strong>{t('Adjusted delivery')} · {row.adjustment.received} / {row.adjustment.expected} {t('units')}</strong>
+        <p>{t('Invoice reduction')} · {amount(row.adjustment.reduction)}</p>
+        {row.adjustment.refund&&<p>{t('Refunded')} · {amount(row.adjustment.refund)} · {row.adjustment.reference}</p>}
+      </section>}
       {retailer&&inv&&<p className="stock-done">✓ {t(o.history.some((entry:Row)=>entry.event==='inventory_received')?'Added to stock':'Receipt confirmed')}</p>}
       {retailer&&!row.delivery.issue_id&&!inv&&stage==='delivered_in_inspection'&&!row.inspection&&row.delivery.receipt_state!=='review'&&
         <section className="receive-box"><strong>{t('Check delivered quantities')}</strong>
@@ -180,7 +185,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
       {o?.status==='replacement_pending' && <p>{t('Payment and delivery are paused until the retailer decides.')}</p>}
       {p && o?.status!=='replacement_pending' && <section className="pay-box">
         <h3>{t('Payment summary')}</h3>
-        {p.payments.some((payment:Row)=>payment.status==='Held') && !p.review && <p className="hold-note">{t('The online payment is held until the shop confirms complete delivery.')}</p>}
+        {p.payments.some((payment:Row)=>payment.status==='Held') && !p.review && <p className="hold-note">{t(row.delivery.issue_id?'Payment held during review. Confirm the agreed quantity to release it.':'The online payment is held until the shop confirms complete delivery.')}</p>}
         {inv?.adjustments.filter((a:Row)=>a.refund_method).map((a:Row)=><p key={a.id} className="font-semibold text-emerald-900">
           {t('Refunded')} · {t(a.refund_method)} · {amount(a.refund_amount)} · {a.return_settlement_reference}</p>)}
         {p.payments.map((v:Row)=><details key={v.reference}><summary>{v.channel?t(v.channel):t('Online')} · {t(v.phase==='advance'&&row.method==='online'?'Full payment':v.phase)} · {amount(v.amount)} · <strong className="payment-state" data-status={v.status}>{t(v.status)}</strong></summary>{v.reference.replace(/^SIM-/,'PAY-')}</details>)}
@@ -213,7 +218,7 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         <p>{t(cash.review?'Amounts differ. Sent for review.':cash.settled?'Supplier received cash':cash.matched?'Cash confirmed · awaiting handover':'Awaiting cash confirmation')}</p>
         {['driver','retailer','supplier'].map(k=>cash[k]!=null && <p key={k}>{t(k)} · {amount(cash[k])}</p>)}
         {canCash && <form onSubmit={e=>{e.preventDefault();void send(base+'/cash',{amount:new FormData(e.currentTarget).get('amount'),partial:new FormData(e.currentTarget).has('partial')})}}>
-          <label>{t(driver?'Cash collected':retailer?'Cash paid':'Cash received')} (BDT)<input type="number" name="amount" step=".01" min="0.01" max={supplier?cash.driver:row.collect} defaultValue={supplier?cash.driver:row.collect} required/></label>
+          <label>{t(driver?'Cash collected':retailer?'Cash paid':'Cash received')} (BDT)<input type="number" name="amount" step=".01" min="0.01" max={supplier?cash.driver:row.collect} defaultValue={supplier?cash.driver:driver?'':row.collect} required/></label>
           {!supplier&&<label><input type="checkbox" name="partial"/> {t('Partial cash payment')}</label>}
           <button disabled={busy} className="confirm">{t(driver?'Confirm cash collected':retailer?'Confirm cash paid':'Confirm driver handover')}</button></form>}
       </section>}

@@ -55,6 +55,11 @@ def statement(session: Database, actor: Trader):
             discount=inv.discount_amount,ref=inv.invoice_number)
         if facts["credit_due"]>0 or inv.gross_amount-inv.discount_amount!=inv.subtotal_amount:
             warnings.append(dict(order=oid,reason="Check invoice totals"))
+        correction = (o.quantity_review or {}).get("adjustment") or {}
+        if correction.get("refund"):
+            amount = Decimal(correction["refund"])
+            add(correction["refunded_at"], "Refund", name, amount, -sign*amount, oid,
+                ref=correction["reference"])
         for a in inv.adjustments:
             if a.refund_amount:
                 add(a.created_at,"Refund",name,a.refund_amount,-sign*a.refund_amount,oid)

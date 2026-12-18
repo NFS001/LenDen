@@ -4,8 +4,13 @@ import pytest
 from test_workflows import login, driver_login, product, fulfil
 
 
-@pytest.mark.parametrize("method", ["partial", "cash", "cod", "advance_cod", "online", "advance_credit", "credit"])
+@pytest.mark.parametrize("method", ["short","paidshort","legacy","matchedshort","partial", "cash", "cod", "advance_cod", "online", "advance_credit", "credit"])
 def test_settlement(demo, method, monkeypatch):
+    scenario = method
+    if scenario in ("short","legacy","matchedshort"):
+        method="advance_cod"
+    if scenario=="paidshort":
+        method="online"
     partial = method=="partial"
     if partial: method="cod"
     offline = method == "cash"
@@ -68,6 +73,70 @@ def test_settlement(demo, method, monkeypatch):
         otp=client.post("/retailer"+path+"/delivery/otp",headers=retailer).json()["code"], recipient="Shop owner", quantities=[dict(line_id=order["items"][0]["id"], product_id=pid, units=24)])).is_success
     assert client.get(path+"/summary",headers=retailer).json()["delivery"]["receipt_state"]=="ready"
     assert not fleet()["active"] and day not in fleet()["booked"]
+    if scenario in ("short","paidshort","legacy","matchedshort"):
+        if scenario=="paidshort":
+            assert client.post("/retailer"+path+"/confirm-delivery", headers=retailer).is_success
+        else:
+            assert client.post(path+"/cash",headers=retailer,json={"amount":180}).is_success
+            if scenario=="matchedshort":
+                assert client.post("/driver"+path+"/cash",headers=driver,json={"amount":180}).is_success
+        count=dict(line_id=order["items"][0]["id"],product_id=pid,missing=2)
+        result=client.post(path+"/complaints",headers=retailer,json=dict(description="Two missing",
+            shortage=None if scenario=="legacy" else count))
+        assert result.is_success,result.text
+        root="/complaints/"+str(result.json()["complaint_id"])
+        if scenario=="legacy":
+            existing=client.post(f"/retailer/order-lines/{count['line_id']}/receipt",headers=retailer,
+                json=dict(product_id=pid,units=22))
+            assert existing.is_success,existing.text
+            assert client.post("/retailer"+root+"/count",headers=retailer,json=count).is_success
+        if scenario in ("short","legacy"):
+            from sqlalchemy.orm import Session
+            from scripts.seed_admin import seed_admin
+            with Session(demo[1]) as db:
+                seed_admin(db, "admin@demo.lenden.invalid", password)
+                db.commit()
+            admin=login(demo,"admin")
+            queue=client.get("/admin/payment-discrepancies",headers=admin).json()
+            assert queue[0]["id"]==oid and Decimal(queue[0]["held"])==60
+            cash=client.get("/driver/routes",headers=driver).json()[0]["cash"][0]
+            assert cash["needs_driver"] and Decimal(cash["amount"])==180
+        def settle():
+            return client.post("/retailer"+root+"/settle",headers=retailer,json={"received":22})
+        assert settle().status_code==409
+        if scenario=="legacy":
+            assert client.post("/supplier"+root+"/escalate",headers=supplier,json={"reason":"Check proof"}).is_success
+            approved=client.post("/admin"+root+"/quantity",headers=admin,
+                json={"action":"supplier","reason":"Count verified"})
+            assert approved.is_success,approved.text
+        for user,units,ok in ([] if scenario=="legacy" else [(login(demo,"supplier-b"),22,404),(supplier,23,409),(supplier,22,200)]):
+            response=client.post("/supplier"+root+"/approve-shortage",headers=user,json={"received":units})
+            assert response.status_code==ok,response.text
+        assert client.post(root+"/decisions",headers=retailer,json=dict(status="resolved",reason="close claim")).status_code==409
+        response=settle()
+        assert response.is_success,response.text
+        assert settle().status_code==409
+        if scenario in ("short","legacy"):
+            snap=client.get(path+"/summary",headers=retailer).json()
+            assert Decimal(snap["payment"]["held"])==0
+            assert Decimal(snap["balance"]["outstanding"])==160
+            response=client.post("/driver"+path+"/cash",headers=driver,json={"amount":180})
+            assert response.is_success and not response.json()["review"],response.text
+        for role,user in (("retailer",retailer),("supplier",supplier)):
+            snap=client.get(path+"/summary",headers=user).json()
+            assert Decimal(snap["adjustment"]["refund"])==20
+            assert Decimal(snap["balance"]["outstanding"])==0
+            assert Decimal(client.get("/ledger",headers=user).json()["total_outstanding"])==0
+            bill,=client.get(f"/{role}/invoices",headers=user).json()["items"]
+            assert Decimal(bill["shortage_refund"])==20
+            entries=client.get("/ledger/business/statement",headers=user).json()["entries"]
+            assert len([e for e in entries if e["kind"]=="Refund" and e["order"]==oid])==1
+            assert Decimal(bill["paid_amount"])==220 and Decimal(bill["balance_due"])==0
+        receipts=client.get("/retailer"+path+"/receipts",headers=retailer).json()
+        assert len(receipts)==1 and receipts[0]["units"]==22
+        if scenario!="paidshort":
+            assert client.post(path+"/cash",headers=supplier,json={"amount":180}).is_success
+        return
     pending = client.post("/retailer"+path+"/invoice",headers=retailer,json={})
     assert pending.status_code == 409 and "confirm delivery" in pending.text
     if method=="advance_cod":

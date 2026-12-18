@@ -64,7 +64,8 @@ def supplier_invoice(session, supplier, invoice_id, *, lock=False):
 
 
 def invoice_view(session, invoice, order=None):
-    balance = account_balance(invoice, order or session.get(Order, invoice.supplier_order_id))
+    order = order or session.get(Order, invoice.supplier_order_id)
+    balance = account_balance(invoice, order)
     return InvoiceView(
         invoice_id=invoice.id,
         invoice_number=invoice.invoice_number,
@@ -82,6 +83,7 @@ def invoice_view(session, invoice, order=None):
         discount_amount=invoice.discount_amount,
         subtotal_amount=invoice.subtotal_amount,
         adjustment_total=invoice.adjustment_total,
+        shortage_refund=((order.quantity_review or {}).get("adjustment") or {}).get("refund","0"),
         quantity_correction_total=invoice.net_total + invoice.adjustment_total - invoice.subtotal_amount,
         net_total=invoice.net_total,
         paid_amount=balance["paid_amount"],

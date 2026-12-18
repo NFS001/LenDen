@@ -10,6 +10,7 @@ def account_balance(invoice, order):
     if order.cash.get("matched"):
         test += Decimal(order.cash["retailer"])
     refunded = sum((a.refund_amount for a in invoice.adjustments),Decimal(0))
+    refunded += Decimal(((order.quantity_review or {}).get("adjustment") or {}).get("refund", "0"))
     paid = invoice.paid_amount + test - refunded
     due = max(Decimal("0.00"), invoice.net_total - paid)
     status = ("overpaid" if paid > invoice.net_total else "paid" if not due

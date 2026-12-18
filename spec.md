@@ -279,3 +279,11 @@ Report Issue and Open Complaint accept one optional JPEG or PNG from the retaile
 Face checks require a usable 1024-value descriptor and at least 16 samples over 10 seconds. Initial thresholds are 0.48 similarity, 0.58 minimum cosine and 0.62 median cosine. These are prototype thresholds with no validated false acceptance rate. A mismatch or inconclusive result cannot grant a pass. Show green, red and amber outcomes in English and Bangla. The prototype API requires aggregate scan metrics on success. It never receives images or face vectors.
 
 Confirming complete delivery releases eligible simulated payments in the invoice transaction. Balance payments must reconcile before commit. Calculate remaining payment from the account balance with any unreleased amount shown separately. Partial payments reduce both parties’ balances. Reject zero and excess COD amounts, block collection for credit/online orders and preserve the original checkout terms. Retry eligible held records under order locks on scheduled maintenance. Do not charge a held amount again.
+
+## Shortage reconciliation · 2026-12-18
+
+Use Complaints → Report the received quantity for an older open case. The supplier chooses Approve received quantity or escalates for admin review. Once approved, the retailer chooses Confirm adjusted delivery. Check all other lines before accepting. One structured shortage per order is supported. Reuse matching stock receipts and block conflicting returns or corrections. Both invoice views and statements reflect net paid after refunds.
+
+Completed routes retain cash tasks until handover. Record the amount actually collected. A mismatch requires cash review. Admin inspections shows held payments, missing confirmations and unresolved counts. An advance on a shipment still in transit stays held.
+
+Example with a unit price of ৳121.50 and 28 accepted out of 30 produces a ৳3,402 invoice. A released ৳729 advance leaves ৳2,673. If both parties confirm the previously reported ৳2,916 cash, the prototype records a ৳243 refund. This does not initiate a bank transfer.

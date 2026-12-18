@@ -118,13 +118,21 @@ def routes(session: Database, credentials: Credentials, response: Response):
         Order.id.in_(ids), Order.delivery_stage == "delivered_in_inspection"
     ))) if ids else set()
     response.headers["Cache-Control"] = "no-store"
-    cash={o.id:("Cash discrepancy" if o.cash.get("review") else
-                "Record cash collection" if "driver" not in o.cash else
-                "Awaiting supplier handover" if o.cash.get("matched") else "Waiting for retailer confirmation")
-          for o in session.scalars(select(Order).where(Order.id.in_(ids),
-            Order.payment_method.in_(["cod","advance_cod"]),Order.delivery_stage.in_(["arrived","delivered_in_inspection"])))
-          if not o.cash.get("settled")}
-    return [dict(cash=[dict(order=s.order_id,label=cash[s.order_id]) for s in p.stops if s.order_id in cash],
+    from app.controllers.demo_payments import summary
+    cash = {}
+    for o in session.scalars(select(Order).where(Order.id.in_(ids),
+            Order.payment_method.in_(["cod","advance_cod"]),Order.delivery_stage.in_(["arrived","delivered_in_inspection"]))):
+        if o.cash.get("settled"):
+            continue
+        pending = not o.cash.get("review") and "driver" not in o.cash
+        amount = summary(session,o)["cash_due"] if pending else o.cash.get("driver")
+        if pending and not amount:
+            continue
+        label = ("Cash discrepancy" if o.cash.get("review") else
+                 "Record cash collection" if pending else
+                 "Awaiting supplier handover" if o.cash.get("matched") else "Waiting for retailer confirmation")
+        cash[o.id] = dict(order=o.id, label=label, needs_driver=pending, amount=amount)
+    return [dict(cash=[cash[s.order_id] for s in p.stops if s.order_id in cash],
                  id=p.id, date=p.delivery_date, area=p.area, unread=p.seen_at is None,
                  assigned_at=p.assigned_at, count=len(p.stops),
                  completed=sum(stop.order_id in delivered for stop in p.stops)) for p in rows]

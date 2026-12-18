@@ -41,8 +41,14 @@ def complete(session, order, invoice):
     from app.services.inspections import proof_counts
     from app.models.core import StockAllocation
     proof = proof_counts(session, check)
+    adjustment = (order.quantity_review or {}).get("adjustment")
     for line in check.lines:
         allocation = session.get(StockAllocation, line.allocation_id)
+        if adjustment and (allocation.item_id, allocation.product_id) == (adjustment["line"], adjustment["product"]):
+            if (line.expected != adjustment["expected"] or
+                    min(line.correct, line.accepted, proof.get((allocation.item_id, allocation.product_id), 0)) < adjustment["received"]):
+                return False
+            continue
         if not (line.expected == line.accepted == line.correct ==
                 proof.get((allocation.item_id, allocation.product_id)) and
                 line.observation == "correct" and line.retailer_reason == "accepted"):
@@ -77,7 +83,8 @@ def release(session, order, invoice):
         return
     cash = Decimal(order.cash["retailer"]) if order.cash.get("matched") else Decimal(0)
     refunds = sum(a.refund_amount for a in invoice.adjustments)
-    if invoice.paid_amount + sum(p.amount for p in records) + cash - refunds > invoice.net_total:
+    allowed = Decimal(((order.quantity_review or {}).get("adjustment") or {}).get("reduction", "0"))
+    if invoice.paid_amount + sum(p.amount for p in records) + cash - refunds > invoice.net_total + allowed:
         return
     for payment in pending:
         payment.invoice_id = invoice.id
@@ -131,6 +138,8 @@ def summary(session, order):
     records = simulated_records(session, order)
     paid = sum((p.amount for p in records if p.confirmation_status == "test_confirmed"), Decimal("0.00"))
     refunded = sum((a.refund_amount for a in invoice.adjustments), Decimal(0)) if invoice else Decimal(0)
+    adjustment = (order.quantity_review or {}).get("adjustment") or {}
+    refunded += Decimal(adjustment.get("refund", "0"))
     total += refunded
     due = max(total - paid, Decimal("0.00"))
     held = sum((p.amount for p in records if p.confirmation_status == "test_confirmed"
@@ -157,8 +166,14 @@ def summary(session, order):
         remaining = max(Decimal(0), outstanding - held)
     if order.cash.get("review") or (invoice and held) or not remaining:
         phase = None
+    # Cash reported before the shortage decision must still be independently confirmed.
+    collection = due
+    if adjustment and not order.cash.get("matched"):
+        reported = order.cash.get("retailer") or order.cash.get("driver")
+        if reported and Decimal(reported) <= due + Decimal(adjustment["reduction"]):
+            collection = max(due, Decimal(reported))
     return dict(held=held, method=order.payment_method, cash_request=order.cash_request, cash=order.cash, target=target, paid=paid, cash_paid=cash_paid,
-                cash_due=due if order.payment_method in ("cod","advance_cod") and not closed else None,
+                cash_due=collection if order.payment_method in ("cod","advance_cod") and not closed else None,
                 simulation=True, order_id=order.id, phase=phase,
                 deadline=invoice.due_date if invoice else None, remaining=0 if closed else remaining,
                 review=bool((invoice and (not ready or held)) or paid > total or (closed and paid)),

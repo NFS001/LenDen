@@ -125,9 +125,20 @@ def _record_decision(session: Session, query, expected: str, status: str, role: 
     if complaint.status != expected:
         raise HTTPException(409, f"Complaint must be {expected} for this action")
     from app.models.core import Order
-    review = session.get(Order, int(complaint.order_id)).quantity_review or {}
+    order = session.get(Order, int(complaint.order_id), with_for_update=True)
+    review = order.quantity_review or {}
+    if review.get("case")==complaint.complaint_id and review["state"]=="approved":
+        raise HTTPException(409, "Confirm the adjusted delivery before closing this case.")
     if review.get("case")==complaint.complaint_id and review["state"]=="escalated":
         raise HTTPException(409,"Use the delivery quantity decision.")
+    if review.get("case")==complaint.complaint_id and status=="escalated":
+        from app.controllers.quantity_reviews import evidence
+        proof = evidence(session,order,review)
+        if proof.get("proof") is None:
+            raise HTTPException(409,"Wait for the driver to finish the handoff.")
+        order.quantity_review = dict(proof,state="escalated",evidence=reason)
+    if review.get("case")==complaint.complaint_id and status=="resolved":
+        order.quantity_review = dict(review,state="dismissed",decision=reason)
     complaint.status = status
     session.add(
         ComplaintDecision(

@@ -41,6 +41,9 @@ def save_inventory_receipt(line_id, data, session, retailer, order):
         raise HTTPException(409, "Delivery has not reached inspection")
     allocation = required(session.scalar(select(StockAllocation).where(
         StockAllocation.item_id == line_id, StockAllocation.product_id == data.product_id)), "Allocated product not found")
+    correction = (order.quantity_review or {}).get("adjustment") or {}
+    if (correction.get("line"), correction.get("product")) == (line_id, data.product_id) and data.units != correction["received"]:
+        raise HTTPException(409, "The shortage has already been settled.")
     receipt = session.scalar(select(DeliveryReceipt).filter_by(line_id=line_id, product_id=data.product_id))
     if receipt:
         if receipt.units != data.units:
@@ -114,7 +117,12 @@ def open_return(data: ReturnInput, session: Database, retailer: Retailer):
         ):
             raise HTTPException(409, "Request ID already used with different return details")
         return previous
-    if data.quantity + used_quantity(session, receipt_id=receipt.id) > receipt.units:
+    order = session.get(Order, session.get(OrderItem, receipt.line_id).order_id)
+    correction = (order.quantity_review or {}).get("adjustment") or {}
+    cap = receipt.units
+    if (correction.get("line"), correction.get("product")) == (receipt.line_id, receipt.product_id):
+        cap = min(cap, correction["received"])
+    if data.quantity + used_quantity(session, receipt_id=receipt.id) > cap:
         raise HTTPException(409, "Return quantity exceeds remaining received units")
     if data.damage_id:
         damage = required(session.scalar(select(StockMovement).filter_by(

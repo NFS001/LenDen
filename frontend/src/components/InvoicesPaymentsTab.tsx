@@ -449,8 +449,9 @@ export function InvoicesPaymentsTab({ token, role }: Props) {
               ['Gross', selected.gross_amount],
               ['Discount', selected.discount_amount],
               ['Adjustments', selected.adjustment_total],
+              ['Corrections', selected.quantity_correction_total || '0'],
               ['Net total', selected.net_total],
-              ['Refunded', selected.adjustments.reduce((s,a)=>s+Number(a.refund_amount||0),0).toFixed(2)],
+              ['Refunded', selected.adjustments.reduce((s,a)=>s+Number(a.refund_amount||0),Number(selected.shortage_refund||0)).toFixed(2)],
               ['Net paid', selected.paid_amount],
               ['Balance due', selected.balance_due],
             ].filter(([label,value])=>Number(value)||['Net total','Balance due'].includes(String(label))).map(([label, value]) => (

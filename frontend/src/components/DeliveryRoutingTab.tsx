@@ -34,7 +34,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
   const [busy,setBusy]=useState(false);
   const [optimizing,setOptimizing]=useState(false);
   const [feedback,setFeedback]=useState('');
-  const [routes,setRoutes]=useState<{id:number;date:string;area:string;count:number;completed:number;unread:boolean;cash?:{order:number;label:string}[]}[]>();
+  const [routes,setRoutes]=useState<{id:number;date:string;area:string;count:number;completed:number;unread:boolean;cash?:{order:number;label:string;needs_driver:boolean;amount:string}[]}[]>();
   const currentRoute=useRef<number | undefined>(undefined);
   const generation=useRef(0);
   const invalidateRequest=()=>{generation.current++;};
@@ -743,7 +743,12 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
           {driver && <div className="driver-welcome"><h3>{t('Welcome, {}',driver.name)}</h3><span>{t(driver.available?'Available for delivery':'Unavailable for new routes')}</span></div>}
           {routes?.some(r=>r.cash?.length)&&<section className="journal-panel cash-desk">
             <h3>{t('Cash on delivery')}</h3>
-            {routes.flatMap(r=>r.cash||[]).map(c=><OrderLink key={c.order} id={c.order}>{code(c.order)} · {t(c.label)}</OrderLink>)}
+            {routes.some(r=>r.cash?.some(c=>c.needs_driver))&&<>
+              <strong>{t('Confirm cash collected')} · {routes.flatMap(r=>r.cash||[]).filter(c=>c.needs_driver).length}</strong>
+              <small>{t('Only confirm cash you actually received.')}</small>
+              {routes.flatMap(r=>r.cash||[]).filter(c=>c.needs_driver).map(c=><OrderLink key={c.order} id={c.order}>{code(c.order)} · ৳{c.amount} · {t(c.label)}</OrderLink>)}
+            </>}
+            {routes.flatMap(r=>r.cash||[]).filter(c=>!c.needs_driver).map(c=><OrderLink key={c.order} id={c.order}>{code(c.order)} · {t(c.label)}</OrderLink>)}
           </section>}
           {!!routes?.length && <><h3>{t("Selected route")}</h3>
             <div className="pulse">{['Assigned','Completed','Remaining'].map((label,i)=><div key={label}>{t(label)}<strong>{route || !routes.length ? [assignedStops,completedStops,assignedStops-completedStops][i] : '…'}</strong></div>)}</div></>}

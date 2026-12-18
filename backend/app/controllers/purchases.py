@@ -101,6 +101,7 @@ def snapshot(session,order,driver=False):
                           for i in view.items for p, count in [(i,i.confirmed_packs),
                           (i.replacement,i.replacement.quantity if i.replacement and i.replacement.status=="approved" else 0)] if count]
         return info
+    info["adjustment"] = (order.quantity_review or {}).get("adjustment")
     info.update(order=view, invoice=invoice_view(session, load_invoice(session,invoice.id)) if invoice else None,
                 balance=projected(session,invoice) if invoice else None,
                 products={p.id:dict(image=p.image_path,bn=p.name_bn) for p in session.scalars(
@@ -115,7 +116,7 @@ def details(order_id: PathID, session: Database, actor: Verified):
         raise HTTPException(403,"Financial information is private")
     result = snapshot(session, inspections.order_for(session,order_id,actor))
     if "payments" not in session.info.get("staff_rights", ["payments"]):
-        for field in ("payment", "invoice", "balance", "cash", "collect"):
+        for field in ("adjustment", "payment", "invoice", "balance", "cash", "collect"):
             result.pop(field, None)
     return result
 
@@ -167,7 +168,10 @@ def cash_update(session,order,role,actor_id,amount,partial=False):
                else "Cash confirmed" if state.get("matched") else "Cash reported",
                f"ORD-{order.id:05d} · ৳{amount}",order_id=order.id)
     if state.get("matched") and not state["review"]:
-        release(session,order,session.scalar(select(Invoice).filter_by(supplier_order_id=order.id)))
+        from app.services.shortages import refund_excess
+        invoice = session.scalar(select(Invoice).filter_by(supplier_order_id=order.id))
+        release(session, order, invoice)
+        refund_excess(session, order, invoice)
     session.commit()
     return {"review":state["review"]}
 

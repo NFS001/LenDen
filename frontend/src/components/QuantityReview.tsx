@@ -10,10 +10,11 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
   const [data,set]=useState<any>();
   const [error,say]=useState('');
   const [busy,setBusy]=useState(false);
+  const [line,selectLine]=useState(0);
   const path='/complaints/'+id;
   useEffect(()=>{
     let active=true;
-    const update=()=>apiRequest(path+'/quantity',{token}).then(d=>{if(active){fail(false);set(d);reviewing(d.review?.state==="escalated"?id:undefined)}}).catch(()=>{if(active)fail(true)});
+    const update=()=>apiRequest(path+'/quantity',{token}).then(d=>{if(active){fail(false);set(d);reviewing(["escalated","approved"].includes(d.review?.state)?id:undefined)}}).catch(()=>{if(active)fail(true)});
     void update();
     const timer=setInterval(update,10000);
     return ()=>{active=false;clearInterval(timer)};
@@ -22,6 +23,16 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
   if(failed)return <p role="alert">{t('Delivery proof unavailable. Retrying…')}</p>;
   if(!data)return <p role="status">{t('Loading…')}</p>;
   const supplier=role==='supplier',admin=role==='admin',matched=q.expected===q.proof&&(q.units==null||q.proof===q.units);
+  const item=data.lines?.[line];
+  async function change(action:string,body:object){
+    setBusy(true);say('');
+    try{
+      await apiRequest('/'+role+path+'/'+action,{token,method:'POST',body:JSON.stringify(body)});
+      const next=await apiRequest(path+'/quantity',{token});
+      set(next);reviewing(next.review?.state==='approved'?id:undefined);
+      refresh();window.dispatchEvent(new Event('lenden-finance'));
+    }catch(err:any){say(t(err.message))}finally{setBusy(false)}
+  }
   return <div className="case-proof">
     {q.name&&<strong>{t('Retailer reported missing units')} · {q.name} · {q.expected-q.received}</strong>}
     {Object.entries(data.photos).map(([who,image])=><figure key={who}>
@@ -45,6 +56,20 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
         set(await apiRequest(path+'/quantity',{token}));
       }catch(err:any){say(t(err.message))}finally{setBusy(false)}
     }}/></label>}
+    {role==='retailer'&&status==='open'&&!q.state&&data.ready&&item&&<details>
+      <summary>{t('Report the received quantity')}</summary>
+      <form className="grid gap-2" onSubmit={e=>{
+        e.preventDefault();
+        const units=Number(new FormData(e.currentTarget).get('received'));
+        void change('count',{line_id:item.line_id,product_id:item.product_id,missing:item.expected-units});
+      }}>
+        <label>{t('Product')}<select className="w-full border rounded p-2" value={line} onChange={e=>selectLine(Number(e.target.value))}>
+          {data.lines.map((l:any,i:number)=><option key={i} value={i}>{data.products[l.product_id]} · {l.expected} {t('units')}</option>)}
+        </select></label>
+        <label>{t('Total units received')}<input key={line} className="w-full border rounded p-2" name="received" type="number" required min={0} max={item.expected-1}/></label>
+        <button className="service-secondary" disabled={busy}>{t('Send count to supplier')}</button>
+      </form>
+    </details>}
     {q.state&&<>
     <strong>{q.name} · {t(q.state)}</strong>
     <p>{t('Expected')} {q.expected} · {t('Retailer received')} {q.received}</p>
@@ -53,9 +78,19 @@ export function QuantityReview({id,token,role,refresh,status,reviewing}:{status:
     {q.evidence&&<p>{t('Supplier evidence')} · {q.evidence}</p>}
     {q.decision&&<p>{t('Decision reason')} · {q.decision}</p>}
     {q.amount&&<p>{t('Disputed amount')} · {money(q.amount,lang==='bn')}</p>}
+    {supplier&&status==='open'&&q.proof>=q.received&&q.proof!=null&&['reported','answered','asked'].includes(q.state)&&
+      <button type="button" className="service-secondary" disabled={busy} onClick={()=>void change('approve-shortage',{received:q.received})}>
+        {t('Approve received quantity')} · {q.received} {t('units')}
+      </button>}
+    {q.state==='approved'&&(role==='retailer'?<div className="grid gap-2">
+      <p>{t('Check all other items are complete. This updates stock and the invoice and releases eligible payments.')}</p>
+      <button type="button" className="service-secondary" disabled={busy} onClick={()=>void change('settle',{received:q.received})}>
+        {t('Confirm adjusted delivery')} · {q.received} {t('units')}
+      </button>
+    </div>:<p>{t('Waiting for the shop to confirm delivery.')}</p>)}
     {q.state==='reported'&&!data.ready&&<p>{t('Wait for the driver to finish the handoff.')}</p>}
     {q.state==='answered'&&!matched&&<p>{t('Counts differ. Resolve the shortage with the shop.')}</p>}
-    {(supplier&&status==="open"&&data.ready&&q.proof!=null||
+    {(supplier&&status==="open"&&q.state!=="approved"&&data.ready&&q.proof!=null||
       admin&&['escalated','verified'].includes(q.state))&&
       <form className="grid gap-2" onSubmit={async e=>{
         e.preventDefault();const f=new FormData(e.currentTarget);

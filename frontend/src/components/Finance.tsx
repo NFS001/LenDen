@@ -29,6 +29,7 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
   const [orders,setOrders]=useState<Data[]>([]);
   const [entries,setEntries]=useState<Data[]>([]);
   const [terms,setTerms]=useState<Data>();
+  const [checks,setChecks]=useState<Data[]>([]);
   const [issues,setIssues]=useState<Data[]>([]);
   const [agents,setAgents]=useState<Data[]>([]);
   const [rating,setRating]=useState<Data>();
@@ -48,6 +49,8 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
       if(admin){
         const pending=await apiRequest('/admin/cash-reviews',{token});
         if(active)setIssues(pending);
+        const review=await apiRequest('/admin/payment-discrepancies',{token});
+        if(active)setChecks(review);
       }
       if(business){
         const [list,ledger,rep]=await Promise.all([initial?allPages('/'+role+'/orders',token):Promise.resolve([]),allPages('/ledger',token),apiRequest('/account/standing',{token})]);
@@ -95,6 +98,17 @@ export function Finance({token,role,demo,initial}:Props & {initial:string}){
         <label>{t('Credit days')}<input type="number" required min={1} max={90} name="days" defaultValue={terms.credit_days}/></label>
         <button disabled={busy}>{t('Save terms')}</button>
       </form></details>}
+    {admin&&checks.length>0&&<details open><summary>{t('Payments to check')} · {checks.length}</summary>
+      {checks.map(r=><div className="fin-demo" key={r.id}>
+        <OrderLink id={r.id}/>
+        {Number(r.held)>0&&<strong>{t('Awaiting settlement')} · {money(r.held)}</strong>}
+        <p>{r.issues.map((key:string)=>t(key)).join(' · ')}</p>
+        {r.reopen&&<form onSubmit={e=>{e.preventDefault();void send('/admin/complaints/'+r.reopen+'/reopen',{reason:new FormData(e.currentTarget).get('reason')},'Complaint reopened.')}}>
+          <label>{t('Decision reason')}<input name="reason" minLength={5} maxLength={600} required/></label>
+          <button>{t('Reopen complaint')} #{r.reopen}</button>
+        </form>}
+      </div>)}
+    </details>}
     {issues.map(r=><div key={r.id} className="fin-demo"><strong>{t('Cash discrepancy')} · <OrderLink id={r.id}/></strong>
       {['driver','retailer','supplier'].map(k=>r.cash[k]!=null && <p key={k}>{t(k)} · {money(r.cash[k])}</p>)}
       <form onSubmit={e=>{e.preventDefault();void send('/admin/orders/'+r.id+'/cash-review',{reason:new FormData(e.currentTarget).get('reason')},'Previous statements archived. Collect fresh confirmations.')}}>
