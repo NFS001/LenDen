@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import func, select
 from app.core.auth import Database, Supplier, Retailer
 from app.core.environment import registration_mode
 from app.controllers.delivery import Credentials, driver_order, delivery_view
@@ -118,13 +118,22 @@ def details(order_id: PathID, session: Database, actor: Verified):
     order = inspections.order_for(session,order_id,actor)
     result = snapshot(session, order)
     if (actor.role in ("supplier", "retailer") and result["plan"]
-            and order.delivery_stage in ("on_route", "arrived")
+            and order.status not in ("cancelled", "rejected")
             and "delivery" in session.info.get("staff_rights", ["delivery"])):
         result["driver_phone"] = session.scalar(
-            select(FleetDriver.phone).join(DeliveryPlan, DeliveryPlan.driver_id == FleetDriver.id)
+            select(FleetDriver.phone).join(
+                DeliveryPlan, func.coalesce(DeliveryPlan.completed_driver_id, DeliveryPlan.driver_id) == FleetDriver.id
+            )
             .where(DeliveryPlan.id == result["plan"], DeliveryPlan.supplier_id == order.supplier_id,
                    FleetDriver.status == "approved", FleetDriver.suspended.is_(False))
         )
+        if result["driver_phone"]:
+            handover_pending = (
+                order.payment_method in ("cod", "advance_cod")
+                and not order.cash.get("settled")
+                and bool(result.get("collect") or order.cash.get("driver") or order.cash.get("retailer"))
+            )
+            result["can_message_driver"] = order.delivery_stage != "delivered_in_inspection" or handover_pending
     if "payments" not in session.info.get("staff_rights", ["payments"]):
         for field in ("adjustment", "payment", "invoice", "balance", "cash", "collect"):
             result.pop(field, None)

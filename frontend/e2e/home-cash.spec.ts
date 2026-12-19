@@ -4,10 +4,11 @@ test.use({channel:process.env.LENDEN_BROWSER});
 for(const [role,home] of [['retailer','catalogue'],['supplier','incoming'],['driver','delivery']]){
   test(role+' logo opens home and cash defaults are correct',async({page})=>{
     await page.addInitScript(role=>localStorage.setItem('lenden_token','fixture.'+btoa(JSON.stringify({role,sub:'1'}))+'.fixture'),role);
+    let settled=false;
     await page.route('**/api/**',route=>{
       const path=new URL(route.request().url()).pathname;
-      const json=path.endsWith('/summary')?{method:'cod',driver_phone:role==='driver'?null:'+8801700000000',collect:'240.50',delivery:{stage:'arrived'},
-        cash:role==='supplier'?{matched:true,driver:'100',retailer:'100'}:{},confirmed:role==='supplier'}:
+      const json=path.endsWith('/summary')?{method:'cod',can_message_driver:!settled,driver_phone:role==='driver'?null:'+8801700000000',collect:'240.50',delivery:{stage:settled?'delivered_in_inspection':'arrived'},
+        cash:settled?{matched:true,settled:true}:role==='supplier'?{matched:true,driver:'100',retailer:'100'}:{},confirmed:role==='supplier'}:
         path.endsWith('/status')?{verified:true,id:1}:path.endsWith('/profile')?{name:'Test'}:
         path.startsWith('/api/driver/')?[]:path.endsWith('/filters')?{brands:[],suppliers:[],categories:[],service_areas:[]}:
         {items:[],history:[],badges:[],unread:0,total:0};
@@ -25,7 +26,16 @@ for(const [role,home] of [['retailer','catalogue'],['supplier','incoming'],['dri
     }
     const field=page.locator('#cash-record input[name=amount]');
     await expect(field).toHaveValue(role==='supplier'?'100.00':'240.50');
-    if(role==='supplier')return;
+    if(role!=='driver'){
+      settled=true;
+      await page.evaluate(()=>window.dispatchEvent(new Event('lenden-updated')));
+      await expect(page.locator('.driver-contact a[href^="sms:"]')).toHaveCount(0);
+      await expect(page.locator('.driver-contact a[href^="tel:"]')).toBeVisible();
+      if(role==='supplier')return;
+      settled=false;
+      await page.evaluate(()=>window.dispatchEvent(new Event('lenden-updated')));
+      await expect(field).toBeVisible();
+    }
     const check=page.locator('#cash-record input[type=checkbox]');
     await field.fill('150.25');
     await expect(check).toBeChecked();

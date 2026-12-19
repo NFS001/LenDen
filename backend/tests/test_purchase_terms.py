@@ -72,6 +72,10 @@ def test_settlement(demo, method, monkeypatch):
     assert client.put("/driver"+path+"/delivery/proof", headers=driver, json=dict(
         otp=client.post("/retailer"+path+"/delivery/otp",headers=retailer).json()["code"], recipient="Shop owner", quantities=[dict(line_id=order["items"][0]["id"], product_id=pid, units=24)])).is_success
     assert client.get(path+"/summary",headers=retailer).json()["delivery"]["receipt_state"]=="ready"
+    for party in (retailer, supplier):
+        contact = client.get(path+"/summary", headers=party).json()
+        assert contact["driver_phone"]
+        assert contact["can_message_driver"] == (method in ("cod", "advance_cod"))
     assert not fleet()["active"] and day not in fleet()["booked"]
     if scenario in ("short","paidshort","legacy","matchedshort"):
         if scenario=="paidshort":
@@ -141,6 +145,9 @@ def test_settlement(demo, method, monkeypatch):
         assert client.get(path+"/summary",headers=supplier).json()["adjustment"]["received_at"]
         if scenario!="paidshort":
             assert client.post(path+"/cash",headers=supplier,json={"amount":180}).is_success
+            for party in (retailer, supplier):
+                contact = client.get(path+"/summary", headers=party).json()
+                assert contact["driver_phone"] and not contact["can_message_driver"]
         return
     pending = client.post("/retailer"+path+"/invoice",headers=retailer,json={})
     assert pending.status_code == 409 and "confirm delivery" in pending.text

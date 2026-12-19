@@ -24,7 +24,7 @@ CATALOGUE = "/catalogue/products"
 
 def login(demo, alias):
     client, _, password = demo
-    response = client.post("/auth/login", json={"email": f"{alias}@demo.lenden.invalid", "password": password})
+    response = client.post("/auth/admin/login" if alias == "admin" else "/auth/login", json={"email": f"{alias}@demo.lenden.invalid", "password": password})
     assert response.status_code == 200, response.text
     # HTTPX redacts Authorization when pytest displays arguments on a failure.
     return Headers({"Authorization": f"Bearer {response.json()['access_token']}"})

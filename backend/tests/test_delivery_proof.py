@@ -40,7 +40,8 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     assert client.put(base + "/proof", headers=driver, json=proof).status_code == 409
     assert client.put(base + "/status", headers=driver, json={"stage": "arrived"}).status_code == 409
     contact = f"/orders/{order['id']}/summary"
-    assert "driver_phone" not in client.get(contact, headers=buyer).json()
+    assigned = client.get(contact, headers=buyer).json()
+    assert assigned["driver_phone"] and assigned["can_message_driver"]
     for stage in ["on_route", "arrived"]:
         assert client.put(base + "/status", headers=driver, json={"stage": stage}).status_code == 200
         assert client.get(track, headers=buyer).json()["stage"] == stage
@@ -55,7 +56,10 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     assert client.put(base + "/proof", headers=driver, json=dict(proof, otp="wrong")).status_code == 422
     accepted = client.put(base + "/proof", headers=driver, json=proof)
     assert accepted.status_code == 200, accepted.text
-    assert "driver_phone" not in client.get(contact, headers=buyer).json()
+    for party in (buyer, supplier):
+        completed = client.get(contact, headers=party).json()
+        assert completed["driver_phone"] == assigned["driver_phone"]
+        assert completed["can_message_driver"] is False
     assert accepted.json()["stage"] == "delivered_in_inspection"
     assert client.get(plan_path, headers=supplier).json()["stops"][0]["delivered"] is True
     assert client.get("/driver/routes", headers=driver).json()[0]["completed"] == 1

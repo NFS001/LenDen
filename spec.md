@@ -314,3 +314,7 @@ Production targets the Singapore project fbzelesjtpmahaaeiwvb. New private uploa
 Administrators sign in at /admin/login with a tab-scoped session. The public business login rejects administrator credentials. Both endpoints verify roles on the server. No public navigation links to the admin form.
 
 Order details offer phone and SMS links to the assigned driver during on_route and arrived only. Access requires the order's supplier or retailer and delivery permission for staff. Calls and messages use the device's apps. Existing driver location sharing remains opt-in and supplier-only.
+
+## Driver contact in Order Details
+
+Supersedes the active-only contact rule. The assigned driver's phone number and Call remain visible to the order's retailer and supplier after delivery and settlement, using the completed route assignment. SMS ends at delivery for non-cash orders and stays available through pending cash handover for COD. Cancelled and rejected orders, suspended drivers and unauthorized viewers are excluded.

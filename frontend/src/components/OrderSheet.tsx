@@ -158,6 +158,12 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
     <div className="sheet-title"><h2>{t('Order details')} · {code(id)}</h2><button type="button" onClick={()=>{if(canClose())dialog.current?.close()}} aria-label={t('Close')}><X/></button></div>
     {!row && !note && <p>{t('Loading…')}</p>}
     {row && <>
+      {(supplier||retailer) && /^\+8801\d{9}$/.test(row.driver_phone) &&
+        <section className="driver-contact">
+          <strong>{row.driver || t('Driver')} <bdi dir="ltr">{row.driver_phone}</bdi></strong>
+          <a href={'tel:'+row.driver_phone}><Phone size={17}/>{t('Call driver')}</a>
+          {row.can_message_driver && <a href={'sms:'+row.driver_phone}><MessageSquare size={17}/>{t('Text driver')}</a>}
+        </section>}
       {o&&!['cancelled','rejected'].includes(o.status)&&<ol className="order-progress order-steps">
         {[
           ['Order placed',true],['Accepted',!['pending','replacement_pending'].includes(o.status)],
@@ -168,12 +174,6 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         ].map(([label,done])=><li key={String(label)} data-done={!!done}>{t(String(label))}</li>)}
       </ol>}
       {guide()}
-      {(supplier||retailer) && ['on_route','arrived'].includes(stage) && /^\+8801\d{9}$/.test(row.driver_phone) &&
-        <section className="driver-contact">
-          <strong>{row.driver || t('Driver')}</strong>
-          <a href={'tel:'+row.driver_phone}><Phone size={17}/>{t('Call driver')}</a>
-          <a href={'sms:'+row.driver_phone}><MessageSquare size={17}/>{t('Text driver')}</a>
-        </section>}
       {awaitingCash&&cash.retailer!=null&&retailer&&<div className="count-list" role="status">
         <strong>{t('Cash awaiting confirmation')} · {amount(cash.retailer)}</strong>
         {inv&&Number(cash.retailer)>Number(row.balance?.outstanding)&&<p>{t('Potential refund')} · {amount(Number(cash.retailer)-Number(row.balance.outstanding))}</p>}

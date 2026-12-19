@@ -961,3 +961,7 @@ button.wordmark:focus-visible { outline:2px solid currentColor; outline-offset:3
 .driver-contact strong { flex:1 0 100% }
 .driver-contact a { display:inline-flex; gap:7px; align-items:center; justify-content:center; min-height:44px; padding:8px 14px; border:1px solid #24583f; color:#174631; border-radius:10px; font-weight:600 }
 .driver-contact a:first-of-type { color:white; background:#174631 }
+
+.order-sheet .driver-contact { background:#f1f6ee; padding:14px; border-radius:12px }
+.driver-contact strong { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px }
+.driver-contact bdi { font-size:0.9rem; font-weight:500; color:#365a4e }
