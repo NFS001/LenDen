@@ -23,6 +23,7 @@ from app.models.core import Business, Order, OrderItem, StockAllocation
 from app.models.delivery import DeliveryProof
 from app.models.routing import DeliveryPlan, DeliveryStop, FleetDriver
 from app.services.fleet import today
+from app.services.receipt_state import receipt_state
 from app.services.verification import normalise_phone, hash_secret_code
 from app.services.catalogue import PathID
 from app.services.fulfilment import record_delivery_stage
@@ -203,6 +204,7 @@ def assigned_deliveries(session: Database, credentials: Credentials, plan_id: Pa
                 cash_to_collect=cash_to_collect,
                 order_status=order.status if order else "unknown",
                 delivery_stage=order.delivery_stage if order else "not_dispatched",
+                receipt_state=receipt_state(session, order) if order else "in_transit",
                 allocated_items=allocated_items,
                 proof=ProofView.model_validate(proof) if proof else None,
             )
@@ -245,7 +247,6 @@ def driver_order(session, credentials, order_id):
 def delivery_view(session, order, proof=None):
     if proof is None:
         proof = session.get(DeliveryProof, order.id)
-    from app.services.receipt_state import receipt_state
     from app.models.complaints import Complaint
     return DeliveryView(
         issue_id=session.scalar(select(Complaint.complaint_id).where(

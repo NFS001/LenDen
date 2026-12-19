@@ -45,12 +45,13 @@ test('driver starts a leg, shares GPS and stops it on mobile',async({page,contex
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(()=>localStorage.setItem('lenden_token','fixture.'+btoa(JSON.stringify({role:'driver',sub:'1'}))+'.fixture'));
   let stage='not_dispatched';
+  let receipt='in_transit';
   const fixes:unknown[]=[];
   await page.route('**/api/**',route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path.endsWith('/delivery/status'))stage=req.postDataJSON().stage;
     if(path.endsWith('/delivery/location'))fixes.push(req.postDataJSON());
-    const stop={order_id:42,latitude:23.75,longitude:90.4,sequence:1,allocated_items:[],delivery_stage:stage,retailer_name:'Shop One'};
+    const stop={order_id:42,latitude:23.75,longitude:90.4,sequence:1,allocated_items:[],delivery_stage:stage,retailer_name:'Shop One',receipt_state:receipt};
     const json=path.endsWith('/routes')?[{id:1,count:1,completed:0}]:
       path.endsWith('/routes/1')?{plan_id:1,stops:[stop]}:
       path.endsWith('/delivery/messages')?{items:[{...stop,stage,unread:0}]}:
@@ -63,4 +64,11 @@ test('driver starts a leg, shares GPS and stops it on mobile',async({page,contex
   await expect.poll(()=>fixes[0]).toMatchObject({lat:23.74,lng:90.38});
   await page.locator('.trip-share button').first().click();
   await expect.poll(()=>fixes.at(-1)).toBeNull();
+  stage='delivered_in_inspection';
+  receipt='ready';
+  const stop=page.locator('#drop-42');
+  await expect(stop.getByText(/^(Delivered · awaiting confirmation|পৌঁছেছে · প্রাপ্তি নিশ্চিত করা বাকি)$/)).toBeVisible({timeout:10000});
+  receipt='confirmed';
+  await expect(stop.getByText(/^(Delivered|সরবরাহ হয়েছে)$/)).toBeVisible({timeout:10000});
+  await expect(stop).not.toContainText('inspection');
 });

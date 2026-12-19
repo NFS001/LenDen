@@ -72,6 +72,11 @@ def test_settlement(demo, method, monkeypatch):
     assert client.put("/driver"+path+"/delivery/proof", headers=driver, json=dict(
         otp=client.post("/retailer"+path+"/delivery/otp",headers=retailer).json()["code"], recipient="Shop owner", quantities=[dict(line_id=order["items"][0]["id"], product_id=pid, units=24)])).is_success
     assert client.get(path+"/summary",headers=retailer).json()["delivery"]["receipt_state"]=="ready"
+    route_id = client.get("/driver/routes", headers=driver).json()[0]["id"]
+    def driver_receipt():
+        stops = client.get(f"/driver/routes/{route_id}", headers=driver).json()["stops"]
+        return next(s for s in stops if s["order_id"] == oid)["receipt_state"]
+    assert driver_receipt() == "ready"
     for party in (retailer, supplier):
         contact = client.get(path+"/summary", headers=party).json()
         assert contact["driver_phone"]
@@ -164,6 +169,7 @@ def test_settlement(demo, method, monkeypatch):
     for _ in range(2):
         response=client.post("/retailer"+path+"/confirm-delivery", headers=retailer)
         assert response.is_success, response.text
+    assert driver_receipt() == "confirmed"
     def assert_balance(expected):
         for role, user in (("retailer", retailer), ("supplier", supplier)):
             snapshot = client.get(path+"/summary", headers=user).json()

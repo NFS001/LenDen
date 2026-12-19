@@ -72,6 +72,7 @@ class DriverStopDetail(BaseModel):
     retailer_phone: str | None
     order_status: str
     delivery_stage: str
+    receipt_state: str
     allocated_items: list[DriverAllocatedLine]
     proof: ProofView | None
 

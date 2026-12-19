@@ -802,7 +802,10 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
                           {s.retailer_address || t("Address not listed")} {t("• Phone:")} {s.retailer_phone || '-'} • {s.packs} {t("packs")} </div>
                       </div>
                       <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-medium">
-                        {t(s.delivery_stage.replace(/_/g, ' '))}
+                        {t(s.receipt_state === 'confirmed' ? 'Delivered'
+                          : s.delivery_stage !== 'delivered_in_inspection' ? s.delivery_stage.replace(/_/g, ' ')
+                          : s.receipt_state === 'ready' ? 'Delivered · awaiting confirmation'
+                          : s.receipt_state === 'review' ? 'Review required' : 'Delivered, awaiting inspection')}
                       </span>
                     </div>
 
