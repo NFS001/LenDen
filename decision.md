@@ -644,3 +644,7 @@ Order details offer phone and SMS links to the assigned driver during on_route a
 ## Driver contact in Order Details
 
 Supersedes the active-only contact rule. The assigned driver's phone number and Call remain visible to the order's retailer and supplier after delivery and settlement, using the completed route assignment. SMS ends at delivery for non-cash orders and stays available through pending cash handover for COD. Cancelled and rejected orders, suspended drivers and unauthorized viewers are excluded.
+
+## 2026-12-19 — Delivery communication
+Use one temporary conversation per assigned order for its retailer, supplier and driver. Driver progress changes post automatically. Keep Message beside Call and in Messages. Remove the conversation after receipt confirmation and any required COD handover. Outstanding credit does not extend chat. Keep Call available for follow-up.
+FastAPI checks membership on each read and write. Supabase Realtime sends empty refresh hints on opaque topics. The client resyncs on reconnect and periodically. Keep message bodies in Neon only while the room is open. Closing deletes messages and read positions from active tables. Normal database backup retention still applies.

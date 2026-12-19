@@ -39,6 +39,7 @@ type TabKey = keyof typeof adminPages
   | 'drivers'
   | 'verification'
   | 'catalogue'
+  | 'messages'
   | 'orders'
   | 'cart'
   | 'inventory'
@@ -48,9 +49,9 @@ type TabKey = keyof typeof adminPages
   | 'complaints'
   | 'finance' | 'analytics' | 'invoices' | 'returns';
 
-const retailerPages: TabKey[] = ['catalogue','cart','orders','inventory','delivery','complaints','returns','finance','invoices','verification'];
+const retailerPages: TabKey[] = ['catalogue','messages','cart','orders','inventory','delivery','complaints','returns','finance','invoices','verification'];
 
-const supplierPages: TabKey[] = ['incoming','products','delivery','complaints','returns','finance','analytics','invoices','verification'];
+const supplierPages: TabKey[] = ['incoming','messages','products','delivery','complaints','returns','finance','analytics','invoices','verification'];
 function workspacePage(role:string): TabKey {
   const pages=role==='supplier'?supplierPages:retailerPages;
   return pages.find(key=>key===window.location.hash.slice(1)) ?? pages[0];
@@ -90,6 +91,10 @@ const adminEntry = /^\/admin\/login\/?$/.test(location.pathname);
 const sessionStore = adminEntry ? sessionStorage : localStorage;
 const tokenKey = adminEntry ? 'lenden_admin_token' : 'lenden_token';
 const emailKey = adminEntry ? 'lenden_admin_email' : 'lenden_email';
+
+import {Rooms,useRooms} from './components/useRooms';
+import {Messages} from './components/DeliveryChat';
+import {ShareTrip} from './components/LiveDelivery';
 
 export function App() {
   const { lang, toggle, t } = useLocale();
@@ -132,6 +137,8 @@ export function App() {
   const business=role==='retailer'||role==='supplier';
   const isVerified = business ? verifiedBusiness : role ? true : null;
   const inbox=useInbox(business?token:null, isVerified || tab==="verification" ? tab : undefined);
+  const chat=useRooms(token&&isVerified&&(business||role==='driver')&&(!inbox.feed?.staff||inbox.feed.permissions.includes('delivery'))?token:null,role);
+  const unreadChat=chat.feed.items.reduce((n,r)=>n+(r.unread||0),0);
   const admin=useAdministration(role==='admin'?token:null,tab);
   const [focus,setFocus]=useState<{page:string;ref?:string;detail:string;id:number}>();
   useEffect(()=>{
@@ -275,6 +282,7 @@ export function App() {
     { key: 'incoming', label: 'Incoming Orders', roles: ['supplier'] },
     { key: 'products', label: 'My Products', roles: ['supplier'] },
     { key: 'delivery', label: role === 'driver' ? 'My delivery route' : 'Deliveries', roles: ['retailer', 'supplier', 'driver'] },
+    { key: 'messages', label:'Messages', roles:['supplier','retailer','driver'] },
     { key: 'drivers', label: 'Driver applications', roles: ['admin'] },
     { key: 'complaints', label: 'Complaints', roles: ['retailer', 'supplier', 'admin'] },
     { key: 'finance', label: ['agent','admin'].includes(role)?'Inspections':'Business ledger', roles: ['retailer','supplier','agent','admin'] },
@@ -287,7 +295,7 @@ export function App() {
 
   const isLockedUnverified = (role === 'retailer' || role === 'supplier') && isVerified === false;
   const visibleTabs = role==='admin' ? (Object.keys(adminPages) as (keyof typeof adminPages)[]).map(key=>({key,label:adminPages[key]})) : tabs.filter((t) => {
-    const needed:Record<string,string>={finance:'payments',invoices:'payments',analytics:'analytics',inventory:'inventory',delivery:'delivery',products:'products',incoming:'orders',orders:'orders',cart:'orders',complaints:'orders',returns:'orders'};
+    const needed:Record<string,string>={messages:'delivery',finance:'payments',invoices:'payments',analytics:'analytics',inventory:'inventory',delivery:'delivery',products:'products',incoming:'orders',orders:'orders',cart:'orders',complaints:'orders',returns:'orders'};
     if(inbox.feed?.staff && needed[t.key] && !inbox.feed.permissions.includes(needed[t.key]))return false;
     if (!t.roles.includes(role)) return false;
     if (isLockedUnverified && t.key !== 'verification') return false;
@@ -322,8 +330,9 @@ export function App() {
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {(() => { const Icon = { overview:LayoutDashboard, accounts:Users, audit:History, catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, finance: Wallet, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
+                {(() => { const Icon = { messages:MessagesSquare,overview:LayoutDashboard, accounts:Users, audit:History, catalogue: ShoppingBasket, cart: ShoppingCart, orders: ClipboardList, inventory: Boxes, incoming: ClipboardList, products: PackageOpen, delivery: Truck, drivers: Truck, verification: ShieldCheck, complaints: MessagesSquare, finance: Wallet, analytics: Map, invoices: ReceiptText, returns: RotateCcw }[item.key]; return <Icon size={18}/>; })()}
                 {t(short || item.label)}
+                {item.key==='messages'&&unreadChat>0&&<b className="chat-count">{unreadChat}</b>}
                 <Bubble page={item.key} feed={inbox.feed} count={role==='admin'?admin.counts[item.key]:0}/>
                 {item.key === 'cart' && packCount > 0 && <span className="pack-count" aria-live="polite">{packCount}</span>}
               </button>
@@ -373,7 +382,7 @@ export function App() {
       ) : isVerified === null ? (
         <main role="status" className="p-6">{t('Loading…')}</main>
       ) : (
-        <div className={dock?'workspace-layout dock-layout':'workspace-layout'}>
+        <Rooms.Provider value={chat.feed.items}><div className={dock?'workspace-layout dock-layout':'workspace-layout'}>
 
           <OrderSheet key={token} token={token} role={role} go={(page,ref)=>{
             navigate(page as TabKey);
@@ -387,7 +396,7 @@ export function App() {
               {scanner}
               {primary.slice(2).map(item=>pageButton(item,shortNames[item.key]))}
               <button type="button" data-active={!primary.some(item=>item.key===tab)} aria-haspopup="dialog" aria-controls="more-pages" onClick={()=>document.querySelector<HTMLDialogElement>('#more-pages')?.showModal()}>
-                <Ellipsis size={20}/>{t('More')}
+                <Ellipsis size={20}/>{t('More')}{unreadChat>0&&<b className="chat-count">{unreadChat}</b>}
               </button>
             </> : <>{account}{visibleTabs.map(item=>pageButton(item))}</>}
           </nav>
@@ -411,7 +420,9 @@ export function App() {
               </div>
             )}
             <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
-              {role==='admin' && ['overview','accounts','audit'].includes(tab) && <Administration page={tab} token={token} admin={admin} go={navigate}/>}
+              {role==='driver'&&<ShareTrip token={token}/>}
+            {tab==='messages'&&!isLockedUnverified&&<Messages key={focus?.id||token} path={chat.path} role={role} token={token} initial={focus?.ref}/>}
+            {role==='admin' && ['overview','accounts','audit'].includes(tab) && <Administration page={tab} token={token} admin={admin} go={navigate}/>}
               {tab === 'drivers' && role === 'admin' && <DriverReviews token={token}/>}
               {tab === 'verification' && (
                 <VerificationTab token={token} role={role} onVerifiedChange={setIsVerified} />
@@ -435,7 +446,7 @@ export function App() {
               )}
             </Suspense>
           </main>
-        </div>
+        </div></Rooms.Provider>
       )}
     </div>
   );

@@ -6,7 +6,9 @@ import {useEffect,useState,useRef} from 'react';
 import type {ReactNode} from 'react';
 import {apiRequest} from '../api';
 import {useLocale} from '../locale';
-import {X, ArrowUpRight, Phone, MessageSquare} from 'lucide-react';
+import {LiveDelivery} from './LiveDelivery';
+import {ChatButton} from './DeliveryChat';
+import {X, ArrowUpRight, Phone} from 'lucide-react';
 import './orderSheet.css';
 
 type Row=Record<string,any>;
@@ -162,8 +164,10 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         <section className="driver-contact">
           <strong>{row.driver || t('Driver')} <bdi dir="ltr">{row.driver_phone}</bdi></strong>
           <a href={'tel:'+row.driver_phone}><Phone size={17}/>{t('Call driver')}</a>
-          {row.can_message_driver && <a href={'sms:'+row.driver_phone}><MessageSquare size={17}/>{t('Text driver')}</a>}
+          {row.can_message_driver && <ChatButton id={Number(id)} open={()=>jump('messages')}/>}
         </section>}
+      {driver&&row.can_message_driver&&<ChatButton id={Number(id)} open={()=>jump('messages')}/>}
+      {(supplier||retailer)&&<LiveDelivery order={Number(id)}/>}
       {o&&!['cancelled','rejected'].includes(o.status)&&<ol className="order-progress order-steps">
         {[
           ['Order placed',true],['Accepted',!['pending','replacement_pending'].includes(o.status)],

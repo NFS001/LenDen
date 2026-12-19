@@ -128,12 +128,9 @@ def details(order_id: PathID, session: Database, actor: Verified):
                    FleetDriver.status == "approved", FleetDriver.suspended.is_(False))
         )
         if result["driver_phone"]:
-            handover_pending = (
-                order.payment_method in ("cod", "advance_cod")
-                and not order.cash.get("settled")
-                and bool(result.get("collect") or order.cash.get("driver") or order.cash.get("retailer"))
-            )
-            result["can_message_driver"] = order.delivery_stage != "delivered_in_inspection" or handover_pending
+            from sqlalchemy import text
+            result["can_message_driver"] = bool(session.scalar(text(
+                "SELECT 1 FROM delivery_conversations WHERE order_id=:oid"), {"oid":order.id}))
     if "payments" not in session.info.get("staff_rights", ["payments"]):
         for field in ("adjustment", "payment", "invoice", "balance", "cash", "collect"):
             result.pop(field, None)
@@ -142,7 +139,11 @@ def details(order_id: PathID, session: Database, actor: Verified):
 
 @router.get("/driver/orders/{order_id}/summary")
 def driver_details(order_id: PathID, session: Database, credentials: Credentials):
-    return snapshot(session, driver_order(session,credentials,order_id)[2],True)
+    from sqlalchemy import text
+    result = snapshot(session, driver_order(session,credentials,order_id)[2],True)
+    result["can_message_driver"] = bool(session.scalar(text(
+        "SELECT 1 FROM delivery_conversations WHERE order_id=:oid"), {"oid":order_id}))
+    return result
 
 
 class Amount(BaseModel):

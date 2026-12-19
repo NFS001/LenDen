@@ -127,3 +127,6 @@ def reset_demo(session: Database, admin: Admin):
 from app.controllers import recovery, journal
 app.include_router(recovery.router)
 app.include_router(journal.router)
+
+from app.controllers import chat
+app.include_router(chat.router)

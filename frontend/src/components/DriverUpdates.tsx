@@ -3,10 +3,9 @@ import {apiRequest} from '../api';
 import {useLocale} from '../locale';
 import {code} from './orderTools';
 
-export function DriverUpdates({token,order}:{token:string;order?:number}){
+export function DriverUpdates({token}:{token:string}){
   const {t}=useLocale();
   const [checks,setChecks]=useState<any[]>([]);
-  const [sharing,setSharing]=useState(false);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   useEffect(()=>{
@@ -16,30 +15,7 @@ export function DriverUpdates({token,order}:{token:string;order?:number}){
     const timer=setInterval(poll,15000);
     return ()=>{alive=false;clearInterval(timer)};
   },[token]);
-  useEffect(()=>{
-    if(!sharing||!order)return;
-    let alive=true;
-    const path='/driver/orders/'+order+'/delivery/location';
-    const stop=()=>{if(alive){setError('Location unavailable');setSharing(false)}};
-    const publish=()=>{
-      if(!navigator.geolocation)return stop();
-      navigator.geolocation.getCurrentPosition(position=>{
-        if(alive)void apiRequest(path,{token,method:'PUT',body:JSON.stringify({
-          lat:position.coords.latitude,lng:position.coords.longitude
-        })}).catch(stop);
-      },stop,{timeout:12000,maximumAge:10000});
-    };
-    publish();
-    const timer=setInterval(publish,30000);
-    return ()=>{alive=false;clearInterval(timer);void apiRequest(path,{token,method:'PUT',body:'null'}).catch(()=>{})};
-  },[order,sharing,token]);
   return <>
-    {order&&<div className="rounded-xl border p-3 bg-white text-sm">
-      <button className="service-secondary" onClick={()=>{setError('');setSharing(!sharing)}}>
-        {t(sharing?'Stop sharing location':'Share location with supplier')}
-      </button>
-      <p>{t('Only during this delivery. Location updates every 30 seconds while this screen stays open.')}</p>
-    </div>}
     {error&&<p role="alert">{t(error)}</p>}
     {checks.map(c=><form key={c.case} className="grid gap-2 bg-amber-50 p-4 rounded-lg text-sm" onSubmit={async e=>{
       e.preventDefault();const f=new FormData(e.currentTarget);setBusy(true);setError('');

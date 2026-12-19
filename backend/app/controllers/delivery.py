@@ -4,7 +4,7 @@ from argon2.exceptions import VerificationError, InvalidHashError
 from typing import Annotated
 
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials
 import jwt
 from sqlalchemy import select
@@ -268,10 +268,23 @@ def supplier_delivery(order_id: PathID, session: Database, supplier: Supplier):
 
 
 @router.put("/driver/orders/{order_id}/delivery/status", response_model=DeliveryView)
-def update_progress(order_id: PathID, data: DeliveryProgress, session: Database, credentials: Credentials):
-    _, supplier, order = driver_order(session, credentials, order_id)
+def update_progress(order_id: PathID, data: DeliveryProgress, session: Database, credentials: Credentials, tasks: BackgroundTasks):
+    from sqlalchemy import text
+    from app.controllers.chat import signal
+    plan, supplier, order = driver_order(session, credentials, order_id)
+    changed = order.delivery_stage != data.stage
     record_delivery_stage(session, supplier, order, data.stage)
+    if changed and data.stage in ("on_route", "arrived"):
+        session.execute(text("""INSERT INTO delivery_messages(order_id,sender,body,event)
+            VALUES(:oid,:sender,:body,:stage) ON CONFLICT DO NOTHING"""),
+            dict(oid=order.id,sender=f"driver:{plan.driver_id}",stage=data.stage,
+                 body="Driver is on the way" if data.stage=="on_route" else "Driver has arrived"))
+        targets = [f"retailer:{order.retailer_id}", f"supplier:{order.supplier_id}",f"driver:{plan.driver_id}"]
+    else:
+        targets = []
     session.commit()
+    if targets:
+        tasks.add_task(signal, targets)
     return delivery_view(session, order)
 
 
@@ -311,7 +324,7 @@ def verify_delivery_code(session, order, driver, code):
 
 
 @router.put("/driver/orders/{order_id}/delivery/proof", response_model=DeliveryView)
-def record_proof(order_id: PathID, data: ProofInput, session: Database, credentials: Credentials):
+def record_proof(order_id: PathID, data: ProofInput, session: Database, credentials: Credentials, tasks: BackgroundTasks):
     plan, supplier, order = driver_order(session, credentials, order_id)
     quantities = sorted(
         (line.model_dump() for line in data.quantities),
@@ -351,21 +364,29 @@ def record_proof(order_id: PathID, data: ProofInput, session: Database, credenti
     if not session.scalar(select(Order.id).join(DeliveryStop, DeliveryStop.order_id == Order.id)
             .where(DeliveryStop.plan_id == plan.id, Order.delivery_stage != "delivered_in_inspection")):
         plan.completed_driver_id, plan.driver_id = plan.driver_id, None
+    from app.controllers.chat import signal
+    tasks.add_task(signal, [f"retailer:{order.retailer_id}", f"supplier:{order.supplier_id}"])
     session.commit()
     return delivery_view(session, order, proof)
 
 
 class DriverPosition(BaseModel):
+    accuracy: float | None = Field(default=None,ge=0,allow_inf_nan=False)
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
 
 
 @router.put("/driver/orders/{order_id}/delivery/location")
-def share_position(order_id: PathID, session: Database, credentials: Credentials, data: DriverPosition | None = None):
+def share_position(order_id: PathID, session: Database, credentials: Credentials, tasks: BackgroundTasks, data: DriverPosition | None = None):
     plan, _, order = driver_order(session, credentials, order_id)
     if order.delivery_stage not in ("on_route", "arrived"):
         raise HTTPException(409, "Location sharing requires an active delivery.")
-    plan.driver_position = dict(lat=round(data.lat, 5), lng=round(data.lng, 5),
+    if not data and (plan.driver_position or {}).get("order") != order.id:
+        return {"shared":False}
+    plan.driver_position = dict(order=order.id, accuracy=data.accuracy, lat=round(data.lat, 5), lng=round(data.lng, 5),
                                 at=datetime.now(timezone.utc).timestamp()) if data else None
+    targets = [f"retailer:{order.retailer_id}", f"supplier:{order.supplier_id}"]
     session.commit()
+    from app.controllers.chat import signal
+    tasks.add_task(signal, targets)
     return {"shared": bool(data)}

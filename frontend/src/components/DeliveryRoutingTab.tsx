@@ -1,3 +1,4 @@
+import {LiveDelivery} from './LiveDelivery';
 import {DriverUpdates} from './DriverUpdates';
 import {Handoff} from './Handoff';
 import {OrderLink} from './OrderSheet';
@@ -351,7 +352,9 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
         token,
         body: JSON.stringify({ stage }),
       });
-      setMsg(t("{} updated to {}.", code(orderId), t(stage.replaceAll("_"," "))));
+      window.dispatchEvent(new Event('delivery-refresh'));
+      if(stage==='on_route')window.dispatchEvent(new CustomEvent('start-trip',{detail:orderId}));
+      setMsg(t("{} updated to {}." , code(orderId), t(stage.replaceAll("_"," "))));
       loadDriverDeliveries();
     } catch (e: any) {
       setErr(t(e.message));
@@ -384,6 +387,8 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
         body: JSON.stringify({ recipient, quantities, otp:new FormData(e.currentTarget as HTMLFormElement).get('otp') }),
       });
       setProofOrderId(null);
+      window.dispatchEvent(new CustomEvent('end-trip',{detail:stop.order_id}));
+      window.dispatchEvent(new Event('delivery-refresh'));
       setMsg(t("Proof saved for {}. Waiting for the shop to confirm delivery.", code(stop.order_id)));
       loadDriverDeliveries();
     } catch (e: any) {
@@ -514,8 +519,8 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
       {err && <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
       {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{msg}</div>}
 
-      {role==='driver'&&<DriverUpdates key={activeStop?.order_id||0} token={token}
-        order={activeStop?.order_id}/>}
+      {role!=='driver'&&<LiveDelivery fleet={role==='supplier'}/>}
+      {role==='driver'&&<DriverUpdates key={activeStop?.order_id||0} token={token}/>}
       {role === 'supplier' && <section className="fleet dispatch scroll-mt-24" id="route-editor">
         <div className="planner-tabs">
           <button aria-pressed={screen==='ready'||screen==='edit'} onClick={()=>{setScreen('ready');setErr(null);setFeedback('');}}>
@@ -810,6 +815,7 @@ export function DeliveryRoutingTab({ shopId, token, role, initialOrder }: Props)
                     </ul>
                     <div className="flex flex-wrap gap-2 driver-actions">
                       {nextStop?.order_id!==s.order_id && !s.proof && <a aria-label={t("Navigate to shop entrance")+" · "+s.sequence} href={`https://www.google.com/maps/dir/?api=1&destination=${s.latitude},${s.longitude}&travelmode=driving`} target="_blank" rel="noreferrer">{t("Navigate to shop entrance")}</a>}
+                      {s.delivery_stage === 'not_dispatched' && <small>{t('Starting this stop requests location sharing with this shop and supplier.')}</small>}
                       {s.delivery_stage === 'not_dispatched' && (
                         <button
                           onClick={() => updateDriverStatus(s.order_id, 'on_route')}

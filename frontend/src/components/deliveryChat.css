@@ -1,0 +1,22 @@
+﻿.dispatch-chat,.dispatch-chat article,.trip-share,.live-trip {display:grid;gap:14px;min-width:0}
+.dispatch-chat article,.trip-share,.live-trip {background:#fffefa;border:1px solid #d7dfcf;border-radius:16px;padding:clamp(12px,2vw,22px)}
+.dispatch-chat nav,.dispatch-chat header,.dispatch-chat header span,.dispatch-chat form,.message-driver,.trip-share button {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dispatch-chat nav button,.message-driver,.trip-share button,.live-trip button {border:1px solid #cedacc;border-radius:10px;min-height:44px;padding:8px 13px;color:#164936;font-weight:600;text-align:left}
+.dispatch-chat nav button[aria-pressed=true],.live-trip button[aria-pressed=true],.dispatch-chat form button {background:#134f39;color:white}
+.dispatch-chat header {justify-content:space-between;font-size:14px}
+.dispatch-chat header img {width:32px;height:32px;border-radius:50%}
+.dispatch-chat header strong {color:#147346;font-size:12px}
+.dispatch-log {height:clamp(240px,42dvh,520px);overflow:auto;background:#f6f5ed;border-radius:12px;padding:14px}
+.dispatch-log>div {margin:8px 0;padding:10px 14px;max-width:85%;width:fit-content;border-radius:14px 14px 14px 3px;background:white;overflow-wrap:anywhere}
+.dispatch-log>div[data-kind=mine]{margin-left:auto;color:white;background:#154934;border-radius:14px 14px 3px 14px}
+.dispatch-log>div[data-kind=event]{margin:12px auto;text-align:center;border-radius:10px;background:#e3ecdd;color:#134f39}
+.dispatch-log small{color:inherit;font-size:12px}
+.dispatch-chat form input{min-width:0;flex:1;border:1px solid #cedacc;border-radius:10px;padding:12px}
+.dispatch-chat form button{border-radius:10px;padding:14px}
+.chat-count,.dispatch-chat b,.message-driver b{background:#ffcd76;color:#4e3110;border-radius:20px;padding:1px 7px;font-size:13px}
+.trip-map {height:clamp(200px,34vh,380px);border-radius:12px;isolation:isolate;z-index:0}
+.live-trip small {display:block;color:#465e51}
+.live-trip button {padding:6px 0;border:0}
+.live-trip button[aria-pressed=true]{padding-inline:10px}
+.trip-share button{width:fit-content}
+@media(max-width:540px){.dispatch-chat nav{flex-wrap:nowrap;overflow:auto}.dispatch-chat nav button{flex:none;max-width:80vw}.dispatch-chat input{font-size:16px}}

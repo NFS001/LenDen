@@ -53,7 +53,8 @@ def fleet_snapshot(session, supplier, orders):
             busy[key].append(plan.delivery_date)
         if stage in ("on_route", "arrived"):
             position = plan.driver_position or {}
-            fresh = datetime.now(timezone.utc).timestamp() - position.get("at", 0) < 180
+            fresh = (position.get("order") == stop.order_id and
+                     datetime.now(timezone.utc).timestamp() - position.get("at", 0) < 60)
             active[key] = dict(stage=stage, area=plan.area, order=stop.order_id,
                                position=position if fresh else None)
     drivers = [dict(id=d.id, name=d.name or ("•••• " + d.phone[-4:]), vehicle=d.vehicle, plate=d.plate,

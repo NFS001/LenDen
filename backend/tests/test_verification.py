@@ -408,7 +408,7 @@ def test_database_constraints_and_seed_preserve_rows_and_relationships(demo):
     pending = next(item for item in client.get(RETAILER, headers=ra).json()["items"] if item["status"] == "pending")
     assert client.post(f"{RETAILER}/{pending['id']}/cancel", headers=ra).status_code == 200
     with Session(engine) as db, db.begin():
-        assert db.scalars(text("SELECT version_num FROM alembic_version")).all() == ["reconciliation_0025"]
+        assert db.scalars(text("SELECT version_num FROM alembic_version")).all() == ["delivery_chat_0026"]
         assert db.scalar(text("SELECT current_schema()")).startswith("lenden_test_")
         lime = product(demo, "DEMO-LIME")
         item = db.get(OrderItem, pending["items"][0]["id"])

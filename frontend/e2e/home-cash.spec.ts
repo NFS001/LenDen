@@ -22,14 +22,14 @@ for(const [role,home] of [['retailer','catalogue'],['supplier','incoming'],['dri
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lenden-order',{detail:{id:1}})));
     if(role!=='driver'){
       await expect(page.locator('.driver-contact a').first()).toHaveAttribute('href','tel:+8801700000000');
-      await expect(page.locator('.driver-contact a').last()).toHaveAttribute('href','sms:+8801700000000');
+      await expect(page.locator('.driver-contact .message-driver')).toBeVisible();
     }
     const field=page.locator('#cash-record input[name=amount]');
     await expect(field).toHaveValue(role==='supplier'?'100.00':'240.50');
     if(role!=='driver'){
       settled=true;
       await page.evaluate(()=>window.dispatchEvent(new Event('lenden-updated')));
-      await expect(page.locator('.driver-contact a[href^="sms:"]')).toHaveCount(0);
+      await expect(page.locator('.driver-contact .message-driver')).toHaveCount(0);
       await expect(page.locator('.driver-contact a[href^="tel:"]')).toBeVisible();
       if(role==='supplier')return;
       settled=false;

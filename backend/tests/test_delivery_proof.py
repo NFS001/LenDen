@@ -49,6 +49,25 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
             assert client.get(contact, headers=party).json()["driver_phone"].startswith("+880")
         for party in (outsider, other_supplier):
             assert client.get(contact, headers=party).status_code == 404
+    from uuid import uuid4
+    path="/delivery/messages"
+    assert client.put(base+"/location",headers=driver,json={"lat":23.5,"lng":90.2,"accuracy":8}).is_success
+    for user in [supplier,buyer]:
+        r=client.get(path,headers=user).json()["items"][0]
+        assert r["position"]["order"]==order["id"] and r["position"]["accuracy"]==8
+    assert not client.get(path,headers=outsider).json()["items"]
+    payload=dict(order=order["id"])
+    for party in (buyer,supplier):
+        assert client.get(path,headers=party).json()["items"][0]["unread"]==2
+        history=client.post(path,headers=party,json=payload).json()["messages"]
+        assert [m["event"] for m in history]==["on_route","arrived"]
+    assert client.post(path,headers=outsider,json=payload).status_code==404
+    assert client.post("/driver"+path,headers=revoked,json=payload).status_code==404
+    msg=dict(payload,body="At the gate",request_id=str(uuid4()))
+    for _ in range(2):
+        assert len(client.post("/driver"+path,headers=driver,json=msg).json()["messages"])==3
+    assert client.post(path,headers=buyer,json=dict(payload,read=history[-1]["id"])).is_success
+    assert client.get(path,headers=buyer).json()["items"][0]["unread"]==1
     assert client.put(base + "/proof", headers=driver, json=dict(proof, quantities=[dict(qty, units=25)])).status_code == 422
     assert client.put(base + "/proof", headers=driver, json=proof).status_code == 409
     proof["otp"] = client.post(track + "/otp", headers=buyer).json()["code"]
@@ -59,7 +78,8 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     for party in (buyer, supplier):
         completed = client.get(contact, headers=party).json()
         assert completed["driver_phone"] == assigned["driver_phone"]
-        assert completed["can_message_driver"] is False
+        assert completed["can_message_driver"] is True
+    assert "position" not in client.get(path,headers=buyer).json()["items"][0]
     assert accepted.json()["stage"] == "delivered_in_inspection"
     assert client.get(plan_path, headers=supplier).json()["stops"][0]["delivered"] is True
     assert client.get("/driver/routes", headers=driver).json()[0]["completed"] == 1

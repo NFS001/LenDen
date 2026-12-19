@@ -318,3 +318,7 @@ Order details offer phone and SMS links to the assigned driver during on_route a
 ## Driver contact in Order Details
 
 Supersedes the active-only contact rule. The assigned driver's phone number and Call remain visible to the order's retailer and supplier after delivery and settlement, using the completed route assignment. SMS ends at delivery for non-cash orders and stays available through pending cash handover for COD. Cancelled and rejected orders, suspended drivers and unauthorized viewers are excluded.
+
+## 2026-12-19 — Delivery chat and location
+Migration delivery_chat_0026 adds delivery_conversations, delivery_messages and delivery_message_reads. GET and POST /delivery/messages and /driver/delivery/messages serve authorized participants. Retry IDs prevent duplicate sends. Status messages, unread counts, quick replies and typing indicators are scoped to one order.
+Start location sharing with permission on the active leg. Refresh approximately every 12 seconds while the driver keeps the page open. Show the current stop to its retailer and fleet positions to the supplier. Treat positions older than a minute as stale. Stop sharing on delivery or opt-out. Arrival estimates use distance and assumed speed, without traffic. Test reassignment, cancellation, delivery, COD handover and credit separately.

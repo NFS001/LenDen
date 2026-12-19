@@ -75,7 +75,7 @@ def test_settlement(demo, method, monkeypatch):
     for party in (retailer, supplier):
         contact = client.get(path+"/summary", headers=party).json()
         assert contact["driver_phone"]
-        assert contact["can_message_driver"] == (method in ("cod", "advance_cod"))
+        assert contact["can_message_driver"]
     assert not fleet()["active"] and day not in fleet()["booked"]
     if scenario in ("short","paidshort","legacy","matchedshort"):
         if scenario=="paidshort":
@@ -209,6 +209,10 @@ def test_settlement(demo, method, monkeypatch):
         assert client.post(path+"/cash",headers=retailer,json=data).is_success
         assert_balance(140 if partial else 0)
         assert client.post(path+"/cash",headers=supplier,json=data).is_success
+        assert client.post("/delivery/messages",headers=retailer,json={"order":oid}).status_code==404
+        from sqlalchemy import text
+        with demo[1].connect() as db:
+            assert not db.scalar(text("select count(*) from delivery_messages where order_id=:oid"),dict(oid=oid))
         if partial:
             view=client.get(path+"/summary",headers=retailer).json()
             assert Decimal(view["balance"]["outstanding"])==140 and view["payment"]["phase"]=="balance"

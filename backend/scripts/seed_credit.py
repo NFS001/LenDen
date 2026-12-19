@@ -92,7 +92,7 @@ def login(client, alias, password):
     data = api(
         client,
         "POST",
-        "/auth/login",
+        "/auth/admin/login" if alias == "reviewer" else "/auth/login",
         body={"email": f"credit-{alias}@demo.lenden.invalid", "password": password},
     )
     return Headers({"Authorization": "Bearer " + data["access_token"]})
