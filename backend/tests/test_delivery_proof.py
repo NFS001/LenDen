@@ -39,9 +39,15 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     assert client.put(base + "/status", headers=buyer, json={"stage": "on_route"}).status_code == 401
     assert client.put(base + "/proof", headers=driver, json=proof).status_code == 409
     assert client.put(base + "/status", headers=driver, json={"stage": "arrived"}).status_code == 409
+    contact = f"/orders/{order['id']}/summary"
+    assert "driver_phone" not in client.get(contact, headers=buyer).json()
     for stage in ["on_route", "arrived"]:
         assert client.put(base + "/status", headers=driver, json={"stage": stage}).status_code == 200
         assert client.get(track, headers=buyer).json()["stage"] == stage
+        for party in (buyer, supplier):
+            assert client.get(contact, headers=party).json()["driver_phone"].startswith("+880")
+        for party in (outsider, other_supplier):
+            assert client.get(contact, headers=party).status_code == 404
     assert client.put(base + "/proof", headers=driver, json=dict(proof, quantities=[dict(qty, units=25)])).status_code == 422
     assert client.put(base + "/proof", headers=driver, json=proof).status_code == 409
     proof["otp"] = client.post(track + "/otp", headers=buyer).json()["code"]
@@ -49,6 +55,7 @@ def test_delivery_proof_from_route_assignment_to_inventory(demo):
     assert client.put(base + "/proof", headers=driver, json=dict(proof, otp="wrong")).status_code == 422
     accepted = client.put(base + "/proof", headers=driver, json=proof)
     assert accepted.status_code == 200, accepted.text
+    assert "driver_phone" not in client.get(contact, headers=buyer).json()
     assert accepted.json()["stage"] == "delivered_in_inspection"
     assert client.get(plan_path, headers=supplier).json()["stops"][0]["delivered"] is True
     assert client.get("/driver/routes", headers=driver).json()[0]["completed"] == 1

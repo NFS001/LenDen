@@ -219,7 +219,7 @@ test('supplier receives a live order and opens its details from the bell',async 
 });
 
 test('administrator can inspect accounts and review the activity trail',async ({page})=>{
-  await page.goto('/');
+  await page.goto('/admin/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await page.locator('#auth-email').fill('admin@example.com');
   await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);
@@ -537,7 +537,7 @@ for(const [email,n] of [['pran@lenden.test',9],['rahman@lenden.test',10],['admin
     page.on('pageerror',e=>errors.push(e.stack||e.message));
     page.on('response',r=>{if(r.url().includes('/api/')&&r.status()>=500)errors.push(r.url())});
     await page.setViewportSize({width:1366,height:768});
-    await page.goto('/');
+    await page.goto(email==='admin@example.com'?'/admin/login':'/');
     await page.getByRole('button',{name:'Switch to English'}).click();
     await page.locator('#auth-email').fill(email);
     await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);

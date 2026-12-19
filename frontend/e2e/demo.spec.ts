@@ -13,6 +13,8 @@ test.beforeEach(async ({page}) => {
 });
 
 async function login(page: Page, role: string) {
+  if(role==='Admin')await page.goto('/admin/login');
+  else if(new URL(page.url()).pathname==='/admin/login')await page.goto('/');
   await page.locator('#auth-email').fill(role==='Admin'?'admin@example.com':role.toLowerCase()+'-a@demo.lenden.invalid');
   await page.locator('input[type=password]').fill(password);
   await page.locator('form button[type=submit]').click();
@@ -852,7 +854,7 @@ test('simulated advance through witnessed delivery and invoice',async ({page,req
     await dialog.accept();
   });
   async function headers(email:string){
-    const response=await request.post('/api/auth/login',{data:{email,password}});
+    const response=await request.post(email==='admin@example.com'?'/api/auth/admin/login':'/api/auth/login',{data:{email,password}});
     return {Authorization:'Bearer '+(await response.json()).access_token};
   }
   const retailer=await headers('retailer-a@demo.lenden.invalid');

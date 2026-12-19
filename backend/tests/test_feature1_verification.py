@@ -59,7 +59,7 @@ def register_account(client, **overrides):
 
 
 def login_headers(client, email, password):
-    response = client.post("/auth/login", json={"email": email, "password": password})
+    response = client.post("/auth/admin/login" if email.split("@")[0] in ("admin","reviewer") else "/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200, response.text
     return Headers({"Authorization": f"Bearer {response.json()['access_token']}"})
 
@@ -982,3 +982,13 @@ def test_location_search_scoped_and_cached(demo, monkeypatch):
             {"label": "Gulshan", "latitude": 23.79, "longitude": 90.41}]
     assert len(calls) == 1 and "countrycodes=bd" in calls[0]
     places._lookup.cache_clear()
+
+
+def test_admin_login_is_separate(demo):
+    client, engine, password = demo
+    create_admin(engine, password)
+    for alias, allowed, denied in [("admin", "/auth/admin/login", "/auth/login"),
+                                   ("retailer-a", "/auth/login", "/auth/admin/login")]:
+        data = {"email": alias+"@demo.lenden.invalid", "password": password}
+        assert client.post(denied, json=data).status_code == 401
+        assert client.post(allowed, json=data).json()["access_token"]

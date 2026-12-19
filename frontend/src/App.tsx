@@ -86,12 +86,20 @@ function LenDenMark() {
   );
 }
 
+const adminEntry = /^\/admin\/login\/?$/.test(location.pathname);
+const sessionStore = adminEntry ? sessionStorage : localStorage;
+const tokenKey = adminEntry ? 'lenden_admin_token' : 'lenden_token';
+const emailKey = adminEntry ? 'lenden_admin_email' : 'lenden_email';
+
 export function App() {
   const { lang, toggle, t } = useLocale();
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('lenden_token'));
-  const [email, setEmail] = useState<string>(() => localStorage.getItem('lenden_email') || '');
+  const [token, setToken] = useState<string | null>(() => {
+    const saved = sessionStore.getItem(tokenKey);
+    return saved && (parseJwtPayload(saved)?.role === 'admin') === adminEntry ? saved : null;
+  });
+  const [email, setEmail] = useState<string>(() => sessionStore.getItem(emailKey) || '');
   const [driverMode, setDriverMode] = useState<boolean>(
-    () => localStorage.getItem('lenden_driver_mode') === 'true'
+    () => !adminEntry && localStorage.getItem('lenden_driver_mode') === 'true'
   );
   const [registrationMode, setRegistrationMode] = useState<string | null>(null);
   const demo = registrationMode === 'demo';
@@ -224,9 +232,9 @@ export function App() {
   }, [tab, token, isVerified,mobile]);
 
   function handleLogin(newToken: string, userEmail: string) {
-    localStorage.setItem('lenden_token', newToken);
-    localStorage.setItem('lenden_email', userEmail);
-    localStorage.setItem('lenden_driver_mode', 'false');
+    sessionStore.setItem(tokenKey, newToken);
+    sessionStore.setItem(emailKey, userEmail);
+    if (!adminEntry) localStorage.setItem('lenden_driver_mode', 'false');
     const role = parseJwtPayload(newToken)?.role;
     setTab(role === 'agent' ? 'finance' : role === 'admin' ? 'overview' : 'catalogue');
     setToken(newToken);
@@ -246,9 +254,9 @@ export function App() {
 
   function handleSignOut() {
     setFocus(undefined);
-    localStorage.removeItem('lenden_token');
-    localStorage.removeItem('lenden_email');
-    localStorage.removeItem('lenden_driver_mode');
+    sessionStore.removeItem(tokenKey);
+    sessionStore.removeItem(emailKey);
+    if (!adminEntry) localStorage.removeItem('lenden_driver_mode');
     setFallbackRole('');
     setShopId(undefined);
     setIsVerified(null);
@@ -343,7 +351,9 @@ export function App() {
       </header>
 
       {!token ? (
-        <main className="entry-layout">
+        adminEntry ? <main className="admin-entry">
+          <AuthPanel admin registrationMode="admin" onLogin={handleLogin} onDriverToken={handleDriverToken}/>
+        </main> : <main className="entry-layout">
           <section className="entry-cover">
             <div className="entry-copy">
               <h1>

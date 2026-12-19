@@ -14,12 +14,13 @@ function normalizeDigits(value: string) {
 }
 
 interface AuthPanelProps {
+  admin?: boolean;
   registrationMode: string;
   onLogin: (token: string, email: string) => void;
   onDriverToken: (token: string, name:string) => void;
 }
 
-export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPanelProps) {
+export function AuthPanel({ admin=false, registrationMode, onLogin, onDriverToken }: AuthPanelProps) {
   const { t } = useLocale();
   const [photo,setPhoto]=useState<File|null>(null);
   const [mode, setMode] = useState<'login' | 'register' | 'driver'>('login');
@@ -120,7 +121,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
     setSuccess(null);
     setLoading(true);
     try {
-      const res = await apiRequest<{ access_token: string }>('/auth/login', {
+      const res = await apiRequest<{ access_token: string }>(admin ? '/auth/admin/login' : '/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
@@ -193,7 +194,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
         </button>
       )}
       <div className="auth-title">
-        <h2 tabIndex={-1} ref={heading}>{t(mode === 'login' ? 'Sign in' : mode === 'driver' ? 'Driver login'
+        <h2 tabIndex={-1} ref={heading}>{t(admin ? 'Administrator sign in' : mode === 'login' ? 'Sign in' : mode === 'driver' ? 'Driver login'
         : 'Register business')}</h2>
       </div>
       {registrationMode === 'unavailable' && <p role="alert">{t('Registration is unavailable. Refresh to retry.')}</p>}
@@ -225,7 +226,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
             </button>
           </form>
           <Recovery initial={email}/>
-          <div className="auth-links">
+          {!admin && <div className="auth-links">
             <button type="button" ref={registerLink} disabled={registrationMode === 'unavailable' || loading}
               onClick={() => switchMode('register')}>
               {t('Register business')}
@@ -233,7 +234,7 @@ export function AuthPanel({ registrationMode, onLogin, onDriverToken }: AuthPane
             <button type="button" ref={driverLink} disabled={loading} onClick={() => switchMode('driver')}>
               <Truck size={16} aria-hidden="true" />{t('Driver login')}
             </button>
-          </div>
+          </div>}
         </>
       )}
 

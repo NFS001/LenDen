@@ -6,7 +6,7 @@ for(const [role,home] of [['retailer','catalogue'],['supplier','incoming'],['dri
     await page.addInitScript(role=>localStorage.setItem('lenden_token','fixture.'+btoa(JSON.stringify({role,sub:'1'}))+'.fixture'),role);
     await page.route('**/api/**',route=>{
       const path=new URL(route.request().url()).pathname;
-      const json=path.endsWith('/summary')?{method:'cod',collect:'240.50',delivery:{stage:'arrived'},
+      const json=path.endsWith('/summary')?{method:'cod',driver_phone:role==='driver'?null:'+8801700000000',collect:'240.50',delivery:{stage:'arrived'},
         cash:role==='supplier'?{matched:true,driver:'100',retailer:'100'}:{},confirmed:role==='supplier'}:
         path.endsWith('/status')?{verified:true,id:1}:path.endsWith('/profile')?{name:'Test'}:
         path.startsWith('/api/driver/')?[]:path.endsWith('/filters')?{brands:[],suppliers:[],categories:[],service_areas:[]}:
@@ -19,6 +19,10 @@ for(const [role,home] of [['retailer','catalogue'],['supplier','incoming'],['dri
     await page.locator('button.wordmark').click({timeout:3500});
     await expect(selected(home)).toHaveCount(1);
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lenden-order',{detail:{id:1}})));
+    if(role!=='driver'){
+      await expect(page.locator('.driver-contact a').first()).toHaveAttribute('href','tel:+8801700000000');
+      await expect(page.locator('.driver-contact a').last()).toHaveAttribute('href','sms:+8801700000000');
+    }
     const field=page.locator('#cash-record input[name=amount]');
     await expect(field).toHaveValue(role==='supplier'?'100.00':'240.50');
     if(role==='supplier')return;
@@ -38,3 +42,20 @@ for(const [role,home] of [['retailer','catalogue'],['supplier','incoming'],['dri
     }
   });
 }
+
+test('admin login is separate and uses the admin endpoint',async({page})=>{
+  const url=process.env.LENDEN_UI_URL||'http://127.0.0.1:5194';
+  await page.goto(url);
+  await expect(page.locator('#auth-email')).toBeVisible();
+  await expect(page.locator('a[href*="/admin/login"]')).toHaveCount(0);
+  await page.goto(new URL('/admin/login',url).href);
+  await expect(page.locator('.admin-entry #auth-email')).toBeVisible();
+  await expect(page.locator('.auth-links')).toHaveCount(0);
+  await page.route('**/api/auth/admin/login',route=>route.fulfill({status:401,json:{detail:'Invalid credentials'}}));
+  await page.fill('#auth-email','admin@example.invalid');
+  await page.fill('#auth-password','wrong-password');
+  const sent=page.waitForRequest('**/api/auth/admin/login');
+  await page.click('form button[type=submit]');
+  await sent;
+  await expect(page.locator('#auth-error')).toBeVisible();
+});

@@ -4,6 +4,7 @@ from app.models.core import Business
 from app.services.activity import audit
 
 from app.core.auth import (
+    unauthorized,
     TOKEN_SECONDS,
     Database,
     authenticate_business,
@@ -16,8 +17,19 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/login", response_model=AccessToken)
 def login(data: Login, session: Database):
+    return sign_in(data, session, admin=False)
+
+
+@router.post("/admin/login", response_model=AccessToken)
+def admin_login(data: Login, session: Database):
+    return sign_in(data, session, admin=True)
+
+
+def sign_in(data: Login, session: Database, *, admin: bool):
     try:
         business = authenticate_business(session, data.email, data.password)
+        if (business.role == "admin") != admin:
+            raise unauthorized()
     except HTTPException:
         target=session.scalar(select(Business.id).filter_by(email=data.email.strip().lower()))
         if target:

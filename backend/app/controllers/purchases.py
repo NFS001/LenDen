@@ -15,7 +15,7 @@ from app.services.receipt_state import receipt_state
 from app.models.delivery import DeliveryProof
 from app.models.invoicing import Invoice
 from app.models.ledger import Inspection
-from app.models.routing import DeliveryStop, DeliveryPlan
+from app.models.routing import DeliveryStop, DeliveryPlan, FleetDriver
 from app.services import inspections
 from app.services.orders import order_view, owned_order, add_history
 from app.services.invoicing import invoice_view, load_invoice
@@ -115,7 +115,16 @@ def snapshot(session,order,driver=False):
 def details(order_id: PathID, session: Database, actor: Verified):
     if actor.role=="agent":
         raise HTTPException(403,"Financial information is private")
-    result = snapshot(session, inspections.order_for(session,order_id,actor))
+    order = inspections.order_for(session,order_id,actor)
+    result = snapshot(session, order)
+    if (actor.role in ("supplier", "retailer") and result["plan"]
+            and order.delivery_stage in ("on_route", "arrived")
+            and "delivery" in session.info.get("staff_rights", ["delivery"])):
+        result["driver_phone"] = session.scalar(
+            select(FleetDriver.phone).join(DeliveryPlan, DeliveryPlan.driver_id == FleetDriver.id)
+            .where(DeliveryPlan.id == result["plan"], DeliveryPlan.supplier_id == order.supplier_id,
+                   FleetDriver.status == "approved", FleetDriver.suspended.is_(False))
+        )
     if "payments" not in session.info.get("staff_rights", ["payments"]):
         for field in ("adjustment", "payment", "invoice", "balance", "cash", "collect"):
             result.pop(field, None)

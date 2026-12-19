@@ -20,6 +20,7 @@
     {"path": "/api/cron/reminders", "schedule": "5 18 * * *"}
   ],
   "rewrites": [
+    {"source": "/admin/login", "destination": "/index.html"},
     {"source": "/api/:path*", "destination": "/api/index"}
   ]
 }

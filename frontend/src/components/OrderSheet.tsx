@@ -6,7 +6,7 @@ import {useEffect,useState,useRef} from 'react';
 import type {ReactNode} from 'react';
 import {apiRequest} from '../api';
 import {useLocale} from '../locale';
-import {X, ArrowUpRight} from 'lucide-react';
+import {X, ArrowUpRight, Phone, MessageSquare} from 'lucide-react';
 import './orderSheet.css';
 
 type Row=Record<string,any>;
@@ -168,6 +168,12 @@ export function OrderSheet({token,role,go}:{token:string;role:string;go:(page:st
         ].map(([label,done])=><li key={String(label)} data-done={!!done}>{t(String(label))}</li>)}
       </ol>}
       {guide()}
+      {(supplier||retailer) && ['on_route','arrived'].includes(stage) && /^\+8801\d{9}$/.test(row.driver_phone) &&
+        <section className="driver-contact">
+          <strong>{row.driver || t('Driver')}</strong>
+          <a href={'tel:'+row.driver_phone}><Phone size={17}/>{t('Call driver')}</a>
+          <a href={'sms:'+row.driver_phone}><MessageSquare size={17}/>{t('Text driver')}</a>
+        </section>}
       {awaitingCash&&cash.retailer!=null&&retailer&&<div className="count-list" role="status">
         <strong>{t('Cash awaiting confirmation')} · {amount(cash.retailer)}</strong>
         {inv&&Number(cash.retailer)>Number(row.balance?.outstanding)&&<p>{t('Potential refund')} · {amount(Number(cash.retailer)-Number(row.balance.outstanding))}</p>}

@@ -308,3 +308,9 @@ Production targets the Singapore project fbzelesjtpmahaaeiwvb. New private uploa
 ## Supabase public image cleanup
 
 79 verified public images now load directly from Supabase with a local SVG placeholder. Payment logos, local SVG branding, fonts, model files and credits remain bundled. This supersedes the VITE_SUPABASE_ASSETS toggle and local duplicate fallback. See backend/scripts/public-assets.json for SHA-256 checksums.
+
+## Administrator access and active delivery contact
+
+Administrators sign in at /admin/login with a tab-scoped session. The public business login rejects administrator credentials. Both endpoints verify roles on the server. No public navigation links to the admin form.
+
+Order details offer phone and SMS links to the assigned driver during on_route and arrived only. Access requires the order's supplier or retailer and delivery permission for staff. Calls and messages use the device's apps. Existing driver location sharing remains opt-in and supplier-only.
