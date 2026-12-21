@@ -13,3 +13,11 @@ reports/
 .vercel/
 
 uploads/
+
+# Local planning, design and editor files
+/decision.md
+/spec.md
+/PRODUCT.md
+/.impeccable/config.json
+/.vscode/settings.json
+/frontend/README.md
