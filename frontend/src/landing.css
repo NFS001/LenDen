@@ -211,7 +211,7 @@ html:has(.ld-viewer[open]){overflow:hidden}
 }
 @media(max-width:959px){
   .ld-driver,.ld-intro,.ld-receipt,.ld-shop{grid-template-columns:1fr;gap:22px}
-  .ld-intro>img{display:none}
+  .ld-intro>img{height:clamp(180px,52vw,340px)}
   .ld-driver>.ld-screen{order:1}
   .ld-driver>.ld-screen,.ld-supply>.ld-screen{max-width:550px;margin:auto}
   .ld-receipt{padding-inline:var(--edge)}

@@ -82,6 +82,21 @@ test('Anonymous story stays local and never requests account data',async({page})
   expect(unexpected).toEqual([]);
 });
 
+test('Shop counter photo loads above the story on phones and tablets',async({page})=>{
+  await page.goto('/#shop-story');
+  const photo=page.locator('#shop-story > img');
+  for(const width of [360,390,768,959]){
+    await page.setViewportSize({width,height:800});
+    await expect(photo).toBeVisible();
+    await photo.scrollIntoViewIfNeeded();
+    await photo.evaluate(el=>(el as HTMLImageElement).decode());
+    const box=await photo.boundingBox();
+    const heading=await page.locator('#shop-story h2').boundingBox();
+    expect(box!.y+box!.height).toBeLessThanOrEqual(heading!.y+1);
+    expect(box!.x+box!.width).toBeLessThanOrEqual(width);
+  }
+});
+
 test('Phone chapters and screenshot zoom preserve reading position and focus',async({page})=>{
   await page.setViewportSize({width:375,height:800});
   await page.goto('/');
