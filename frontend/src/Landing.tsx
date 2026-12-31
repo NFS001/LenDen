@@ -191,7 +191,7 @@ export default function Landing() {
       <section className="ld-hero">
         <picture><source media="(max-aspect-ratio: 7/10) and (max-width: 520px)" type="image/avif" srcSet="/story/portrait.avif"/><source media="(max-aspect-ratio: 7/10)" srcSet="/story/portrait.webp"/><img className="ld-hero-photo" alt="" fetchPriority="high" src="/story/shop.webp" srcSet="/story/shop-sm.webp 960w, /story/shop.webp 1920w" sizes="(max-aspect-ratio: 3/2) 151svh, 100vw"/></picture>
         <div className="ld-hero-copy">
-          <div className="ld-kicker"><Sunrise size={21}/>{say('BRAC University · Sample data','ব্র্যাক বিশ্ববিদ্যালয় · নমুনা তথ্য')}</div>
+          <div className="ld-kicker"><Sunrise size={21}/>{say('Wholesale grocery ordering','মুদি পণ্যের পাইকারি অর্ডার')}</div>
           <h1>{say('One cart.','এক কার্টে')}<br/><em>{say('Multiple suppliers.','একাধিক সরবরাহকারী।')}</em></h1>
           <p>{say('See how a grocery shop in Bangladesh orders stock, tracks deliveries and settles bills with LenDen.','একসঙ্গে একাধিক সরবরাহকারীর কাছে অর্ডার দিন। ডেলিভারি থেকে দোকানের মজুত, সব হিসাব রাখুন লেনদেনে।')}</p>
           <div className="ld-preview" role="group" aria-label={say('Sample cart','নমুনা কার্ট')}>
