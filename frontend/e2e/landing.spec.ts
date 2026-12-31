@@ -95,7 +95,8 @@ test('Phone chapters and screenshot zoom preserve reading position and focus',as
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAccessibleName('Driver’s route · 3 stops');
   await dialog.getByRole('button',{name:'Zoom'}).click();
-  expect(await dialog.locator('.ld-canvas').evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+  await dialog.locator('.ld-canvas img').evaluate(el=>(el as HTMLImageElement).decode());
+  await expect.poll(()=>dialog.locator('.ld-canvas').evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(link).toBeFocused();
@@ -164,6 +165,7 @@ test('Mobile and desktop both show sales and driver maps without disclosures',as
       const map=page.locator('#'+id+'-story > .ld-screen img');
       await map.scrollIntoViewIfNeeded();
       await expect(map).toBeInViewport();
+      await map.evaluate(el=>(el as HTMLImageElement).decode());
       expect(await map.evaluate(el=>(el as HTMLImageElement).currentSrc)).toContain('/'+file+(width===390?'-mobile':'')+'.webp');
       await map.click();
       await expect(page.getByRole('dialog')).toBeVisible();
