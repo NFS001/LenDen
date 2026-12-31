@@ -107,7 +107,7 @@
   .ld-header{padding-inline:4vw;font-size:14px}
   .ld-actions{gap:14px}
   .ld-actions button svg,.ld-header .ld-pill svg{display:none}
-  .ld-header .ld-pill{padding:0 14px;min-height:40px}
+  .ld-header .ld-pill{padding:0 14px;min-height:44px}
   .ld-header .wordmark{font-size:23px}
   .ld-header .wordmark svg{width:26px;margin-right:4px}
   .ld-hero{min-height:640px;align-items:end;padding-bottom:108px}
@@ -172,7 +172,7 @@ html:has(.ld-viewer[open]){overflow:hidden}
 .ld-chapters{display:none}
 .ld-hero .ld-hero-copy{width:72%}
 .ld-screen,.ld-screen picture{display:block;cursor:zoom-in}
-.ld-screen>span,.ld-about a span{display:flex;align-items:center;justify-content:center;gap:7px;font-weight:600;font-size:15px;min-height:42px}
+.ld-screen>span,.ld-about a span{display:flex;align-items:center;justify-content:center;gap:7px;font-weight:600;font-size:15px;min-height:44px}
 .ld-screen>span{text-decoration:underline;text-underline-offset:4px}
 .ld-intro,.ld-shop,.ld-receipt{display:grid;align-items:center;gap:5vw;padding:clamp(36px,4vw,76px) var(--edge)}
 .ld-intro{grid-template-columns:35% 1fr}
@@ -206,8 +206,8 @@ html:has(.ld-viewer[open]){overflow:hidden}
 }
 @media(max-width:1120px){
   .ld-header nav{display:none}
-  .ld-reading .ld-chapters{display:block;position:absolute;top:100%;right:0;width:100%;text-align:center;font-size:14px;font-weight:600;color:var(--deep);background:#fffaf1;border:1px solid #194b3830;border-radius:0;min-height:38px;padding-inline:10px;box-shadow:0 5px 14px #0f28161a}
-  .ld [id]{scroll-margin-top:calc(var(--head) + 38px)}
+  .ld-reading .ld-chapters{display:block;position:absolute;top:100%;right:0;width:100%;text-align:center;font-size:14px;font-weight:600;color:var(--deep);background:#fffaf1;border:1px solid #194b3830;border-radius:0;min-height:44px;padding-inline:10px;box-shadow:0 5px 14px #0f28161a}
+  .ld [id]{scroll-margin-top:calc(var(--head) + 44px)}
 }
 @media(max-width:959px){
   .ld-driver,.ld-intro,.ld-receipt,.ld-shop{grid-template-columns:1fr;gap:22px}
@@ -299,7 +299,7 @@ html:has(.ld){scroll-padding-top:0}
   .ld-hero .ld-hero-copy p{margin:14px 0 18px}
   .ld-hero .ld-cart-link{gap:6px}
   .ld-hero .ld-cart-link svg:last-child{display:none}
-  .ld-hero:after{background:linear-gradient(0deg,#04271ffa 15%,#05271ee8 49%,#05271e69 76%,#051b15aa)}
+  .ld-hero:after{background:linear-gradient(0deg,#04271ffa 15%,#05271ede 48%,#05271e28 72%,#051b1588)}
 }
 @media(max-height:740px) and (min-width:721px){
   .ld-hero .ld-kicker{margin-bottom:14px}
@@ -386,8 +386,36 @@ html:has(.ld){scroll-padding-top:0}
 @media(max-width:590px){
   .ld-team ul{grid-template-columns:1fr}
   .ld-team li{min-height:33px}
-  .ld-team a{min-height:42px}
+  .ld-team a{min-height:44px}
   .ld-footer summary,.ld-top{font-size:14px}
   .ld-footer summary{max-width:calc(100% - 100px)}
   .ld-footer summary svg{flex-shrink:0}
+}
+
+.ld #cart-story{scroll-margin-top:calc(var(--head) + 50px)}
+.ld-footline{position:static;margin-top:6px;justify-content:flex-start;gap:24px}
+.ld-footline a,.ld-retry a{display:inline-flex;align-items:center;gap:7px;min-height:44px}
+.ld-footline a{color:var(--gold)}
+.ld-footline span:last-child{position:absolute;right:var(--edge);bottom:28px}
+.ld-footline span:first-child{display:flex}
+.ld-footline i{width:22px}
+.ld-hero{height:auto;min-height:max(100svh,700px)}
+.ld-close h2{max-width:17ch;margin-bottom:14px;text-wrap:balance}
+.ld .ld-close p{color:#fffaf0;font-size:clamp(17px,1.4vw,22px);max-width:38ch;line-height:1.5;margin:0 0 24px;text-wrap:pretty}
+.ld-close:after{background:linear-gradient(90deg,#042319f5,#042319ce 38%,#04231930 88%)}
+.ld-team ul{row-gap:12px}
+.ld-team li{display:block}
+.ld-team li>span{display:flex;align-items:center;min-height:44px;font-weight:600}
+.ld-team .ld-source{color:#c2dace;font-size:14px;line-height:1.4;font-weight:400}
+.ld-team .ld-source:hover,.ld-footline a:hover{text-decoration:underline;text-underline-offset:4px}
+.ld-canvas>p,.ld-retry{padding:28px;text-align:center}
+.ld-retry{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.ld-retry p{width:100%}
+.ld-retry button{background:#dbe8d7;padding-inline:20px}
+.ld-retry a{text-decoration:underline}
+.ld-viewer button:disabled{opacity:.55;cursor:wait}
+@media(max-width:720px){
+  .ld-hero{min-height:max(100svh,660px);padding-bottom:16px}
+  .ld-footline{font-size:13px;gap:20px}
+  .ld-close:after{background:linear-gradient(90deg,#042319f5,#042319cc 58%,#04231980)}
 }

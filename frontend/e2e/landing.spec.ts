@@ -244,3 +244,30 @@ test('Delivery count, ledger explanation and accessible preview with reduced mot
   await expect(dialog).toBeHidden();
   await expect(page.locator('.ld-build dt')).toHaveText(['Architecture','Live messaging','Testing']);
 });
+
+
+test('Mobile visitors can jump to the source and identify each contribution',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/');
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content',/lenden-preview\.jpg$/);
+  await page.locator('.ld-footline a').click();
+  await expect(page.locator('#build-story h2')).toBeInViewport();
+  await expect(page.locator('.ld-team a.ld-source')).toHaveCount(4);
+  await expect(page.locator('.ld-team a[href*="linkedin.com"]')).toHaveCount(2);
+  await page.locator('.ld-actions button').click();
+  await expect(page.locator('.ld-build h2')).toHaveText('Behind the product');
+  await expect(page.locator('.ld-chapters')).toHaveValue('build-story');
+});
+
+test('Failed role previews give visitors a working retry and direct link',async({page})=>{
+  await page.route('**/story/admin.webp',route=>route.abort(),{times:1});
+  await page.goto('/#team-story');
+  await page.locator('.ld-actions button').click();
+  await page.locator('#team-story [data-screen]').last().click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('link')).toHaveAttribute('href',/admin\.webp$/);
+  await dialog.getByRole('button',{name:'Try again'}).click();
+  await expect(dialog.getByRole('button',{name:'Zoom'})).toBeEnabled();
+  await dialog.locator('img').evaluate(el=>(el as HTMLImageElement).decode());
+});

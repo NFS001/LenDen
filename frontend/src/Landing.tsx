@@ -92,6 +92,7 @@ export default function Landing() {
   const [chapter,setChapter]=useState('shop-story')
   const viewer=useRef<HTMLDialogElement>(null)
   const [preview,setPreview]=useState({src:'',title:''})
+  const [imageState,setImageState]=useState<'loading'|'ready'|'error'>('loading')
   const [zoom,setZoom]=useState(false)
   const root=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -102,7 +103,7 @@ export default function Landing() {
     const update=()=>{
       let current='shop-story'
       for(const section of sections)if(section.getBoundingClientRect().top<innerHeight*.42)current=section.id
-      setChapter(current)
+      setChapter(current==='team-story'?'build-story':current)
       const rect=road.getBoundingClientRect()
       const phase=(innerHeight*.75-rect.top)/(rect.height+innerHeight*.15)
       stops.forEach((stop,i)=>stop.classList.toggle('lit',phase>=i/3))
@@ -151,18 +152,26 @@ export default function Landing() {
   },[lang])
 
   const login=say('Sign in','প্রবেশ করুন'),register=say('Register','নিবন্ধন')
-  const links=[['shop-story',say('Story','গল্প')],['retailer-story',say('Retailer','দোকানদার')],['supplier-story',say('Supplier','সরবরাহকারী')],['delivery-story',say('Delivery','ডেলিভারি')],['payment-story',say('Payment','পরিশোধ')],['team-story',say('About','পরিচিতি')]]
+  const links=[['shop-story',say('Story','গল্প')],['retailer-story',say('Retailer','দোকানদার')],['supplier-story',say('Supplier','সরবরাহকারী')],['delivery-story',say('Delivery','ডেলিভারি')],['payment-story',say('Payment','পরিশোধ')],['build-story',say('Code & team','কোড ও টিম')]]
 
   return <div className="ld" ref={root} lang={lang} id="story-top">
     <a href="#shop-story" className="ld-skip">{say('Skip to the story','গল্পে চলে যান')}</a>
-    <dialog ref={viewer} className="ld-viewer" aria-labelledby="ld-caption"
+    <dialog ref={viewer} className="ld-viewer" onClose={()=>setPreview({src:'',title:''})} aria-labelledby="ld-caption"
       onClick={e=>{if(e.target===e.currentTarget)viewer.current?.close()}}>
       <div>
         <strong id="ld-caption">{preview.title}</strong>
-        <button onClick={()=>setZoom(!zoom)} aria-pressed={zoom}><ZoomIn size={18}/>{zoom?say('Fit','ছোট করুন'):say('Zoom','বড় করুন')}</button>
+        <button disabled={imageState!=='ready'} onClick={()=>setZoom(!zoom)} aria-pressed={zoom}><ZoomIn size={18}/>{zoom?say('Fit','ছোট করুন'):say('Zoom','বড় করুন')}</button>
         <button aria-label={say('Close','বন্ধ করুন')} onClick={()=>viewer.current?.close()}><X/></button>
       </div>
-      {preview.src && <div className="ld-canvas" data-wide={/\/(cart2|stock|demand|invoice|ledger|case|driver|supplier|prices|proof)\.webp$/.test(preview.src)} key={preview.src} tabIndex={0}><img src={preview.src} alt={preview.title} className={zoom?'ld-zoom':''}/></div>}
+      {preview.src && <div className="ld-canvas" data-wide={/\/(cart2|stock|demand|invoice|ledger|case|driver|supplier|prices|proof)\.webp$/.test(preview.src)} key={preview.src} tabIndex={0}>
+        {imageState==='loading' && <p role="status">{say('Loading screenshot…','স্ক্রিনশট লোড হচ্ছে…')}</p>}
+        {imageState==='error' ? <div className="ld-retry">
+          <p role="alert">{say('The screenshot couldn’t load.','স্ক্রিনশট লোড করা যায়নি।')}</p>
+          <button onClick={()=>setImageState('loading')}>{say('Try again','আবার চেষ্টা করুন')}</button>
+          <a href={preview.src} target="_blank" rel="noreferrer">{say('Open image','ছবি খুলুন')} <ArrowUpRight size={16}/></a>
+        </div> : <img src={preview.src} alt={preview.title} className={zoom?'ld-zoom':''}
+          onLoad={()=>setImageState('ready')} onError={()=>setImageState('error')}/>}
+      </div>}
     </dialog>
     <header className="ld-header">
       <a href="#story-top" className="wordmark" aria-label="LenDen"><Brand /></a>
@@ -183,6 +192,7 @@ export default function Landing() {
       event.preventDefault()
       const image=link.querySelector('img')
       const src=image?.currentSrc.endsWith('-mobile.webp') || image?.currentSrc.endsWith('/phone.webp') ? image.currentSrc : link.href
+      setImageState('loading')
       setPreview({src,title:link.dataset.screen!})
       setZoom(false)
       viewer.current.showModal()
@@ -204,8 +214,8 @@ export default function Landing() {
               <span>{say('See the cart','কার্ট দেখুন')}</span>
               <ArrowDown size={16} aria-hidden="true"/>
             </a></div>
+          <div className="ld-footline"><span><i/>{say('No login needed','লগইন লাগবে না')}</span><a href="#build-story"><Code2 size={17}/>{say('Code & team','কোড ও টিম')}</a><span><MapPin size={16}/>{say('Keraniganj, Bangladesh','কেরানীগঞ্জ, বাংলাদেশ')}</span></div>
         </div>
-        <div className="ld-footline"><span><i/>{say('Follow the order · No login needed','অর্ডারের গল্প · লগইন লাগবে না')}</span><span><MapPin size={16}/>{say('Keraniganj, Bangladesh','কেরানীগঞ্জ, বাংলাদেশ')}</span></div>
       </section>
       <section id="shop-story" className="ld-intro">
         <img src="/story/counter.webp" loading="lazy" alt={say('Grocery counter in Khulna','খুলনার মুদি দোকান')}/>
@@ -229,11 +239,11 @@ export default function Landing() {
       </section>
       <section className="ld-split ld-supply" id="supplier-story">
         <div className="ld-reveal"><span className="ld-kicker">{say('Supplier · Sales heatmap','সরবরাহকারী · বিক্রির মানচিত্র')}</span>
-          <h2>{say('Where is PRAN selling best?', 'প্রাণের বিক্রি কোথায় বেশি?')}</h2>
-          <p>{say('Banani leads with 1,740 units sold across four shops. Dark green means higher sales. Select an area in LenDen to compare products and plan a local offer.','চার দোকানে ১,৭৪০টি পণ্য বিক্রি করে এগিয়ে বনানী। গাঢ় সবুজ মানে বেশি বিক্রি। লেনদেনে এলাকা বেছে পণ্যভিত্তিক বিক্রি দেখে স্থানীয় অফার দেওয়া যায়।')}</p>
-          <p>{say('PRAN confirms both packs and assigns a driver.','প্রাণ দুই প্যাক নিশ্চিত করে চালক ঠিক করে।')}</p>
-          <Evidence file="demand" label={say('Full sales dashboard','বিক্রির পুরো ড্যাশবোর্ড')}/>
+          <h2>{say('PRAN confirms both packs', 'প্রাণ দুই প্যাকের অর্ডার নিশ্চিত করে')}</h2>
+          <p>{say('PRAN assigns a driver to deliver the drinks to Rahman General Store in Banani.','বনানীর রহমান জেনারেল স্টোরে ফ্রুটো পৌঁছে দিতে প্রাণ একজন চালক নিয়োগ করে।')}</p>
+          <p>{say('Where should PRAN run its next offer? The sales map shows Banani in dark green, with 1,740 units sold across four shops.','পরের অফারটি কোথায় দেবে প্রাণ? বিক্রির মানচিত্রে গাঢ় সবুজ রঙে দেখা যাচ্ছে বনানী। এখানকার চার দোকানে বিক্রি হয়েছে ১,৭৪০টি পণ্য।')}</p>
           <Evidence file="supplier" label={say('Review the incoming order','অর্ডার যাচাই দেখুন')}/>
+          <Evidence file="demand" label={say('Full sales dashboard','বিক্রির পুরো ড্যাশবোর্ড')}/>
           <Evidence file="prices" label={say('See prices and stock','দাম ও মজুত দেখুন')}/>
         </div>
         <Screen file="sales" label={say('Sales heatmap · Banani','বিক্রির মানচিত্র · বনানী')}/>
@@ -275,12 +285,12 @@ export default function Landing() {
         <h2>{say('Four roles. One order.','এক অর্ডারে চার ভূমিকা।')}</h2>
         <ol>{[Store,Warehouse,Truck,ShieldCheck].map((Icon,i)=>{
           const title=(bn?['দোকানদার','সরবরাহকারী','চালক','অ্যাডমিন']:['Retailer','Supplier','Driver','Administrator'])[i]
-          const action=(bn?['মজুত দেখুন','বিক্রি দেখুন','ডেলিভারির বার্তা','ব্যবসা যাচাই দেখুন']:['Check inventory','Compare area sales','Delivery chat','Verify a business'])[i]
+          const action=(bn?['মজুতের নমুনা','বিক্রির মানচিত্রের নমুনা','চ্যাটের নমুনা','যাচাইয়ের নমুনা']:['Inventory preview','Sales map preview','Chat preview','Verification preview'])[i]
           return <li key={i}><a data-screen={title+' · '+action} href={'/story/'+['stock','sales','chat','admin'][i]+'.webp'} target="_blank" rel="noreferrer">
             <Icon size={28}/><h3>{title}</h3><span>{action} <ZoomIn size={14}/></span>
           </a></li>})}</ol>
       </section>
-      <section className="ld-build" aria-labelledby="ld-build-title">
+      <section id="build-story" className="ld-build" aria-labelledby="ld-build-title">
         <div className="ld-build-heading">
           <h2 id="ld-build-title">{say('Behind the product','নির্মাণের নেপথ্যে')}</h2>
           <a className="ld-pill" href="https://github.com/NFS001/LenDen" target="_blank" rel="noreferrer">
@@ -304,7 +314,8 @@ export default function Landing() {
       </section>
       <section className="ld-close">
         <img className="ld-backdrop" alt="" src="/story/night.webp" loading="lazy"/>
-        <h2>{say('Stock smarter. Grow faster.', 'ছোট দোকান। বড় স্বপ্ন।')}</h2>
+        <h2>{say('One order. Everyone connected.', 'একটি অর্ডার। সবাই একসাথে।')}</h2>
+        <p>{say('From the shopkeeper’s first order to the supplier’s final payment.','দোকানদারের প্রথম অর্ডার থেকে সরবরাহকারীর পাওনা পর্যন্ত।')}</p>
         <div className="ld-cta"><a className="ld-pill" href="/register">{register}<ArrowUpRight size={18}/></a><a href="/login">{login}</a></div>
       </section>
     </main>
@@ -316,11 +327,16 @@ export default function Landing() {
       </div>
       <div className="ld-team">
         <h2>{say('Built by','নির্মাতা')}</h2>
-        <ul lang="en">
-          <li><a href="https://www.linkedin.com/in/nafis-uddin-chowdhury-49bb71348" target="_blank" rel="noopener noreferrer" aria-label="Nafis Uddin Chowdhury · LinkedIn">Nafis Uddin Chowdhury <ArrowUpRight size={16} aria-hidden="true"/></a></li>
-          <li><a href="https://www.linkedin.com/in/syed-kawnain-tahmid-billah-725768337/" target="_blank" rel="noopener noreferrer" aria-label="Syed Kawnain Tahmid Billah · LinkedIn">Syed Kawnain Tahmid Billah <ArrowUpRight size={16} aria-hidden="true"/></a></li>
-          <li>Md. Ashfaquzzaman</li>
-          <li>Sabik Rahman</li>
+        <ul>
+          {[
+            {name:'Nafis Uddin Chowdhury',profile:'https://www.linkedin.com/in/nafis-uddin-chowdhury-49bb71348',work:say('Inventory & reorder alerts','মজুত ও পুনরায় অর্ডারের সতর্কতা'),file:'InventoryTab'},
+            {name:'Syed Kawnain Tahmid Billah',profile:'https://www.linkedin.com/in/syed-kawnain-tahmid-billah-725768337/',work:say('Catalogue & ordering','ক্যাটালগ ও অর্ডার'),file:'CatalogueOrdersTab'},
+            {name:'Md. Ashfaquzzaman',work:say('Area sales heatmap','এলাকাভিত্তিক বিক্রির মানচিত্র'),file:'AnalyticsHeatmapTab'},
+            {name:'Sabik Rahman',work:say('Business verification','ব্যবসা যাচাই'),file:'VerificationTab'},
+          ].map(({name,profile,work,file})=><li key={file}>
+            {profile?<a lang="en" href={profile} target="_blank" rel="noopener noreferrer" aria-label={name+' · LinkedIn'}>{name} <ArrowUpRight size={16} aria-hidden="true"/></a>:<span lang="en">{name}</span>}
+            <a className="ld-source" href={'https://github.com/NFS001/LenDen/blob/main/frontend/src/components/'+file+'.tsx'} target="_blank" rel="noreferrer" aria-label={work+say(' · View code on GitHub',' · গিটহাবে কোড দেখুন')}><Code2 size={16} aria-hidden="true"/>{work}</a>
+          </li>)}
         </ul>
       </div>
       <a className="ld-top" href="#story-top">{say('Back to top','উপরে ফিরুন')} <ArrowUp size={17} aria-hidden="true"/></a>
