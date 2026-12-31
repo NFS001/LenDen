@@ -46,7 +46,7 @@ test('mobile retailer checks out across suppliers and checks verified status', a
   await expect(page.getByText(/Created 2 order/)).toBeVisible();
   await button(page,'Stock').click();
   await expect(button(page,'New product / barcode')).toBeVisible();
-  await button(page,'More').click();
+  await page.getByRole('button',{name:/^More(?: \d+)?$/}).click();
   await button(page,'Business verification').click();
   await expect(page.getByText('Trading enabled')).toBeVisible();
   await expect(button(page,'Open selfie camera')).toHaveCount(0);
@@ -738,7 +738,7 @@ test('driver registers by invitation, admin reviews and supplier applies an edit
   await expect(page.locator('.driver-join')).toContainText('Application submitted');
   await button(page,'Back to sign in').click();
   await login(page,'Admin');
-  if(page.viewportSize()!.width<=850) await button(page,'More').click();
+  if(page.viewportSize()!.width<=850) await page.getByRole('button',{name:/^More(?: \d+)?$/}).click();
   await button(page,'Driver applications').click();
   const card=page.locator('.fleet article').filter({hasText:'Driver '+id});
   await expect(card.getByText('Approve driver')).toBeDisabled();
@@ -1023,7 +1023,9 @@ test(method==='advance_cod'?'cash delivery with a simulated advance, profile and
   await login(page,'Supplier');
   await page.locator('[data-page=finance]').click();
   await page.locator('.cash-desk .order-link').filter({hasText:'ORD-'+String(order.id).padStart(5,'0')}).first().click();
-  await panel.getByLabel('Cash received (BDT)').fill('192');
+  const handover=panel.getByLabel('Cash received (BDT)');
+  await expect(handover).toHaveValue('192.00');
+  await expect(handover).not.toBeEditable();
   await panel.locator('#cash-record').getByRole('button',{name:/^Confirm (cash paid|driver handover)$/}).click();
   await expect(panel).toContainText('Supplier received cash');
 });
@@ -1065,7 +1067,7 @@ test('fresh catalogue reserves its columns before inventory loads and has a mobi
   expect((await page.locator('.workspace-content').boundingBox())!.width).toBeGreaterThan(1000);
   await page.setViewportSize({width:390,height:844});
   await expect(page.locator('.workspace-nav')).toBeInViewport();
-  await button(page,'More').click();
+  await page.getByRole('button',{name:/^More(?: \d+)?$/}).click();
   await expect(button(page,'Business verification')).toBeVisible();
   await button(page,'Invoices & payments').click();
   await expect(page.locator('.pulse')).toBeVisible();

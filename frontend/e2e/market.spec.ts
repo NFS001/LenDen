@@ -309,7 +309,7 @@ async function openVerification(page:import('@playwright/test').Page){
   const reg=await page.request.post('/api/auth/register',{data:{email,password,account_type:'retailer',
     business_name:'Sample Mart',owner_name:'Shop owner',area:'Dhaka',address:'Sample road 8',phone:'017'+id.slice(-8)}});
   expect(reg.ok(),await reg.text()).toBeTruthy();
-  await page.reload();
+  await page.getByRole('button',{name:'Back to sign in'}).click();
   if(await page.getByRole('button',{name:'Switch to English'}).isVisible())await page.getByRole('button',{name:'Switch to English'}).click();
   await page.locator('#auth-email').fill(email);
   await page.locator('#auth-password').fill(password);
@@ -446,7 +446,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
       await courier.context().grantPermissions(['geolocation']);
       await courier.context().setGeolocation({latitude:23.78,longitude:90.4});
       await stop.getByText('Mark On Route',{exact:true}).click();
-      await courier.getByRole('button',{name:'Share location with supplier'}).click();
+      await expect(courier.getByRole('button',{name:/^Stop sharing location/})).toBeVisible();
       const currentDriver=async()=>(await (await request.get('/api/supplier/delivery-plans/suggestions',{headers:supplierHeaders})).json()).drivers.find((d:any)=>d.id===driver.id);
       await expect.poll(async()=>(await currentDriver()).active?.position?.lat).toBe(23.78);
       for(const action of ['Mark Arrived','Record Proof & Complete Delivery'])await stop.getByText(action,{exact:true}).click();
@@ -530,7 +530,7 @@ test('recovery available on both login screens',async({page})=>{
   }
 });
 
-for(const [email,n] of [['pran@lenden.test',9],['rahman@lenden.test',10],['admin@example.com',7]] as const){
+for(const [email,n] of [['pran@lenden.test',10],['rahman@lenden.test',11],['admin@example.com',7]] as const){
   test('workspace navigation and mobile layout '+email,async({page})=>{
     test.setTimeout(100000);
     const errors:string[]=[];
@@ -618,7 +618,7 @@ test('COD shows each cash handoff and clears the retailer before supplier settle
       await courier.context().grantPermissions(['geolocation']);
       await courier.context().setGeolocation({latitude:23.78,longitude:90.4});
       await stop.getByText('Mark On Route',{exact:true}).click();
-      await courier.getByRole('button',{name:'Share location with supplier'}).click();
+      await expect(courier.getByRole('button',{name:/^Stop sharing location/})).toBeVisible();
       const currentDriver=async()=>(await (await request.get('/api/supplier/delivery-plans/suggestions',{headers:supplierHeaders})).json()).drivers.find((d:any)=>d.id===driver.id);
       await expect.poll(async()=>(await currentDriver()).active?.position?.lat).toBe(23.78);
       for(const action of ['Mark Arrived','Record Proof & Complete Delivery'])await stop.getByText(action,{exact:true}).click();

@@ -198,6 +198,7 @@ def test_production_applicant_cannot_simulate_identity_or_sms(demo, monkeypatch)
 
 
 def test_admin_demo_reset_is_scoped_and_repeatable(demo, monkeypatch):
+    monkeypatch.setenv("LENDEN_CATALOGUE", "legacy")
     client, engine, password = demo
     create_admin(engine, password)
     admin, retailer = login(demo, "admin"), login(demo, "retailer-a")
