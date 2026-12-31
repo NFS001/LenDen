@@ -12,7 +12,7 @@ test('two missing products settle once and both accounts agree on the refund',as
     return {Authorization:'Bearer '+(await r.json()).access_token};
   }
   async function login(p:Page,role:string){
-    await p.goto(process.env.LENDEN_UI_URL||'http://127.0.0.1:5194');
+    await p.goto(new URL('/login',process.env.LENDEN_UI_URL||'http://127.0.0.1:5194').href);
     await p.getByRole('button',{name:'Switch to English'}).click();
     await p.fill('#auth-email',role+'-a@demo.lenden.invalid');
     await p.fill('#auth-password',password);

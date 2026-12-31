@@ -23,7 +23,7 @@ interface AuthPanelProps {
 export function AuthPanel({ admin=false, registrationMode, onLogin, onDriverToken }: AuthPanelProps) {
   const { t } = useLocale();
   const [photo,setPhoto]=useState<File|null>(null);
-  const [mode, setMode] = useState<'login' | 'register' | 'driver'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'driver'>(!admin && /^\/register\/?$/.test(location.pathname) && registrationMode !== 'unavailable' ? 'register' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [driverPhone, setDriverPhone] = useState('');
@@ -80,6 +80,7 @@ export function AuthPanel({ admin=false, registrationMode, onLogin, onDriverToke
 
   function switchMode(next: typeof mode) {
     setPhoto(null);
+    if (!admin) window.history.replaceState(null, '', next === 'register' ? '/register' : '/login');
     setMode(next);
     setError(null);
     setSuccess(null);
@@ -158,6 +159,7 @@ export function AuthPanel({ admin=false, registrationMode, onLogin, onDriverToke
       setPassword(reg.password);
       setPhoto(null);
       setReg({...reg, password:''});
+      window.history.replaceState(null, '', '/login');
       setMode('login');
     } catch (err) {
       reportError(err);

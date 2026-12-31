@@ -1,2 +1,26 @@
 <!doctype html>
-<html lang="bn"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#173f33"/><link rel="icon" type="image/svg+xml" href="/lenden.svg"/><title>LenDen · লেনদেন</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<html lang="bn"><head><meta charset="UTF-8" /><meta name="referrer" content="no-referrer"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#173f33"/><link rel="icon" type="image/svg+xml" href="/lenden.svg"/><meta name="description" content="LenDen connects grocery shops, suppliers and drivers in Bangladesh. Follow a grocery order from restocking to delivery and payment."/><title>LenDen · লেনদেন</title>
+<script>
+  try {
+  if (location.pathname === '/' && !localStorage.getItem('lenden_token')) {
+    if (localStorage.getItem('lenden_language') !== 'en') {
+      const font = document.createElement('link')
+      font.rel = 'preload'
+      font.as = 'font'
+      font.type = 'font/woff2'
+      font.crossOrigin = 'anonymous'
+      font.href = '/fonts/HindSiliguri-SemiBold.woff2'
+      document.head.append(font)
+    }
+    const photo = document.createElement('link')
+    photo.rel = 'preload'
+    photo.as = 'image'
+    photo.type = 'image/avif'
+    photo.media = '(max-aspect-ratio: 7/10) and (max-width: 520px)'
+    photo.href = '/story/portrait.avif'
+    photo.fetchPriority = 'high'
+    document.head.append(photo)
+  }
+  } catch { /* Optional preloads require browser storage. */ }
+</script>
+</head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>

@@ -57,36 +57,8 @@ function workspacePage(role:string): TabKey {
   return pages.find(key=>key===window.location.hash.slice(1)) ?? pages[0];
 }
 
-function LenDenMark() {
-  return (
-    <svg
-      width="32"
-      height="32"
-      viewBox="0 0 36 36"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className="mr-2 shrink-0"
-      aria-hidden="true"
-    >
-      <rect x="2" y="2" width="32" height="32" rx="10" fill="#194b38" />
-      <path
-        d="M10.5 14.5H23.5M23.5 14.5L20 11M23.5 14.5L20 18"
-        stroke="#fffae8"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M25.5 21.5H12.5M12.5 21.5L16 18M12.5 21.5L16 25"
-        stroke="#df782e"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
+import { Brand } from './Brand';
+import Landing from './Landing';
 const adminEntry = /^\/admin\/login\/?$/.test(location.pathname);
 const sessionStore = adminEntry ? sessionStorage : localStorage;
 const tokenKey = adminEntry ? 'lenden_admin_token' : 'lenden_token';
@@ -107,12 +79,19 @@ export function App() {
     () => !adminEntry && localStorage.getItem('lenden_driver_mode') === 'true'
   );
   const [registrationMode, setRegistrationMode] = useState<string | null>(null);
+  const landing = !token && location.pathname === '/';
+  useEffect(() => {
+    if (token && !adminEntry && location.pathname !== '/') {
+      window.history.replaceState(null, '', '/' + location.search + location.hash);
+    }
+  }, [token]);
   const demo = registrationMode === 'demo';
   useEffect(() => {
+    if (landing) return;
     apiRequest<{mode:string}>('/auth/registration-mode', {signal: AbortSignal.timeout(8000)})
       .then(data => setRegistrationMode(data.mode))
       .catch(() => setRegistrationMode('unavailable'));
-  }, []);
+  }, [landing]);
 
   const [health, setHealth] = useState<'checking' | 'ok' | 'down'>('checking');
   const [mobile,setMobile] = useState(()=>matchMedia('(max-width:850px)').matches);
@@ -170,10 +149,11 @@ export function App() {
   }, [token, driverMode, claims?.role]);
 
   useEffect(() => {
+    if (landing) return;
     apiRequest('/health')
       .then(() => setHealth('ok'))
       .catch(() => setHealth('down'));
-  }, []);
+  }, [landing]);
 
   useEffect(() => {
     if (!token || !role) return;
@@ -267,7 +247,7 @@ export function App() {
     setFallbackRole('');
     setShopId(undefined);
     setIsVerified(null);
-    window.history.replaceState(null, '', location.pathname + location.search);
+    window.history.replaceState(null, '', adminEntry ? '/admin/login' : '/login');
     setPackCount(0);
     setToken(null);
     setEmail('');
@@ -309,7 +289,7 @@ export function App() {
   const homeKey = role === 'driver' ? 'delivery' : role === 'supplier' ? 'incoming'
     : role === 'admin' ? 'overview' : role === 'agent' ? 'finance' : 'catalogue';
   const home = visibleTabs.find(item => item.key === homeKey) ?? visibleTabs[0];
-  const logo = <><LenDenMark />LenDen<span className="brand-dot">.</span></>;
+  const logo = <Brand />;
   const canOrder=visibleTabs.some(item=>item.key==='cart');
   const dock=mobile && (business || role==='admin');
   const keys=role==='retailer'?['catalogue','orders','inventory']:role==='supplier'?['incoming','products','delivery','analytics']:['overview','accounts','audit'];
@@ -338,13 +318,15 @@ export function App() {
               </button>
   );
 
+  if (landing) return <Landing />;
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className={token ? "masthead" : "masthead entry-header"}>
         {token && home ? (
           <button type="button" className="wordmark" aria-label={'LenDen - '+t(home.label)}
             onClick={()=>navigate(home.key as TabKey)}>{logo}</button>
-        ) : <div className="wordmark">{logo}</div>}
+        ) : <a href="/" className="wordmark">{logo}</a>}
         <div className="mast-actions">
           {token && dock && canOrder && <button aria-label={t('My Cart')} className="language mini-cart" onClick={()=>navigate('cart')}><ShoppingCart size={17}/>{packCount||''}</button>}
           {token && business && <Inbox key={token} token={token} inbox={inbox} go={n=>{

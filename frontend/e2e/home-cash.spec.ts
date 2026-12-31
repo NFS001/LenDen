@@ -55,7 +55,7 @@ for(const [role,home] of [['retailer','catalogue'],['supplier','incoming'],['dri
 
 test('admin login is separate and uses the admin endpoint',async({page})=>{
   const url=process.env.LENDEN_UI_URL||'http://127.0.0.1:5194';
-  await page.goto(url);
+  await page.goto(new URL('/login',url).href);
   await expect(page.locator('#auth-email')).toBeVisible();
   await expect(page.locator('a[href*="/admin/login"]')).toHaveCount(0);
   await page.goto(new URL('/admin/login',url).href);

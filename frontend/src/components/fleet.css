@@ -45,7 +45,7 @@
 .route-body {display:grid;gap:10px;min-width:0}
 .suggestion-map .pin-map {height:184px}
 .suggestion-map .pin-frame {margin:0 0 3px}
-.suggestion-map .route-dot {display:grid;place-items:center;background:#174d39;color:white;border-radius:15px;border:2px solid white;box-shadow:0 1px 4px #18392270;font-weight:bold}
+.suggestion-map .route-dot,.driver-map .route-dot {display:grid;place-items:center;background:#174d39;color:white;border-radius:15px;border:2px solid white;box-shadow:0 1px 4px #18392270;font-weight:bold}
 .fleet-load progress::-webkit-progress-bar {background:#e5ecdf;border-radius:5px}
 .fleet-load progress::-webkit-progress-value {background:#1d694a;border-radius:5px}
 .fleet-load progress {appearance:none;border:0;border-radius:5px;height:7px}

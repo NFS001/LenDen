@@ -1,20 +1,13 @@
 import {
-  useEffect,
-  useState,
   type ReactNode,
 } from "react";
+import {useLanguage} from "./useLanguage";
 import bangla from "./bangla.json";
 
 const labels: Record<string, string> = bangla;
-import { Locale, type Translate, type Language } from "./locale";
+import { Locale, type Translate } from "./locale";
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Language>(() =>
-    localStorage.getItem("lenden_language") === "en" ? "en" : "bn",
-  );
-  useEffect(() => {
-    document.documentElement.lang = lang;
-    localStorage.setItem("lenden_language", lang);
-  }, [lang]);
+  const {lang,toggle} = useLanguage();
   const t: Translate = (label, ...values) => {
     if (!label) return "";
     const format = (lang === "bn" ? (labels[label] ?? label) : label)
@@ -32,7 +25,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
       value={{
         lang,
         t,
-        toggle: () => setLang((value) => (value === "bn" ? "en" : "bn")),
+        toggle,
       }}
     >
       {children}

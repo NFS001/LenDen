@@ -1,11 +1,11 @@
-﻿import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 test.use({ baseURL: process.env.LENDEN_UI_URL || 'http://127.0.0.1:5194', channel: process.env.LENDEN_BROWSER });
 
 test('password visibility is local to each field and never submits the form', async ({ page }) => {
   const posts: string[] = [];
   page.on('request', r => { if (r.method() === 'POST') posts.push(r.url()); });
-  await page.goto('/');
+  await page.goto('/login');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Switch to English').click();
   async function toggle(field: Locator) {
@@ -21,7 +21,7 @@ test('password visibility is local to each field and never submits the form', as
   await toggle(page.locator('.sign-in-form .password-field'));
   await button('Register business').click();
   await toggle(page.locator('.password-field'));
-  await page.reload();
+  await page.goto('/login');
   await page.setViewportSize({ width: 375, height: 750 });
   await button('Driver login').click();
   await toggle(page.locator('.password-field').first());

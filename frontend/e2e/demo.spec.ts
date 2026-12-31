@@ -7,14 +7,14 @@ const button = (page: Page, name: string) => page.getByRole('button', {name, exa
 
 test.beforeEach(async ({page}) => {
   expect(password, 'Set LENDEN_DEMO_PASSWORD for an isolated seed').toBeTruthy();
-  await page.goto('/');
+  await page.goto('/login');
   await button(page, 'Switch to English').click();
   await expect(page.locator('body')).not.toContainText(/demo|ডেমো/i);
 });
 
 async function login(page: Page, role: string) {
   if(role==='Admin')await page.goto('/admin/login');
-  else if(new URL(page.url()).pathname==='/admin/login')await page.goto('/');
+  else if(new URL(page.url()).pathname==='/admin/login')await page.goto('/login');
   await page.locator('#auth-email').fill(role==='Admin'?'admin@example.com':role.toLowerCase()+'-a@demo.lenden.invalid');
   await page.locator('input[type=password]').fill(password);
   await page.locator('form button[type=submit]').click();
@@ -759,7 +759,7 @@ test('driver registers by invitation, admin reviews and supplier applies an edit
   expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
   const driver=await browser.newPage({viewport:{width:390,height:844}});
   try {
-    await driver.goto(process.env.LENDEN_UI_URL || 'http://127.0.0.1:5194');
+    await driver.goto(new URL('/login',process.env.LENDEN_UI_URL || 'http://127.0.0.1:5194').href);
     await button(driver,'Switch to English').click();
     await button(driver,'Driver login').click();
     await driver.locator('#auth-phone').fill('017'+id);

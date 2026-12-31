@@ -14,7 +14,7 @@ test('brand profiles, photos and retailer stock entry',async ({page,request})=>{
     expect(photo).toMatch(/^\/9j/);
   }
   await page.setViewportSize({width:390,height:760});
-  await page.goto('/');
+  await page.goto('/login');
   const press=(name:string)=>page.getByRole('button',{name,exact:true}).click();
   await press('Switch to English');
   await page.locator('#auth-email').fill('rahman@lenden.test');
@@ -84,7 +84,7 @@ test('brand profiles, photos and retailer stock entry',async ({page,request})=>{
 
 
 test('supplier selects neighbourhoods and retailer manages sharing in Profile',async({page})=>{
-  await page.goto('/');
+  await page.goto('/login');
   const press=(name:string)=>page.getByRole('button',{name,exact:true}).click();
   await press('Switch to English');
   async function signIn(alias:string){
@@ -124,7 +124,7 @@ test('supplier selects neighbourhoods and retailer manages sharing in Profile',a
 
 test('compare neighbourhoods, publish from Banani and check out at the local price',async({page})=>{
   test.setTimeout(60000);
-  await page.goto('/');
+  await page.goto('/login');
   const press=(name:string)=>page.getByRole('button',{name,exact:true}).click();
   await press('Switch to English');
   async function signIn(alias:string){
@@ -193,7 +193,7 @@ test('compare neighbourhoods, publish from Banani and check out at the local pri
 
 test('supplier receives a live order and opens its details from the bell',async ({page,request})=>{
   const password=process.env.LENDEN_DEMO_PASSWORD!;
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await page.locator('#auth-email').fill('pran@lenden.test');
   await page.locator('#auth-password').fill(password);
@@ -242,7 +242,7 @@ test('administrator can inspect accounts and review the activity trail',async ({
 
 
 test('catalogue prices follow the selected pack threshold in both languages',async({page})=>{
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await page.locator('#auth-email').fill('rahman@lenden.test');
   await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);
@@ -266,7 +266,7 @@ test('inventory-only staff have no mobile checkout shortcut',async({page})=>{
   await page.route('**/api/activity',route=>route.fulfill({json:{
     items:[],badges:[],preferences:{},tasks:{},staff:true,permissions:['inventory']
   }}));
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await page.locator('#auth-email').fill('rahman@lenden.test');
   await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);
@@ -281,7 +281,7 @@ test('inventory-only staff have no mobile checkout shortcut',async({page})=>{
 
 
 test('an opened section reads its own notices and the ledger switches language',async({page,request})=>{
-  await page.goto('/');
+  await page.goto('/login');
   const password=process.env.LENDEN_DEMO_PASSWORD!;
   await page.getByRole('button',{name:'Switch to English'}).click();
   await page.locator('#auth-email').fill('pran@lenden.test');
@@ -319,7 +319,7 @@ async function openVerification(page:import('@playwright/test').Page){
 }
 
 test('licence PDF fills both fields',async({page})=>{
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await openVerification(page);
   const {PDFDocument}=await import('pdf-lib');
@@ -339,7 +339,7 @@ test('licence PDF fills both fields',async({page})=>{
 
 test('image licence reads locally and an unrelated PDF never supplies a licence',async({page})=>{
   test.setTimeout(75000);
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await openVerification(page);
   const file=page.locator('#verification-licence');
@@ -373,7 +373,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
   const [order]=await response.json();
   const ref='ORD-'+String(order.id).padStart(5,'0');
   const login=async(p:typeof page,alias:string)=>{
-    await p.goto(process.env.LENDEN_UI_URL!);
+    await p.goto(new URL('/login',process.env.LENDEN_UI_URL!).href);
     await p.getByRole('button',{name:'Switch to English'}).click();
     await p.locator('#auth-email').fill(alias+'@lenden.test');
     await p.locator('#auth-password').fill(password);
@@ -431,7 +431,7 @@ test('supplier proposes replacement, retailer approves, advance appears and driv
     const route=(await booked.json()).id;
     const courier=await browser.newPage();
     try{
-      await courier.goto(process.env.LENDEN_UI_URL!);
+      await courier.goto(new URL('/login',process.env.LENDEN_UI_URL!).href);
       await courier.getByRole('button',{name:'Switch to English'}).click();
       await courier.getByRole('button',{name:'Driver login'}).click();
       await courier.locator('#auth-phone').fill('01700000001');
@@ -472,7 +472,7 @@ test('shop-only restock, direct ledger and duplicate issue protection',async({pa
   const name='Local biscuit '+Date.now();
   const created=await request.post('/api/inventory/items',{headers,data:{name,opening:5}});
   const item=(await created.json()).item_id;
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await page.locator('#auth-email').fill(email);
   await page.locator('#auth-password').fill(password);
@@ -517,7 +517,7 @@ test('shop-only restock, direct ledger and duplicate issue protection',async({pa
 
 
 test('recovery available on both login screens',async({page})=>{
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   for(const driver of [false,true]){
     if(driver)await page.getByRole('button',{name:'Driver login'}).click();
@@ -537,7 +537,7 @@ for(const [email,n] of [['pran@lenden.test',9],['rahman@lenden.test',10],['admin
     page.on('pageerror',e=>errors.push(e.stack||e.message));
     page.on('response',r=>{if(r.url().includes('/api/')&&r.status()>=500)errors.push(r.url())});
     await page.setViewportSize({width:1366,height:768});
-    await page.goto(email==='admin@example.com'?'/admin/login':'/');
+    await page.goto(email==='admin@example.com'?'/admin/login':'/login');
     await page.getByRole('button',{name:'Switch to English'}).click();
     await page.locator('#auth-email').fill(email);
     await page.locator('#auth-password').fill(process.env.LENDEN_DEMO_PASSWORD!);
@@ -572,7 +572,7 @@ test('COD shows each cash handoff and clears the retailer before supplier settle
   const [order]=await response.json();
   const ref='ORD-'+String(order.id).padStart(5,'0');
   const login=async(p:typeof page,alias:string)=>{
-    await p.goto(process.env.LENDEN_UI_URL!);
+    await p.goto(new URL('/login',process.env.LENDEN_UI_URL!).href);
     await p.getByRole('button',{name:'Switch to English'}).click();
     await p.locator('#auth-email').fill(alias+'@lenden.test');
     await p.locator('#auth-password').fill(password);
@@ -603,7 +603,7 @@ test('COD shows each cash handoff and clears the retailer before supplier settle
     const route=(await booked.json()).id;
     const courier=await browser.newPage();
     try{
-      await courier.goto(process.env.LENDEN_UI_URL!);
+      await courier.goto(new URL('/login',process.env.LENDEN_UI_URL!).href);
       await courier.getByRole('button',{name:'Switch to English'}).click();
       await courier.getByRole('button',{name:'Driver login'}).click();
       await courier.locator('#auth-phone').fill('01700000001');

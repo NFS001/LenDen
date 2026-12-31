@@ -4,7 +4,7 @@ test.use({baseURL:process.env.LENDEN_UI_URL || 'http://127.0.0.1:5194',channel:p
 test.skip(process.env.LENDEN_CATALOGUE==='market','Uses the isolated retailer fixture');
 
 test.beforeEach(async({page})=>{
-  await page.goto('/');
+  await page.goto('/login');
   await page.getByRole('button',{name:'Switch to English'}).click();
   await page.fill('#auth-email','retailer-a@demo.lenden.invalid');
   await page.fill('#auth-password',process.env.LENDEN_DEMO_PASSWORD!);

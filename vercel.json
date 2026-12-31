@@ -12,6 +12,14 @@
   },
   "headers": [
     {
+      "source": "/",
+      "headers": [
+        {"key": "Content-Security-Policy", "value": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"},
+        {"key": "X-Content-Type-Options", "value": "nosniff"},
+        {"key": "Referrer-Policy", "value": "no-referrer"}
+      ]
+    },
+    {
       "source": "/nid-preview/models/:file*",
       "headers": [{"key": "Cache-Control", "value": "public, max-age=86400"}]
     }
@@ -20,6 +28,8 @@
     {"path": "/api/cron/reminders", "schedule": "5 18 * * *"}
   ],
   "rewrites": [
+    {"source": "/login", "destination": "/index.html"},
+    {"source": "/register", "destination": "/index.html"},
     {"source": "/admin/login", "destination": "/index.html"},
     {"source": "/api/:path*", "destination": "/api/index"}
   ]

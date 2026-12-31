@@ -16,13 +16,13 @@
 }
 @font-face {
   font-family: "Hind Siliguri";
-  src: url("/fonts/HindSiliguri-Regular.ttf") format("truetype");
+  src: url("/fonts/HindSiliguri-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: "Hind Siliguri";
-  src: url("/fonts/HindSiliguri-SemiBold.ttf") format("truetype");
+  src: url("/fonts/HindSiliguri-SemiBold.woff2") format("woff2");
   font-weight: 600 800;
   font-display: swap;
 }
